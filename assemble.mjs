@@ -1,9 +1,9 @@
 // Run only in a trusted release workspace, never in an unreviewed pull request.
 import {readFileSync,readdirSync,mkdirSync,writeFileSync,realpathSync} from 'node:fs'
 import {resolve,sep} from 'node:path'
-import {fileURLToPath} from 'node:url'
+import {pathToFileURL,fileURLToPath} from 'node:url'
 const root=realpathSync(fileURLToPath(new URL('.',import.meta.url)))
-const [input,output]=process.argv.slice(2)
+export function prepare(input,output){
 if(!input||!output)throw Error('Supply an external private folder and a new external release folder')
 const privateDir=realpathSync(input)
 const dest=resolve(output)
@@ -29,5 +29,14 @@ for(const name of ['standard.pdf','affordable.pdf','Standard1.pdf','Affordable1.
  if(!data.toString('ascii',0,5).startsWith('%PDF-'))throw Error('Invalid template')
  files.set(name,data)
 }
+return files
+}
+export function writeRelease(dest,files){
 mkdirSync(dest,{mode:0o700})
 for(const [name,data] of files)writeFileSync(resolve(dest,name),data,{mode:0o600,flag:'wx'})
+
+}
+if(process.argv[1] && pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
+ const [input,output]=process.argv.slice(2)
+ writeRelease(output,prepare(input,output))
+}

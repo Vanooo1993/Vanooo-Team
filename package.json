@@ -1,0 +1,13 @@
+{
+  "name": "vanooo-team",
+  "private": true,
+  "type": "module",
+  "engines": {"node":"24.x"},
+  "main": "server.js",
+  "scripts": {
+    "build": "node --test navigation.test.mjs release.test.mjs",
+    "test": "node --test navigation.test.mjs release.test.mjs",
+    "start": "node server.js"
+  },
+  "dependencies": {"express": "5.3.0"}
+}

@@ -15,3 +15,7 @@
 *.sqlite*
 *.pdf
 *.zip
+!/package.json
+!/server.js
+!/release.mjs
+!/release.test.mjs
