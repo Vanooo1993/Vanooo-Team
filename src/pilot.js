@@ -67,7 +67,7 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
  }
  for(const m of v.messages||[]){
  const image=m.from===owner&&c.productionStorage&&m.type==='image'&&m.image?.id
- if((m.from!==owner&&!gate?.role(m.from))||(!image&&(m.type!=='text'||typeof m.text?.body!=='string'))||!m.id||m.group_id||v.group_id||m.from===phone)continue
+ if((m.from!==owner&&!gate?.role(m.from)&&!gate?.isTester?.(m.from))||(!image&&(m.type!=='text'||typeof m.text?.body!=='string'))||!m.id||m.group_id||v.group_id||m.from===phone)continue
  const age=Date.now()/1000-Number(m.timestamp)
  if(!Number.isFinite(age)||age>180||age< -30)continue
  let body=image?'Photo '+String(m.image.caption||'').slice(0,500):m.text.body.trim().slice(0,1800)
