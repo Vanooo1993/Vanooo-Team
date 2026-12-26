@@ -13,3 +13,9 @@ Treat every push to main as a production deployment. Review changes and tests be
 The root launcher checks the existing Team SQLite file, makes a one-time full backup on migration and assembles the runtime in the protected Team data directory. Configuration and the four PDF assets stay on the server in its private subdirectory. The launcher rejects missing or invalid storage rather than creating an empty database. Never put rendered releases, secrets, database files or customer records in Git or CI artifacts.
 
 After deployment, verify the current commit and completed build in the Team dashboard. Check the authenticated panel, Moves, the tabs and the latest backup status. Do not send messages or modify real bookings as a test. If startup fails, roll back code to the last known good version in the Team dashboard. The pre-migration manual Team24 build is backed up independently. Preserve the current database during any code rollback. Revert a faulty main commit before further releases.
+
+## Operations after the Git cutover
+
+Hostinger first deployed main at commit aca6110a on 26 December 2026. The dashboard showed automatic deployment enabled. The first Git release matched all 49 Team24 runtime files and retained the existing settings. Its release folder name is derived from the assembled app contents, so a documentation-only merge should reuse the same runtime.
+
+For a release check, match the short main commit ID to the current completed build on the Team dashboard. Confirm that the build ran the tests, then reload the signed-in Moves page and verify the tabs and backup status. A successful build alone does not confirm that the server started. Check runtime logs privately on failure. Keep the protected pre-switch database copy separate from rotating snapshots. Do not restore it for an application code issue, as it predates newer business activity.
