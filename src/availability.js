@@ -28,7 +28,7 @@ export function openings(get,ctx,result,now=Date.now()){
  if(!days.length)return {...result,text:ar?'لأي يوم بدك نتأكد من التوفر؟':'Which date would you like me to check?'}
  const cal=get()
  const fail=text=>({...result,review:true,text})
- if(!cal?.fresh||days.some(d=>d<cal.start||d>=cal.end||d<day||!Number.isFinite(Date.parse(d))))return fail(ar?'ما قدرت أتأكد من الجدول لهذا التاريخ. الفريق بحاجة يراجعه.':'I can’t verify the calendar for those dates right now. Our team will need to check.')
+ if(!cal?.fresh||days.some(d=>d<cal.start||d>=cal.end||d<day||!Number.isFinite(Date.parse(d))))return fail(ar?'ما قدرت أتأكد من التوفر لهالتاريخ. لازم الفريق يتأكد.':'I can’t confirm availability for those dates right now. Our team will need to check.')
  const options=[]
  const uk=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'}).format(now)
  for(const d of days){
@@ -45,8 +45,8 @@ export function openings(get,ctx,result,now=Date.now()){
  }
  const both=[...new Set(options.filter(x=>x.full&&options.some(y=>y.full&&y.v!==x.v&&y.label===x.label)).map(x=>x.label))]
  const heard=both.length?both.join(ar?'، ':', '):[...new Set(options.map(x=>x.label+' '+x.a+'–'+x.b))].slice(0,5).join(ar?'، ':', ')
- if(!heard)return fail(ar?'ما ظهر وقت مناسب بين ٨ صباحاً و٦ مساءً. بيناسبك يوم تاني؟':'I couldn’t find a clear two-hour window between 8 am and 6 pm. Would another day work?')
+ if(!heard)return fail(ar?'تأكدت من التوفر. ما في وقت مناسب بين ٨ صباحاً و٦ مساءً. بيناسبك يوم تاني؟':'I’ve checked availability. We don’t have a two-hour slot free between 8 am and 6 pm. Would another day work?')
  const question=days.length>1?(ar?'أي يوم بناسبك؟':'Which day works for you?'):!result.record.pickup||!result.record.dropoff?(ar?'شو رمزي البريد للاستلام والتسليم؟':'What are the collection and delivery postcodes?'):(ar?'أي وقت بناسبك؟':'What time would suit you?')
- const text=ar?'راجعت جدول السيارتين. في توفر مبدئي '+heard+'. التأكيد حسب حجم النقلة والطريق وتوفر الفريق. '+question:'I checked both van calendars. '+(both.length?'Both vans look free during the day on ':'We have potential openings on ')+heard+'. We’ll confirm once we check the load, travel time and crew. '+question
+ const text=ar?'تأكدت من التوفر. '+(both.length?'عنا سيارتين متاحتين خلال النهار يوم ':'عنا توفر في الأوقات التالية: ')+heard+'. التأكيد حسب حجم النقلة والطريق وتوفر الفريق. '+question:'I’ve checked availability. '+(both.length?'We’ve got two vans available during the day on ':'We have openings on ')+heard+'. We’ll confirm once we check the load, travel time and crew. '+question
  return {...result,text}
 }
