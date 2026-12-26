@@ -95,10 +95,12 @@ export function controls(c,root=tmpdir()){
  }
  const {track,staff,command,role,isTester:isTeamTester,scope,ownerBrowser,sharedEnabled}=commandService({db,run,get,tx,claim,change,status,owner,secret:c.APP_SECRET,hash,team:c.team})
  // A guest can receive private test replies only. Never enrol them as an operator.
- const guest=number(process.env.WA_GUEST_TEST_NUMBER||'')
- const isGuest=n=>!!guest&&n===guest&&n!==phone&&n!=='__PRIVATE_BUSINESS_NUMBER__'&&!role(n)
+ const guests=new Set(Object.keys(process.env)
+  .filter(k=>/^WA_GUEST_TEST_NUMBER(?:_[1-9]\d*)?$/.test(k))
+  .map(k=>number(process.env[k])).filter(Boolean))
+ const isGuest=n=>guests.has(n)&&n!==phone&&n!=='__PRIVATE_BUSINESS_NUMBER__'&&!role(n)
  const isTester=n=>isTeamTester(n)||isGuest(n)
- if(isGuest(guest))tx(()=>track(guest,'Guest · test'))
+ for(const guest of guests)if(isGuest(guest))tx(()=>track(guest,'Guest · test'))
  const review=reviews({db,get,run,tx,ownerBrowser,owner,role,team:c.team,seed:c.seed,notify:c.notify,services:c.quoteServices||quotationServices(c)})
  const tester=k=>get('SELECT t.op,t.name FROM testonly t JOIN sessions s ON t.k=s.k JOIN operators o ON t.op=o.k WHERE t.k=? AND s.approved=2 AND s.until>?',k,Date.now())
  const sync=calendar(db,c),writer=approvals(db,c,sync)
@@ -191,7 +193,7 @@ export function controls(c,root=tmpdir()){
  const chats=db.prepare("SELECT g.*,r.tail,d.name,d.seen,(SELECT group_concat(l.name,', ') FROM aliases a JOIN labels l ON a.alias=l.alias WHERE a.target=g.k) AS label FROM gates g JOIN recipients r ON g.k=r.k LEFT JOIN directory d ON d.k=g.k ORDER BY max(g.changed,coalesce(d.seen,0)) DESC").all()
  if(found)chats.sort((a,b)=>Number(b.k===found)-Number(a.k===found))
  const testers=new Set(Object.keys(c.team||{}).filter(isTester).map(scope))
- if(isGuest(guest))testers.add(scope(guest))
+ for(const guest of guests)if(isGuest(guest))testers.add(scope(guest))
  for(const chat of chats)chat.tester=testers.has(chat.k)
  send(200,{...status(),pricing:queue.list(key),reviews:review.list(key),quoteReady:!c.quoteToken||!!c.quoteToken(),named:!!review.access(key),actor,staff:staff(),chats,found,shared:sharedEnabled(),canRestart:ownerBrowser(key),events:db.prepare('SELECT id,at,action FROM events ORDER BY id DESC LIMIT 6').all(),delivery:bot.status(),answer:bot.details().answer})
  }
