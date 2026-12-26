@@ -1,0 +1,779 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#301078"><link rel="manifest" href="/control/app.webmanifest">
+<meta name="apple-mobile-web-app-title" content="Vanooo Team"><meta name="mobile-web-app-capable" content="yes">
+<link rel="apple-touch-icon" sizes="180x180" href="/control/icon-180.png"><link rel="icon" href="/control/icon-192.png"><title>Vanooo Team</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f4f8;color:#271939;font:16px/1.45 system-ui}main,header{width:min(100%,740px);margin:auto;padding:16px}nav{background:#301078;color:white}header,.row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}header{font-weight:700}article,details{padding:18px;border-radius:17px;background:white;margin:14px 0;border:1px solid #e4e1ec}h1{letter-spacing:-1px;font-size:29px;margin:6px 0}h2{font-size:18px;margin:0}small,p{color:#615b70;font-size:14px}small{display:block}button,a,input,select{font:inherit;border:1px solid #ccc5d9;border-radius:11px;background:white;color:#452374;min-height:46px;padding:10px 14px;max-width:100%}button,a{font-weight:650;cursor:pointer}button.primary,a{background:#532699;color:white;text-decoration:none;border:none}button.stop{background:#ac2341;color:white;border:none}button:disabled{opacity:.6;cursor:default}input{flex:1;min-width:140px;width:100%}section{border-top:1px solid #eee9f3;padding:15px 0}section>div{flex:1;min-width:135px;overflow-wrap:anywhere}section:last-child{padding-bottom:0}strong{color:#146750}.held,#error{color:#a31f3f}#error,#alert:not(:empty){position:sticky;top:0;background:#fff1dd;padding:10px;border-radius:10px;font-weight:650}#error:empty,[hidden]{display:none!important}code{display:block;background:#f0eafb;padding:12px;margin:15px 0;overflow-wrap:anywhere;user-select:all}#events{white-space:pre-line;line-height:1.8;overflow-wrap:anywhere}summary{font-weight:650;cursor:pointer}
+#review label{display:block;margin:10px 0}#review .row{margin-top:14px}#review section{overflow-wrap:anywhere}#feedback{color:#542389}:root{--ink:#23193c;--brand:#301078;--purple:#562bbb;--line:#e4e1ee}
+body{color:var(--ink);background:#f6f5fa;-webkit-text-size-adjust:100%;margin:0}
+nav{background:var(--brand);padding-top:env(safe-area-inset-top)}
+header,main{max-width:820px;width:100%;margin:auto;padding:14px max(16px,env(safe-area-inset-left)) 14px max(16px,env(safe-area-inset-right))}
+header{display:flex;align-items:center;gap:10px;flex-wrap:nowrap}
+header img{border-radius:12px;width:46px;height:46px}
+header div{flex:1;font-size:18px;letter-spacing:-.4px}
+header button{background:transparent;border:1px solid #ffffff50;color:white;padding:8px 12px;font-size:14px}
+h1{font-size:30px;margin:0;line-height:1.2;letter-spacing:-1.1px}
+main{padding-bottom:calc(108px + env(safe-area-inset-bottom))}
+#updated{margin:5px 0 18px;font-size:13px}
+button,a,summary,select{touch-action:manipulation;cursor:pointer}
+button,select,a{display:inline-flex;align-items:center;justify-content:center;font-size:15px;line-height:1.25;font-weight:600;min-height:46px}
+article,details,#pairs section{box-shadow:0 3px 12px #24124206;padding:18px;border:1px solid var(--line);border-radius:18px;background:white}
+article>p{line-height:1.55}summary{line-height:24px;padding:3px 0}
+details p:last-child{margin-bottom:0}input{min-width:0}
+#review{border:none;padding:0;background:none;box-shadow:none}
+#reviewStatus{margin:0;font-weight:600;color:var(--brand)}
+#review label{font-weight:600;font-size:14px;margin:16px 0}
+#review input{margin-top:5px;font-weight:400}
+#pairs section{margin:14px 0}
+#pairs b{font-size:18px;letter-spacing:-.3px;display:block;margin-bottom:6px}
+#pairs small{font-size:13px;margin:6px 0}
+#pairs strong{display:inline-block;font-size:13px;background:#e7f6ee;color:#14553a;border-radius:8px;padding:5px 9px}
+#pairs .waiting{background:#fff1cf;color:#80500d}
+#pairs .row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+#pairs .row button{padding:12px 7px;overflow-wrap:anywhere}
+#pairs .row button:nth-child(-n+2){background:#f4f0ff;border-color:#e1d6ff;color:var(--brand)}
+#pairs .row button:last-child:nth-child(odd){grid-column:1/-1}
+#pairs .row button.withdraw{color:#a31f3f;border:none}
+#feedback:not(:empty),#alert:not(:empty),#error:not(:empty){padding:12px;border-radius:12px;background:#fff2dc;font-weight:600;margin:10px 0}
+#feedback:not(:empty){background:#ede8ff}
+#tabs{position:fixed;bottom:0;left:0;right:0;background:white;border-top:1px solid var(--line);padding:7px 8px calc(7px + env(safe-area-inset-bottom));display:flex;justify-content:center;z-index:4}
+#tabs button{flex:1;max-width:185px;color:#655d73;background:none;border:none;flex-direction:column;font-size:12px;min-width:0;gap:4px;padding:6px}
+#tabs button[aria-current=page]{background:#f1ebff;color:var(--brand)}
+#tabs svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#tabs span{display:flex;align-items:center;gap:4px}
+#badge{background:var(--brand);color:white;line-height:16px;border-radius:9px;min-width:16px;font-size:11px}
+#apphelp{background:#eee9fc;border:none}
+#apphelp h2{font-size:16px;margin-top:16px}
+#apphelp p{margin:4px 0 10px}
+#install,#pair,#wa,#submitReview,#relink{width:100%}
+#wa{margin-top:10px}
+#login{margin-top:16px}
+#login h2{font-size:22px}
+#login p{font-size:15px}
+#list .row{flex-wrap:nowrap}
+#list .row>div{min-width:0}
+#list .row button{flex-shrink:0}
+#review .tools{margin:10px 0;display:flex;gap:10px}
+.tools input{flex:1;min-width:0}
+.tools select{max-width:46%;font-size:14px}
+#events{line-height:1.7}
+#offline{background:#fff2dc;color:#793601;padding:14px;border-radius:10px}
+@media(max-width:410px){main{padding-left:12px;padding-right:12px}#pairs section,article,details{padding:14px}#tabs button{font-size:11px}header div{font-size:17px}header button{padding:8px}#pairs .row button{font-size:14px}}
+@media(display-mode:standalone){#apphelp, #how{display:none}}
+#setup{width:min(92vw,410px);padding:22px;border:0;border-radius:24px;color:#271939;max-height:88vh;overflow:auto}
+#setup::backdrop{background:#16093199}
+#setup img{width:58px;border-radius:13px}
+#setup h2{font-size:21px;margin:12px 0}
+#setup p{font-size:16px;line-height:1.5}
+#setup svg{width:23px;height:23px;stroke:#1764cc;stroke-width:1.8;fill:none;stroke-linejoin:round;stroke-linecap:round;vertical-align:middle}
+#setup small{margin:12px 0}
+#setup button{width:100%;margin-top:8px}
+#how{font-size:14px;padding:8px 12px}
+@media(max-width:460px){#how{order:5;width:100%;background:#eee9fc;color:#40118a}}
+#editor{width:min(94vw,480px);border:none;border-radius:20px;padding:20px;max-height:88vh;overflow:auto;color:#271939}
+#editor::backdrop{background:#180834aa}
+#editor :is(textarea,select,button){display:block;width:100%;margin:9px 0;font-size:16px}
+#editor label{display:block;font-weight:600;margin-top:14px}
+#editor textarea{padding:12px;font-family:inherit;border:1px solid #b3a6cc;border-radius:12px;resize:vertical}
+#previewBox{padding:12px;background:#f5f1ff;border-radius:14px}
+#proposed{font-weight:700}
+#editInfo{color:#40118a}
+#editor{width:min(96vw,620px);max-height:92dvh}
+#editor .tier{display:flex;gap:6px}
+#editor .tier button{font-size:14px;padding:9px 4px}
+#editor .tier [aria-pressed=true]{background:#341579;color:white}
+#paper{background:white;padding:12px 15px;border-radius:0 0 12px 12px;overflow-wrap:anywhere}
+#paper h3{font-size:14px;color:#5229a2;margin:10px 0 3px}
+#paper p{margin:0 0 12px;color:#261f37;font-size:15px}
+#paperTitle{background:#321176;color:white;border-radius:12px 12px 0 0;margin:8px 0 0;padding:14px;font-size:18px}
+#pdfLink{display:block;text-align:center;margin:10px 0;padding:12px;background:white;color:#41158e}
+#pairs .wide{grid-column:1/-1;background:#5023a5!important;color:white!important}
+#release{float:right;font-size:11px;padding:5px 8px;border-radius:8px;color:#532699;background:#ede7ff}
+#editor[open]{height:92vh;height:92dvh}
+#pairs details{padding:12px;margin:9px 0;background:#faf8ff}
+#pairs details h3{font-size:14px;color:#5229a2;margin:12px 0 2px}
+#pairs details p{margin:0;overflow-wrap:anywhere}
+#editor .tier{position:sticky;top:0;background:#f5f1ff;z-index:2}
+#editor .tier button{white-space:normal}
+#editInfo{max-height:18vh;overflow:auto}
+#lab h2{margin:0;font-size:19px}#lab>p{margin:10px 0;color:var(--brand);font-weight:600;font-size:14px}
+#testLog{max-height:43vh;max-height:43dvh;overflow:auto;overscroll-behavior:contain;margin:15px 0}
+#testLog>div{border-radius:16px;padding:12px 15px;max-width:90%;width:fit-content;margin-bottom:10px;overflow-wrap:anywhere;white-space:pre-wrap}
+#testLog b{display:block;font-size:12px;margin-bottom:4px}
+.myTest{background:#391885;color:white;margin-left:auto}.aiTest{background:#f2eefb;color:#25193e}.aiTest b{color:#5929a7}
+#writer{display:flex;align-items:end;gap:8px}#writer textarea{border-radius:14px;min-width:0;flex:1;font:16px/1.4 system-ui;padding:10px;margin:0}
+#starters button{min-height:40px;padding:9px 12px;margin:3px 5px 3px 0;font-size:14px;border-radius:18px;background:#f5f2ff;color:#452192;text-align:start}
+#testCode{white-space:pre-line;overflow-wrap:anywhere}#tabs [hidden],[hidden]{display:none!important}
+</style>
+<nav><header><img alt="" src="/control/icon-180.png"><div>Vanooo Team</div><button id="how" aria-haspopup="dialog">Install app</button><button hidden id="logout">Sign out</button></header></nav>
+<main><small id="release">Vanooo Team · v14</small><h1 id="title">Vanooo Team</h1><small id="updated">Connecting…</small><p id="error" role="alert"></p><div id="alert" role="status"></div>
+<p id="offline" hidden role="alert">Connection lost. Reconnect to check the latest status before trying again.</p>
+<article hidden id="login"><h2>Sign in once</h2><p>Use a device you trust. If you installed the app, open it from the home screen first.</p>
+<button class="primary" id="pair">Continue with WhatsApp</button><a hidden id="wa" rel="noreferrer" target="_blank">Reopen WhatsApp</a>
+<p>Tap Send from your authorised WhatsApp, then return here within 5 minutes. Only send the message you started here. No typing needed.</p>
+<details><summary>Can’t use WhatsApp? Request AI Test access</summary><p>Ask __PRIVATE_LABEL_1__ to verify you privately. This opens only the test chat for 24 hours.</p><button id="testAccess">Request test access</button><p id="testCode" role="status"></p></details><small>This device stays signed in for a year, renewed with regular use. Sign out when you finish on a shared device.</small></article>
+<div hidden id="dashboard"><article data-screen="test" id="lab" hidden>
+<div class="row"><h2>Try a customer enquiry</h2><button id="freshTest">New chat</button></div>
+<p>Vanooo pricing pilot · __PRIVATE_LABEL_1__ AI Knowledge Base</p>
+<small>Use sample details. Confirmed owner test summaries and draft PDFs are kept separately in Reviews for up to seven days. No WhatsApp messages, bookings or quotes are sent. Uses paid API credits. The last 18 exchanges expire after 30 minutes of inactivity or a server restart.</small>
+<div id="testLog" role="log" aria-label="Test conversation"></div>
+<div id="starters"><button>Can you move a sofa in Norwich?</button><button>What is included in Standard?</button><button dir="rtl">هل تقدمون خدمة التغليف؟</button></div>
+<div id="testQuote"></div><p id="testInfo" role="status"></p>
+<div id="writer"><textarea id="testText" dir="auto" maxlength="1800" rows="2" aria-label="Test message" placeholder="Write as a customer…"></textarea><button class="primary" id="tryTest">Send</button></div>
+</article>
+<article id="review" data-screen="reviews">
+<div id="privateQuotes"></div><p id="reviewStatus" role="status"></p>
+<button hidden id="relink" class="primary">Sign out to link my account</button>
+<div class="tools" id="tools"><input id="query" type="search" aria-label="Search reviews" placeholder="Name or phone"><select id="stage" aria-label="Review status"><option value="">All reviews</option><option value="Review requested">Pending</option><option value="Changes requested">Changes</option><option value="Checked">Checked</option><option value="Approved">Approved</option></select></div>
+<p>Review both options and check the recipient, move details and prices. Each approval covers one pair. After approval, use Send both PDFs. Sending is limited to the personal test number ending __PRIVATE_LABEL_10__.</p>
+<p id="feedback" role="alert"></p><div id="pairs"></div>
+<details id="submitPair"><summary>Request review for a new pair</summary>
+<p>This replaces any previous pair for the number. Upload the two matching Vanooo PDFs. Leave both amounts empty for unfinished drafts. For final copies enter the totals printed on the PDFs.</p>
+<label>Customer and move date<input id="job" maxlength="100"></label>
+<label>Recipient WhatsApp<input id="to" type="tel"></label>
+<label>Standard PDF<input type="file" accept="application/pdf" id="std"></label>
+<label>Standard total £<input id="p1" inputmode="decimal"></label>
+<label>Affordable PDF<input type="file" accept="application/pdf" id="aff"></label>
+<label>Affordable total £<input id="p2" inputmode="decimal"></label>
+<button id="submitReview" class="primary">Request team review</button></details>
+</article>
+
+<article data-screen="chats"><div class="row"><h2 id="global"></h2><button id="all"></button></div><p>Private tests for __PRIVATE_LABEL_1__ and the designated staff only. Customer GPT replies are disabled, even for unpaused chats. Global restart preserves individual pauses.</p></article>
+<article data-screen="chats"><div class="row"><h2>Conversations</h2><select id="filter" aria-label="Chat state"><option value="">All chats</option><option value="1">Paused</option><option value="0">Unpaused</option></select></div>
+<p>Search new WhatsApp names or last four digits. For older chats, enter the full number and tap Find.</p>
+<div class="row"><input type="search" id="q" placeholder="Name or number" aria-label="Name or number"><button id="find">Find</button></div><p id="count"></p><div id="list"></div></article>
+<article data-screen="activity"><h2>Chat changes</h2><small>Alerts update while this screen is open.</small><p id="events"></p></article>
+<article data-screen="team"><h2>Team and instructions</h2><p id="team"></p><p>AI Test is a private simulation. If WhatsApp sign-in fails, staff can request test access on the sign-in screen. __PRIVATE_LABEL_1__ can verify the person and send AI LINK TEST __PRIVATE_LABEL_7__ followed by their current request code to the company WhatsApp from his personal number. Replace __PRIVATE_LABEL_7__ with the exact staff name shown above.</p><p>Before using Business Suite, pause the chat and wait for confirmation. WhatsApp manual replies pause GPT only when Meta reports them. Already submitted messages cannot be recalled.</p><p>From your own WhatsApp send AI OFF, AI ON or AI STATUS followed by the full number or an owner-assigned name to Vanooo. AI LIST shows pauses. AI OFF ALL stops all GPT replies. Only __PRIVATE_LABEL_1__ can send AI ON ALL or AI REVOKE ALL. The latter signs out every device.</p></article></div>
+<dialog id="editor" aria-labelledby="editTitle">
+<h2 id="editTitle">Edit quotations</h2><small id="editJob"></small>
+<div id="composeEdit"><label>Apply changes to<select id="scope"><option value="both">Both quotations</option><option value="standard">Standard only</option><option value="affordable">Affordable only</option></select></label>
+<label>Your changes<textarea id="notes" dir="auto" rows="5" maxlength="2500" placeholder="Describe the changes. Include exact prices if they change."></textarea></label>
+<button id="record">Record voice</button>
+<meter hidden id="meter" aria-label="Microphone level" min="0" max="100" style="width:100%"></meter>
+<div id="clip" hidden><audio id="listen" controls playsinline style="width:100%"></audio><button id="retry">Retry transcription</button></div>
+<details><summary>Use a saved voice memo</summary><input type="file" accept="audio/*,.m4a" id="memo"></details>
+<small>Up to 60 seconds. On iPhone, you can also tap the changes box and use the microphone on your keyboard. OpenAI transcribes your recording. Check the text before generating. Selected PDFs and instructions go to OpenAI for editing.</small>
+<button class="primary" id="generate">Create AI preview</button></div>
+<p role="status" id="editInfo"></p>
+<div id="previewBox" hidden>
+<p id="proposed"></p>
+<div class="tier"><button id="preview1">Standard</button><button id="preview2">Affordable</button></div>
+<h2 id="paperTitle"></h2><div id="paper"></div>
+<a id="pdfLink" hidden target="_blank" rel="noopener">Open PDF</a>
+<button id="nextTier" class="primary">Review Affordable →</button>
+<small id="ready"></small>
+<button id="accept" class="primary" disabled>Approve both quotations</button>
+<button id="backEdit">Edit again</button>
+<button class="primary" id="publish">Save and request review</button>
+</div>
+<button id="cancelEdit">Close</button>
+</dialog>
+<dialog id="setup" aria-labelledby="setupTitle">
+<img src="/control/icon-180.png" alt="">
+<h2 id="setupTitle">Install Vanooo Team</h2>
+<div id="appleSteps">
+<p>1. In Safari, tap <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 9H4V22H20V9H17M12 15V2M7 7L12 2L17 7"/></svg> <b>Share</b>. If hidden, open the page menu or ••• first.</p>
+<p>2. Scroll down and tap <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M7 12H17M12 7V17"/></svg> <b>Add to Home Screen</b>.</p>
+<p>3. Turn on <b>Open as Web App</b> if shown, then tap <b>Add</b>.</p>
+<small>Missing the option? Scroll to Edit Actions and add it there.</small>
+</div>
+<div id="otherSteps"><p>On Mac, choose <b>File → Add to Dock</b> in Safari. On Android, open the browser menu and select <b>Install app</b> or <b>Add to Home screen</b>.</p><button id="iphoneHelp">Show iPhone steps</button></div>
+<small>Open the new Vanooo Team icon to sign in with WhatsApp.</small>
+<button class="primary" id="dismissSetup">Close</button></dialog></main><div id="tabs" hidden role="navigation" aria-label="Team app">
+<button data-view="reviews"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H5V3h1M14 3v5h5M8 14l3 3 5-6"/></svg><span>Reviews <b hidden id="badge"></b></span></button>
+<button data-view="test"><svg viewBox="0 0 24 24"><path d="M10 3l2.5 7 7 2.5-7 2.5L10 22l-2.5-7-6-2.5 6-2.5zM19 2v6m-3-3h6"/></svg>AI Test</button>
+<button id="movesTab" onclick="location.href='/control/moves'"><svg viewBox="0 0 24 24"><path d="M12 22S4 14 4 9a8 8 0 1 1 16 0c0 5-8 13-8 13Z"/><circle cx="12" cy="9" r="3"/></svg>Moves</button><button data-view="chats"><svg viewBox="0 0 24 24"><path d="M4 4h16v13H9l-5 4zM8 9h8M8 13h5"/></svg>Chats</button>
+<button data-view="activity"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6l4 2"/></svg>Activity</button>
+<button data-view="team"><svg viewBox="0 0 24 24"><circle cx="10" cy="8" r="4"/><path d="M3 21v-2a6 5 0 0 1 6-5h2a6 5 0 0 1 6 5v2M17 5a4 4 0 0 1 0 7M19 15q3 1 3 5"/></svg>Team</button>
+</div>
+
+<script>
+if(location.pathname==='/control')location.replace('/control/'+location.hash)
+const $=id=>document.getElementById(id),clock=t=>new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:'Europe/London'})
+let reviewSig=''
+const feedback=msg=>{$('feedback').textContent=msg;if(msg)$('feedback').scrollIntoView({block:'nearest'})}
+let editing,preview,recorder,timer,working=false,priorToken=null,waitingForDraft=null
+const prices=(p,q)=>'Standard '+(p?'£'+p:'unpriced')+' · Affordable '+(q?'£'+q:'unpriced')
+function resetPreview(){preview=null;$('previewBox').hidden=true;$('editInfo').textContent=''}
+function editQuote(r){
+ priorToken=null;waitingForDraft=null;editing=r;$('composeEdit').hidden=false;$('editTitle').textContent='Edit quotations';resetPreview();$('notes').value='';$('scope').value='both'
+ $('editJob').textContent=r.title+' · +'+r.recipient+' · '+prices(r.total1,r.total2)
+ $('editor').showModal();$('editor').scrollTop=0
+}
+$('scope').onchange=$('notes').oninput=resetPreview
+function busyEdit(on){
+ working=on
+ for(const el of $('editor').querySelectorAll('button,textarea,select,input'))el.disabled=on
+}
+function endEditor(){
+ waitingForDraft=null;priorToken=null;clearReader();$('composeEdit').hidden=false;clearClip();editing=null;preview=null;$('notes').value='';$('editJob').textContent=$('proposed').textContent=$('editInfo').textContent=''
+ if(recorder?.state==='recording')recorder.stop()
+ $('editor').close()
+}
+$('editor').oncancel=e=>{e.preventDefault();if(!working)endEditor()}
+$('cancelEdit').onclick=endEditor
+async function revise(a,body){
+ const target=editing
+ if(!target)return
+ busyEdit(true)
+ const info=$('editInfo')
+ info.textContent=a==='voice'?'Transcribing…':a==='edit'?'Preparing your quotation preview…':a==='acceptpreview'?'Approving both quotations…':a==='publish'?'Saving for review…':'Opening PDF…'
+ try{
+  const res=await fetch('/control/reviews/'+target.id+'/'+a,{method:'POST',body,headers:{'X-Vanooo':'control'},signal:AbortSignal.timeout(120000)})
+  if(!editing||target!==editing)return
+  const d=await res.json().catch(()=>({error:'Server response '+res.status+'. Retry or shorten your request.'}))
+  if(!res.ok){info.textContent=d.error||'Check access and the latest version, then try again.';info.scrollIntoView?.({block:'center'});return}
+  if(a==='voice'){
+   resetPreview()
+   if(!$('notes').value.trim().endsWith(d.text.trim()))$('notes').value=($('notes').value+' '+d.text).trim()
+   $('notes').scrollTop=$('notes').scrollHeight;info.textContent='Transcript added above. Check the prices before creating a preview.'
+  }else if(a==='edit'){
+   if(!d.token||!d.prices)throw Error()
+   waitingForDraft=null
+   await showVersion(target,d,$('scope').value==='affordable'?1:0)
+  }else{
+   endEditor();$('query').value=$('stage').value='';reviewSig='';feedback(d.message);await request();if(d.id){focusRevision(d.id);if(!document.getElementById('quote-'+d.id))setTimeout(()=>request().then(()=>focusRevision(d.id)),800)}
+  }
+ }catch{info.textContent=a==='edit'?'Connection interrupted. Checking Reviews for a completed revision…':'Connection interrupted. Check Reviews before retrying.'}
+ finally{if(a==='edit')$('generate').textContent='Create AI preview';busyEdit(false);if(preview)$('accept').disabled=opened.size!==2||!preview.prices.every(Boolean)}
+}
+let lastClip,clipURL
+function clearClip(){
+ $('listen').pause();$('listen').removeAttribute('src')
+ if(clipURL)URL.revokeObjectURL(clipURL)
+ lastClip=clipURL=null;$('clip').hidden=true
+}
+function pcmWav(audio){
+ const rate=16000,step=audio.sampleRate/rate,n=Math.floor(audio.length/step)
+ if(n<6400||n>rate*90)throw Error('duration')
+ const a=audio.getChannelData(0),buf=new ArrayBuffer(44+2*n),v=new DataView(buf)
+ function tag(i,t){for(const c of t)v.setUint8(i++,c.charCodeAt(0))}
+ tag(0,'RIFF');v.setUint32(4,36+2*n,true);tag(8,'WAVEfmt ');v.setUint32(16,16,true)
+ v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,2*rate,true);v.setUint16(32,2,true);v.setUint16(34,16,true);tag(36,'data');v.setUint32(40,2*n,true)
+ let peak=0
+ for(const sample of a)peak=Math.max(peak,Math.abs(sample))
+ if(peak<.002)throw Error('silent')
+ const gain=Math.min(10,.94/peak)
+ for(let i=0;i<n;i++){
+  let sum=0,x=Math.floor(i*step),end=Math.max(x+1,Math.floor((i+1)*step))
+  for(let j=x;j<end;j++)sum+=a[j]
+  v.setInt16(44+2*i,Math.round(32767*gain*sum/(end-x)),true)
+ }
+ return new Blob([buf],{type:'audio/wav'})
+}
+async function prepareClip(blob,target,ac){
+ const info=$('editInfo')
+ try{
+  if(!target||editing!==target)return
+  if(blob.size<250)throw Error('duration')
+  clearClip()
+  clipURL=URL.createObjectURL(blob);$('listen').src=clipURL;$('clip').hidden=false
+  lastClip=blob;info.textContent='Checking audio…'
+  if(ac){
+   try{
+    const audio=await ac.decodeAudioData(await blob.arrayBuffer())
+    if(editing!==target)return
+    lastClip=pcmWav(audio)
+   }catch(e){if(['duration','silent'].includes(e.message))throw e}
+  }
+  if(editing===target)await revise('voice',lastClip)
+ }catch(e){
+  info.textContent=e.message==='silent'?'No sound detected. Check the microphone and record again.':'Record for 2–60 seconds, then tap Stop.'
+ }finally{ac?.close().catch(()=>{});busyEdit(false)}
+}
+$('retry').onclick=()=>{if(lastClip)revise('voice',lastClip)}
+$('memo').onchange=async()=>{
+ const file=$('memo').files[0];$('memo').value=''
+ if(!file)return
+ if(file.size>5000000){$('editInfo').textContent='Choose a voice memo under 5 MB.';return}
+ busyEdit(true);await prepareClip(file,editing,makeContext())
+}
+function makeContext(){
+ try{const ac=new (window.AudioContext||window.webkitAudioContext)();ac.resume().catch(()=>{});return ac}catch{return null}
+}
+$('record').onclick=async()=>{
+ if(recorder?.state==='recording'){recorder.stop();$('record').disabled=true;return}
+ const target=editing
+ let stream,elapsed,ac=makeContext()
+ const info=$('editInfo')
+ const release=()=>{clearTimeout(timer);clearInterval(elapsed);stream?.getTracks().forEach(t=>t.stop());recorder=null;$('record').textContent='Record voice';$('meter').hidden=true}
+ try{
+  busyEdit(true);$('listen').pause();info.textContent='Waiting for microphone…'
+  stream=await navigator.mediaDevices.getUserMedia({audio:true})
+  if(target!==editing)throw Error()
+  const mimeType=['audio/mp4','audio/webm;codecs=opus','audio/webm'].find(t=>MediaRecorder.isTypeSupported?.(t))
+  const chunks=[],m=recorder=new MediaRecorder(stream,mimeType?{mimeType}:undefined)
+  let failed=false,scope,samples
+  try{scope=ac.createAnalyser();ac.createMediaStreamSource(stream).connect(scope);samples=new Uint8Array(scope.fftSize);$('meter').hidden=false}catch{scope=null}
+  m.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
+  m.onerror=()=>{failed=true;release();ac?.close().catch(()=>{});info.textContent='Recording interrupted. Try again or choose a voice memo.';busyEdit(false)}
+  m.onstop=()=>{
+   if(failed)return
+   release()
+   prepareClip(new Blob(chunks,{type:chunks[0]?.type||m.mimeType||mimeType}),target,ac)
+  }
+  m.start()
+  const start=Date.now()
+  elapsed=setInterval(()=>{
+   info.textContent='Recording · '+Math.floor((Date.now()-start)/1000)+' / 60 seconds'
+   if(scope){scope.getByteTimeDomainData(samples);$('meter').value=Math.max(...samples)-Math.min(...samples)}
+  },200)
+  timer=setTimeout(()=>{if(m.state==='recording')m.stop()},60000)
+  $('record').disabled=false;$('record').textContent='Stop and transcribe';info.textContent='Recording…'
+ }catch(e){release();ac?.close().catch(()=>{});busyEdit(false);info.textContent=e.name==='NotAllowedError'?'Microphone permission denied. Allow access or use keyboard dictation.':'Microphone unavailable. Choose a voice memo or use keyboard dictation.'}
+}
+$('generate').onclick=()=>{
+ const note=$('notes').value.trim()
+ if(!note||note.length>2500){$('editInfo').textContent='Enter 1–2,500 characters.';return}
+ $('notes').blur()
+ resetPreview();waitingForDraft={id:editing.id,previous:priorToken||editing.draft?.token}
+ $('generate').textContent='Preparing both options…'
+ revise('edit',JSON.stringify({scope:$('scope').value,note,previous:priorToken||undefined}))
+}
+let linkURL=null,opened=new Set(),chosen=0
+function clearReader(){
+ if(linkURL)URL.revokeObjectURL(linkURL)
+ linkURL=null;opened.clear()
+ $('paper').textContent='';$('pdfLink').hidden=true
+}
+function fillQuote(area,fields){
+ area.textContent=''
+ for(const [title,value] of Object.entries(fields)){
+ const h=document.createElement('h3'),p=document.createElement('p')
+ h.textContent=title;p.textContent=value;area.append(h,p)
+ }
+}
+function showPaper(bytes){
+ const area=$('paper');area.textContent=''
+ const str=new TextDecoder('windows-1252').decode(bytes)
+ const branded=[...str.matchAll(/^BT \/V[ad] [\d.]+ Tf [\d. ]+rg [\d.]+ -[\d.]+ Td <([a-f0-9]+)> Tj ET$/gm)]
+ if(branded.length){
+  for(const [,hex] of branded){
+   const p=document.createElement('p')
+   p.textContent=new TextDecoder('windows-1252').decode(Uint8Array.from(hex.match(/../g),n=>parseInt(n,16)))
+   area.append(p)
+  }
+  return
+ }
+ const lines=[...str.matchAll(/^BT \/([BR]) (11|12) Tf [\d. ]+rg 38 \d+ Td <([a-f0-9]+)> Tj ET$/gm)]
+ if(!lines.length){area.textContent='This option uses the original layout. Open the PDF below to review it.';return}
+ let block
+ for(const [,font,,hex] of lines){
+ const t=new TextDecoder('windows-1252').decode(Uint8Array.from(hex.match(/../g),n=>parseInt(n,16)))
+ if(font==='B'||!block){block=document.createElement(font==='B'?'h3':'p');area.append(block)}
+ if(font==='B'){block.textContent=t;block=null}else block.textContent+=(block.textContent?' ':'')+t
+ }
+}
+async function readTier(i){
+ const r=editing,p=preview
+ if(!r||!p)return
+ chosen=i
+ const name=i?'Affordable':'Standard'
+ $('paperTitle').textContent=name+' · '+(p.prices[i]?'£'+p.prices[i]:'Unpriced')
+ const contents=p.documents?.[i]
+ if(contents)fillQuote($('paper'),contents)
+ else $('paper').textContent='Loading…'
+ $('editor').scrollTop=0;$('pdfLink').hidden=true
+ $('preview1').setAttribute('aria-pressed',String(i===0));$('preview2').setAttribute('aria-pressed',String(i===1))
+ $('accept').disabled=true
+ busyEdit(true)
+ try{
+ const path=p.token?'preview'+(i+1):name.toLowerCase()
+ const response=await fetch('/control/reviews/'+r.id+'/'+path,{method:'POST',body:p.token||undefined,headers:{'X-Vanooo':'control'},signal:AbortSignal.timeout(25000)})
+ if(!response.ok||!response.headers.get('content-type')?.startsWith('application/pdf'))throw Error()
+ const bytes=await response.arrayBuffer()
+ if(editing!==r||preview!==p)return
+ if(linkURL)URL.revokeObjectURL(linkURL)
+ linkURL=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}))
+ $('pdfLink').href=linkURL;$('pdfLink').textContent='Open '+name+' PDF ↗';$('pdfLink').hidden=false
+ if(!contents)showPaper(bytes);opened.add(i)
+ }catch{if(editing===r)$('editInfo').textContent='PDF unavailable. Retry this option before approval.'}
+ finally{
+ busyEdit(false)
+ if(editing===r&&preview===p){
+ $('accept').disabled=opened.size!==2||!p.prices.every(Boolean)
+ $('nextTier').hidden=opened.size===2
+ $('nextTier').textContent=opened.size===0?'Retry opening quotation':opened.has(0)?'Review Affordable →':'Review Standard →'
+ $('ready').textContent=!p.prices.every(Boolean)?'Both prices are required. Edit the quotation to add them.':opened.size<2?'Check both options to unlock approval.':'Check both prices and all details before approving.'
+ $('editor').scrollTop=0
+ }
+ }
+}
+async function showVersion(r,p,i=0){
+ clearReader();preview=p;priorToken=p.token||null
+ $('composeEdit').hidden=true;$('previewBox').hidden=false
+ $('editTitle').textContent=p.token?'Revised quotations':'Saved quotations'
+ $('editJob').textContent=r.title+' · +'+r.recipient
+ $('editInfo').textContent=(p.summary||'')+(p.token?' · Unsaved until you approve or request review. Preview expires at '+new Date(p.expires).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'')
+ $('proposed').textContent=prices(...p.prices)
+ $('preview1').textContent='Standard '+(p.prices[0]?'£'+p.prices[0]:'')
+ $('preview2').textContent='Affordable '+(p.prices[1]?'£'+p.prices[1]:'')
+ $('editor').scrollTop=0
+ $('publish').hidden=!p.token
+ $('accept').hidden=!p.token&&r.state!=='Review requested'
+ $('backEdit').hidden=!p.token
+ await readTier(i)
+}
+function openVersion(r,i=0){
+ editQuote(r)
+ const v=r.draft
+ return showVersion(r,v?{...v,prices:[v.total1,v.total2]}:{prices:[r.total1,r.total2],summary:r.state},i)
+}
+$('preview1').onclick=()=>readTier(0)
+$('preview2').onclick=()=>readTier(1)
+$('nextTier').onclick=()=>readTier(opened.size===0?chosen:opened.has(0)?1:0)
+$('backEdit').onclick=()=>{clearReader();resetPreview();$('notes').value='';$('editJob').textContent='Editing the latest preview · '+editing.title;$('composeEdit').hidden=false;$('editTitle').textContent='Edit quotations';$('editor').scrollTop=0}
+$('accept').onclick=async()=>{
+ if(!preview||opened.size<2||!preview.prices.every(Boolean))return
+ if(!confirm('I checked both quotations for +'+editing.recipient+'. Approve '+prices(...preview.prices)+'? Sending is separate.'))return
+ if(preview.token)return revise('acceptpreview',preview.token)
+ const r=editing;endEditor();await action(r.id+'/approve')
+}
+$('publish').onclick=()=>{if(confirm('Replace the current pair for +'+editing.recipient+' and request a new review from the team? No customer message will be sent.'))revise('publish',preview.token)}
+function focusRevision(id){
+ const row=document.getElementById('quote-'+id)
+ if(row){
+ row.scrollIntoView({block:'center'})
+ const btn=row.querySelector('.sendPair')
+ if(btn){feedback(btn.disabled?'Approved. See the delivery status on the quotation.':'Approved. Use Send both PDFs when ready. Nothing has been sent.');btn.focus({preventScroll:true})}
+ }
+}
+async function action(path,body){
+ if(!online||!data?.named)return feedback('Reconnect and link your account first.')
+ try{
+ const r=await fetch('/control/reviews/'+path,{method:'POST',body,headers:{'X-Vanooo':'control'}})
+ if(r.status===401){await request();return}
+ if(path.endsWith('/send')){
+ const result=await r.json();feedback(result.message||result.error||'Refresh and check the current delivery status.');await request();return
+ }
+ if(!r.ok)throw Error(r.status===409?'Open both PDFs first and check the latest version.':r.status===400?'Check both PDFs, totals and recipient.':'Request failed. Check your access and refresh.')
+ if(r.headers.get('content-type')==='application/pdf'){
+ const url=URL.createObjectURL(await r.blob()),a=document.createElement('a')
+ a.href=url;a.download=path.replace('/','-')+'.pdf';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)
+ feedback('Open the downloaded PDF to check it.');return
+ }
+ if(path.endsWith('/approve')){
+ $('stage').value='';reviewSig='';feedback('Approved. Use Send both PDFs below when ready. Nothing has been sent.');await request();focusRevision(path.split('/')[0]);return
+ }
+ feedback('Saved. No customer message was sent.');await request()
+ if(path==='new'){$('query').value=$('stage').value='';if(data){reviewSig='';showReviews(data)}for(const i of $('submitPair').querySelectorAll('input'))i.value='';$('submitPair').open=false}
+ }catch(e){feedback(e.message)}
+}
+$('submitReview').onclick=async()=>{
+ const s=$('std').files[0],a=$('aff').files[0],recipient=$('to').value.trim(),title=$('job').value.trim(),total1=$('p1').value.trim(),total2=$('p2').value.trim()
+ if(!s||!a||!recipient||!title||!!total1!==!!total2||Math.max(s.size,a.size)>4000000)return feedback('Enter name, date and number, both PDFs up to 4 MB each and either both totals or neither.')
+ if(!confirm('Request review from __PRIVATE_LABEL_1__ and designated staff for '+recipient+'? This replaces any earlier version for that number.'))return
+ $('submitReview').disabled=true
+ await action('new',new Blob([JSON.stringify({recipient,title,total1,total2,size:s.size})+'\n',s,a]))
+ $('submitReview').disabled=false
+}
+function showReviews(d){
+ const pending=d.reviews.filter(r=>r.state==='Review requested').length
+ $('badge').hidden=!pending;$('badge').textContent=pending
+ $('relink').hidden=d.named;$('tools').hidden=!d.named
+ const sig=JSON.stringify([d.named,d.quoteReady,d.reviews])
+ if(sig===reviewSig)return
+ reviewSig=sig;$('pairs').replaceChildren();$('submitPair').hidden=!d.named
+ $('reviewStatus').textContent=d.named?d.reviews.filter(r=>r.state==='Review requested').length+' awaiting review':'This browser was linked before individual reviews. Sign out and link your own WhatsApp to see quotations.'
+ const q=$('query').value.trim().toLowerCase(),stage=$('stage').value
+ const rows=d.reviews.filter(r=>r.state.startsWith(stage)&&(!q||r.title.toLowerCase().includes(q)||r.recipient.includes(q.replace(/[+ ()-]/g,''))||r.id.startsWith(q)))
+ if(!rows.length&&d.named)$('pairs').textContent=d.reviews.length?'No matching quotes.':'No quotations yet.'
+ for(const r of rows){
+ const s=document.createElement('section'),put=(tag,msg)=>{const el=document.createElement(tag);el.textContent=msg;s.append(el);return el}
+ s.id='quote-'+r.id;put('b',r.title);put('small','+'+r.recipient+' · '+clock(r.created)+' · '+r.id.slice(0,8))
+ const priced=!!(r.total1&&r.total2)
+ put('p',(r.draft?'Previous version · ':'')+prices(r.total1,r.total2)+(priced?'':' · approval locked'))
+ const editable=['Review requested','Approved for sending','Changes requested','Checked · prices needed'].includes(r.state)
+ put('strong',r.state+(r.reviewer?' by '+r.reviewer+' · '+clock(r.reviewed):''))
+ if(r.state==='Review requested')s.querySelector('strong').className='waiting';if(r.alerts)put('small',r.alerts);if(r.reason)put('p',r.reason)
+ const row=put('div','');row.className='row'
+ const btn=(name,fn)=>{const el=put('button',name);row.append(el);el.onclick=fn;return el}
+ const act=(a,b)=>action(r.id+'/'+a,b)
+ if(r.draft){
+ put('strong','Revised · '+prices(r.draft.total1,r.draft.total2))
+ put('p',r.draft.summary)
+ for(const [i,name] of ['Standard','Affordable'].entries()){
+ const label='Revised '+name
+ const doc=r.draft.documents?.[i]
+ if(doc){
+ const details=put('details',''),summary=document.createElement('summary'),area=document.createElement('div')
+ summary.textContent=label+' · '+((i?r.draft.total2:r.draft.total1)?'£'+(i?r.draft.total2:r.draft.total1):'Unpriced')
+ details.append(summary,area);fillQuote(area,doc)
+ }
+ btn(label,()=>openVersion(r,i))
+ }
+ btn('View revised quotations',()=>openVersion(r)).className='wide'
+ }else for(const kind of ['Standard','Affordable'])btn(kind+' PDF',()=>openVersion(r,kind==='Standard'?0:1))
+ if(editable&&!r.draft)btn('Edit with AI',()=>editQuote(r))
+ if(!r.draft&&r.state==='Approved for sending'){
+ const sendBtn=btn(r.sendAllowed?'Send both PDFs · personal test':'Send locked · pilot',async()=>{
+ if(!confirm('Send these two approved PDFs via WhatsApp to +'+r.recipient+'? '+prices(r.total1,r.total2)))return
+ sendBtn.disabled=true;feedback('Submitting both documents…');await act('send');sendBtn.disabled=false
+ })
+ sendBtn.disabled=!r.sendAllowed||d.quoteReady===false;sendBtn.className='primary wide sendPair'
+ if(r.sendAllowed&&d.quoteReady===false)put('small','WhatsApp connection unavailable. Your approval is saved. Sending is paused.')
+ if(!r.sendAllowed)put('small','Only the personal test number can receive PDFs during this pilot.')
+ }
+ if(!r.draft&&r.state==='Review requested'){
+ btn('Request changes',()=>{const notes=prompt('What needs correcting?');if(notes?.trim())act('return',notes.trim())})
+ btn(priced?'Approve both prices':'Mark draft checked',()=>{
+ if(confirm(priced?'I checked both final PDFs for +'+r.recipient+' and approve Standard £'+r.total1+' and Affordable £'+r.total2+' for sending. Sending is a separate step.':'I checked these drafts. Prices and final review are still required.'))act(priced?'approve':'check')
+ }).className='primary'
+ }
+ if(editable&&d.actor==='__PRIVATE_LABEL_1__')btn('Withdraw',()=>{if(confirm('Withdraw this version?'))act('withdraw')}).className='withdraw'
+ $('pairs').append(s)
+ }
+}
+
+let data,found='',last=0,busy=false,prev='',online=false
+let priceSignature=''
+function showTestQuotes(root,items){
+ root.replaceChildren()
+ for(const item of items){
+  const card=document.createElement('section')
+  root.append(card)
+  const add=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;card.append(el);return el}
+  if(item.error){add('p','Check inventory and access details, then confirm again to retry both estimates.');continue}
+  const move=JSON.parse(item.move),refs=item.refs&&JSON.parse(item.refs)
+  const path=item.session?'/control/test/pdf/'+item.id+'/':'/control/pricing/'+item.id+'/'+item.rev+'/'
+  add('h3',refs?'AI Test · Both drafts ready for review':'AI Test · Check move details')
+  add('strong',move.pickup+' → '+move.dropoff+' · '+(move.dateISO||move.window))
+  add('p',[move.stops,move.inventory,move.access,move.crew,move.extras,move.notes].filter(Boolean).join(' · '))
+  const info=add('p','')
+  info.setAttribute('role','status')
+  if(refs){
+   if(refs.engine){
+    const price=k=>refs[k].total?'£'+refs[k].total:'Check required'
+    info.textContent='Vanooo test estimate · Standard '+price('standard')+' · Affordable '+price('affordable')
+    add('p',refs.volume+' m³ · '+refs.source+' '+refs.m+' mi / '+refs.t+' min one way · Access £'+refs.stairs+' · Extras £'+refs.extras+' at full rate. Affordable saves 20% on removals only.')
+    add('small',refs.warnings.join(' ')+' Private review only. Sending disabled.')
+   }else info.textContent='AnyVan reference £'+refs.normal+' · Premium packing '+(refs.packing?'£'+refs.packing:'unavailable')+' · '+new Date(refs.checked).toLocaleString('en-GB')+'. Vanooo totals await your decision.'
+   for(const tier of ['Standard','Affordable']){
+    add('button',tier+' PDF').onclick=async()=>{
+     const tab=window.open('about:blank','_blank')
+     try{
+      const res=await fetch(path+tier.toLowerCase(),{method:'POST',headers:{'X-Vanooo':'control'}})
+      if(!res.ok||!res.headers.get('Content-Type')?.startsWith('application/pdf'))throw Error()
+      const url=URL.createObjectURL(await res.blob())
+      if(tab){tab.opener=null;tab.location.replace(url)}
+      else{const a=add('a','Open '+tier);a.href=url;a.target='_blank';a.rel='noopener'}
+      setTimeout(()=>URL.revokeObjectURL(url),120000)
+     }catch{tab?.close();info.textContent='Refresh Reviews to check this version.'}
+    }
+   }
+  }else{
+   info.textContent='Confirm the inventory, postcodes, floors and date in AI Test to retry. No drafts sent.'
+  }
+ }
+}
+let testUser='',testBusy=false,testEpoch=0,testActive=false,testTimer
+function forgetTest(){
+ testEpoch++;testUser='';testBusy=false;testActive=false;clearTimeout(testTimer)
+ $('testQuote').replaceChildren();$('privateQuotes').replaceChildren();priceSignature=''
+ $('testText').value=$('testInfo').textContent='';$('testLog').replaceChildren()
+}
+function updateTest(){
+ if(!data||!online||$('lab').hidden){testActive=false;return}
+ if(testUser!==data.actor)forgetTest()
+ testUser=data.actor
+ if(testActive)return
+ testActive=true
+ if(!data.named){$('testInfo').textContent='Sign out and sign in with your own staff account.';return}
+ if(!testBusy)runTest('history')
+}
+async function runTest(action){
+ if(!online||!data?.named||testBusy)return
+ const message=$('testText').value.trim(),epoch=testEpoch
+ if(action==='send'&&!message){$('testText').focus();return}
+ if(action==='clear'&&!confirm('Clear this test conversation?'))return
+ testBusy=true
+ const info=$('testInfo'),log=$('testLog')
+ const lock=v=>{for(const id of ['testText','tryTest','freshTest'])$(id).disabled=v}
+ lock(true)
+ info.textContent=action==='send'?'Checking Notion and preparing a reply…':'Loading…'
+ try{
+  const response=await fetch('/control/test/'+action,{method:'POST',headers:{'X-Vanooo':'control'},body:action==='send'?message:undefined,signal:AbortSignal.timeout(115000)})
+  const d=await response.json()
+  if(epoch!==testEpoch)return
+  if(response.status===401||response.status===403){forgetTest();request();return}
+  if(response.status===409||d.busy){info.textContent='Still working…';setTimeout(()=>{if(epoch===testEpoch)runTest('history')},2500);return}
+  if(!response.ok){info.textContent=response.status===429?'The shared hourly test limit is reached. Try again later.':d.error==='guide'?'Notion is unavailable. Try again shortly.':'Could not create a reply. Your message is still here.';return}
+  if(action!=='history')$('testText').value=''
+  log.replaceChildren()
+  showTestQuotes($('testQuote'),d.pricing?[d.pricing]:[])
+  function bubble(label,text,mine){
+   const box=document.createElement('div'),name=document.createElement('b'),body=document.createElement('div')
+   box.className=mine?'myTest':'aiTest';name.textContent=label;body.dir='auto';body.textContent=text
+   box.append(name,body);log.append(box)
+  }
+  for(const m of d.messages){
+   bubble('You',m.body,true)
+   bubble(m.kind==='review'?'Vanooo · team review needed':m.kind==='silent'?'Vanooo · no reply':'Vanooo AI',m.kind==='silent'?'The assistant would stay silent for this message.':m.sent,false)
+  }
+  $('starters').hidden=!!d.messages.length;info.textContent=''
+  log.scrollTop=log.scrollHeight
+  if(action==='send'&&d.pricing)$('testQuote').scrollIntoView({block:'nearest'})
+  clearTimeout(testTimer);testTimer=setTimeout(()=>{if(epoch===testEpoch)runTest('history')},1800000)
+ }catch{if(epoch===testEpoch)info.textContent='Connection interrupted. Reopen AI Test to check the response before retrying.'}
+ finally{if(epoch===testEpoch){testBusy=false;lock(false)}}
+}
+$('freshTest').onclick=()=>runTest('clear')
+$('tryTest').onclick=()=>runTest('send')
+$('testText').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!e.shiftKey){e.preventDefault();runTest('send')}}
+$('starters').onclick=e=>{if(e.target.tagName==='BUTTON'){$('testText').value=e.target.textContent;$('testText').focus()}}
+$('testAccess').onclick=()=>request('testpair')
+
+const views={test:'Private AI test',reviews:'Quotation reviews',chats:'Reply controls',activity:'Recent activity',team:'Team & settings'}
+let installEvent=null
+function view(){
+ const key=data?.testOnly?'test':Object.hasOwn(views,location.hash.slice(1))?location.hash.slice(1):'reviews'
+ $('title').textContent=data?views[key]:'Team sign-in'
+ for(const el of document.querySelectorAll('[data-screen]'))el.hidden=el.dataset.screen!==key
+ for(const b of document.querySelectorAll('[data-view]')){
+ b.hidden=!!data?.testOnly&&b.dataset.view!=='test'
+ if(b.dataset.view===key)b.setAttribute('aria-current','page')
+ else b.removeAttribute('aria-current')
+ }
+ $('movesTab').hidden=!!data?.testOnly
+ $('tabs').hidden=!data||!online||!!data?.testOnly
+ updateTest()
+ $('how').hidden=installed||navigator.standalone===true||matchMedia('(display-mode: standalone)').matches
+}
+for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>{location.hash=b.dataset.view;view();window.scrollTo(0,0)}
+window.addEventListener('hashchange',view)
+let installed=false
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e})
+window.addEventListener('appinstalled',()=>{installed=true;$('how').hidden=true})
+function guide(apple){
+ $('appleSteps').hidden=!apple
+ $('otherSteps').hidden=apple
+ $('setupTitle').textContent=apple?'Add Vanooo Team to your Home Screen':'Install Vanooo Team'
+ if(!$('setup').open)$('setup').showModal()
+ $('setup').scrollTop=0
+}
+$('iphoneHelp').onclick=()=>guide(true)
+$('dismissSetup').onclick=()=>$('setup').close()
+$('how').onclick=async()=>{
+ try{
+ if(installEvent){const p=installEvent;installEvent=null;await p.prompt();return}
+ if(typeof navigator.install==='function'){await navigator.install();return}
+ }catch(err){if(err.name==='AbortError')return}
+ guide(/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1))
+}
+$('relink').onclick=()=>request('logout')
+$('query').oninput=$('stage').onchange=()=>{if(data){reviewSig='';showReviews(data)}}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/control/sw.js',{scope:'/control/'}).catch(()=>{})
+function offline(){
+ online=false;$('offline').hidden=false;$('dashboard').hidden=$('tabs').hidden=$('login').hidden=true
+ $('updated').textContent='Disconnected';$('alert').textContent=''
+}
+window.addEventListener('offline',offline)
+window.addEventListener('online',()=>request())
+window.addEventListener('pageshow',e=>{if(e.persisted)request()})
+window.addEventListener('pagehide',()=>{$('dashboard').hidden=true})
+view()
+
+function toggle(b,g){
+ const global=g.k==='all',locked=global&&g.paused&&!data.canRestart
+ b.textContent=locked?'Owner restart only':global?(g.paused?'Restart globally':'Stop all GPT'):g.paused?'Resume GPT':'Pause chat'
+ b.className=g.paused?'primary':'stop'
+ b.disabled=!!locked||!online
+ b.onclick=()=>{if(!online||b.disabled)return
+ if(global&&!confirm(b.textContent+'?'))return
+ request(g.k+'/'+(g.paused?'resume':'stop')+'/'+g.rev)}
+}
+function render(){
+ if(!data)return
+ const q=$('q').value.toLowerCase().trim(),filter=$('filter').value
+ const rows=[{...data.chat,name:'Personal test',tail:'__PRIVATE_LABEL_10__'},...data.chats].filter(g=>(!filter||filter===String(g.paused))&&(found?g.k===found:!q||[g.name,g.label,g.tail].some(x=>x&&x.toLowerCase().includes(q))))
+ const stamp=JSON.stringify([rows,online,data.all.paused])
+ if(stamp===prev)return
+ prev=stamp
+ $('count').textContent=rows.length?rows.length+' shown':'No matches. Try a full UK or international number.'
+ $('list').replaceChildren()
+ for(const g of rows){
+ const s=document.createElement('section'),d=document.createElement('div'),b=document.createElement('button')
+ s.className='row'
+ function line(tag,value){const x=document.createElement(tag);x.textContent=value;d.append(x);return x}
+ line('b',(g.label||g.name||'WhatsApp')+' · •'+g.tail)
+ line('small',g.label&&g.name?g.name:'')
+ line('strong',g.paused?'Paused':data.all.paused?'Global stop':(g.k==='chat'||g.tester)?'Test replies enabled':'Customer replies disabled').className=g.paused||data.all.paused?'held':''
+ if(g.changed)line('small',g.reason+' · '+clock(g.changed))
+ toggle(b,g);s.append(d,b);$('list').append(s)
+ }
+}
+async function request(path='status',body,tab){
+ if(busy){if(path!=='status')setTimeout(()=>request(path,body,tab),120);return}
+ busy=true
+ try{
+ const r=await fetch('/control/'+path,{method:'POST',body,headers:{'X-Vanooo':'control'},signal:AbortSignal.timeout(6500)})
+ const d=await r.json()
+ if(r.ok||r.status===401)$('offline').hidden=true
+ if(r.status===401||d.code||path==='logout'){
+ forgetTest()
+ if(editing)endEditor()
+ $('pairs').replaceChildren();reviewSig='';feedback('');for(const i of $('submitPair').querySelectorAll('input'))i.value=''
+ data=null;view();$('query').value=$('stage').value='';$('events').textContent=$('team').textContent='';found=prev='';last=0;$('alert').textContent=$('error').textContent=$('q').value='';$('list').replaceChildren()
+ $('dashboard').hidden=$('logout').hidden=true;$('login').hidden=false;$('updated').textContent='Individual staff access'
+ if(d.code){sessionStorage.removeItem('pair');sessionStorage.removeItem('testPair');sessionStorage.setItem(d.testOnly?'testPair':'pair',d.code)}
+ if(!d.code&&!d.pending)sessionStorage.removeItem('testPair')
+ const testCode=sessionStorage.getItem('testPair')
+ $('testCode').textContent=testCode?'Share only with __PRIVATE_LABEL_1__ within five minutes. Your test code is '+testCode+' · Waiting for approval…':''
+ $('testAccess').disabled=!!testCode
+ if(d.code&&d.testOnly)$('testAccess').closest('details').open=true
+ if(!d.code&&!d.pending)sessionStorage.removeItem('pair')
+ const code=sessionStorage.getItem('pair')
+ $('wa').hidden=!code
+ $('pair').disabled=!!code
+ $('pair').textContent=code?'Waiting for WhatsApp…':d.pending?'Start again':'Continue with WhatsApp'
+ if(code)$('wa').href='https://wa.me/__PRIVATE_BUSINESS_NUMBER__?text='+encodeURIComponent('AI LINK '+code)
+ else $('wa').removeAttribute('href')
+ if(d.code&&tab&&!tab.closed){tab.opener=null;tab.location.replace($('wa').href);tab=null}
+ if(d.code&&!tab&&$('wa').hidden===false)$('wa').textContent='Open WhatsApp'
+ return
+ }
+ if(!r.ok){$('error').textContent=r.status===429?'Too many pairing requests. Please try again in five minutes.':r.status===409?'Chat changed. Check again before resuming.':r.status===400?'Use a full UK or +international customer number.':'Action refused. Check your access.';return}
+ sessionStorage.removeItem('pair');sessionStorage.removeItem('testPair');$('testCode').textContent=''
+ $('wa').removeAttribute('href')
+ $('dashboard').hidden=$('logout').hidden=false;$('login').hidden=true
+ if(!online||path!=='status')$('error').textContent=''
+ if(data&&data.actor!==d.actor)forgetTest()
+ data=d;online=true;view()
+ if(d.testOnly){$('updated').textContent=d.actor+' · Test access only';return}
+ showReviews(d)
+ const signature=JSON.stringify(d.pricing||[])
+ if(signature!==priceSignature){priceSignature=signature;showTestQuotes($('privateQuotes'),d.pricing||[])}
+ if(!working&&waitingForDraft&&editing&&!preview){
+ const latest=d.reviews.find(r=>r.id===waitingForDraft.id)?.draft
+ if(latest&&latest.token!==waitingForDraft.previous){
+ waitingForDraft=null;await showVersion(editing,{...latest,prices:[latest.total1,latest.total2]},$('scope').value==='affordable'?1:0)
+ }
+ }
+ if(d.found){found=d.found;$('filter').value=''}
+ $('updated').textContent=d.actor+' · Updated '+clock(Date.now())+' UK'
+ $('global').textContent=d.all.paused?'Global stop active':'Global stop inactive'
+ toggle($('all'),d.all)
+ $('team').textContent='Owner · __PRIVATE_LABEL_1__. Staff · '+(d.staff.join(', ')||'None')
+ $('events').textContent=d.events.map(e=>clock(e.at)+'  '+e.action).join('\n')||'No changes yet'
+ const top=d.events[0]?.id||0
+ if((last&&top>last)||path.includes('/'))$('alert').textContent=d.events[0]?.action||'Updated'
+ last=top;render()
+ }catch{
+ offline()
+ }finally{if(tab&&!tab.closed)tab.close();busy=false}
+}
+$('q').oninput=()=>{found='';$('error').textContent='';render()}
+$('filter').onchange=render
+$('find').onclick=()=>{const q=$('q').value.trim();if(/^[+0-9 ()-]{7,}$/.test(q))request('find',q);else render()}
+$('q').onkeydown=e=>{if(e.key==='Enter')$('find').click()}
+$('logout').onclick=()=>request('logout')
+$('pair').onclick=async()=>{
+ if($('pair').disabled)return
+ $('pair').disabled=true
+ const tab=window.open('about:blank','_blank')
+ await request('pair',undefined,tab)
+ if(!sessionStorage.getItem('pair'))$('pair').disabled=false
+}
+document.onvisibilitychange=()=>{if(!document.hidden)request()}
+request();setInterval(()=>{if(!document.hidden)request()},4000)
+</script></html>

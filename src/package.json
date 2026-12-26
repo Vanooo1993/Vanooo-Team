@@ -1,0 +1,17 @@
+{
+  "name": "vanooo-intake",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "main": "server.js",
+  "version": "1.0.0",
+  "dependencies": {
+    "express": "^5.1.0"
+  }
+}

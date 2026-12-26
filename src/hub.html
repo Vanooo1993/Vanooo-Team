@@ -1,0 +1,237 @@
+<div id="hub" hidden>
+<style>
+#hub output{display:block;white-space:pre-line;padding:12px;border-radius:12px;background:#f4f1ff;margin:10px 0}
+#hub article{border:1px solid #ebe4ff;box-shadow:none;overflow-wrap:anywhere}
+#hub summary{color:#361279}
+#hub .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:9px}
+#hub .grid article{margin:0;padding:12px;background:#f6f5fb}
+#hub strong{color:#431389}#hub [hidden]{display:none!important}#hub textarea{min-height:94px}
+</style>
+<div id="system21"></div>
+<details><summary>Customers <span id="count21"></span></summary>
+<button id="new21" class="primary">＋ New enquiry</button>
+<label>Search customers, numbers or stages<input type="search" id="query21"></label>
+<form id="case21" hidden>
+<h2 class="wide" id="title21"></h2>
+<label>Name<input name="name" required maxlength="90"></label>
+<label>International phone<input type="tel" required name="phone"></label>
+<label>Move date<input type="date" name="date"></label>
+<label>Stage<select name="stage"></select></label>
+<label class="wide">Verified Team move<select name="job"></select></label>
+<label>Notion inventory<input type="url" name="inventory"></label>
+<label>Quote link<input type="url" name="quote"></label>
+<label>Media folder<input type="url" name="media"></label>
+<label class="wide">Add to history · enquiry, conversation summary, issue or feedback<textarea name="notes" maxlength="1200"></textarea></label>
+<button class="primary">Save customer</button><button type="button" id="cancel21">Cancel</button>
+</form>
+<div id="cards21"></div></details>
+<details><summary>Driver dashboard · today</summary><div id="driver21"></div></details>
+<details id="owner21" hidden><summary>Owner dashboard & activity</summary>
+<label>Reporting date<input id="date21" type="date"></label>
+<label>Period<select id="span21"><option>Day</option><option>Week</option><option selected>Month</option></select></label>
+<div id="stats21" class="grid"></div>
+<small>Based on Team move dates and single invoice entries. Paid includes deposits. Job costs and account spend are entered below. Review estimates before use.</small>
+<details><summary>Record costs</summary>
+<form id="cost21">
+<label class="wide">Job or reporting date<select name="ref"></select></label>
+<label><span id="ca21">Ads £</span><input name="a" type="number" min="0" step=".01" required></label>
+<label><span id="cb21">AI £</span><input name="b" type="number" min="0" step=".01" required></label>
+<label>Other £<input name="d" type="number" min="0" step=".01" required></label>
+<label><input type="checkbox" name="actual"> Actual costs verified</label>
+<button class="primary wide">Save costs</button></form></details>
+<div id="activity21"></div></details>
+<details id="pricing21" hidden><summary>Plan prices & profit</summary>
+<small>Estimates only. Use Maps for route times. Check heavy items, access, crew and extra services before approving either price.</small>
+<form id="plan21"></form><output id="prices21"></output></details>
+<details id="assistant21" hidden><summary>Ask Vanooo · private planner</summary>
+<small>Ask about Team bookings, quotation reminders or costs. Use keyboard dictation for voice. Only job times, vehicle assignments, amounts, open lead names and your question go to OpenAI. No live listings or external actions.</small>
+<form id="ask21"><textarea class="wide" maxlength="450" required name="question" placeholder="Which quotes have been unanswered for three days?"></textarea><button class="primary">Ask</button></form>
+<output id="answer21"></output></details>
+<details><summary>Google Calendar · both vans & DocuSeal</summary><div id="sync21"></div><div id="setup21"></div></details>
+</div>
+<script>
+(()=>{
+let data,hub,driver,editing,seq=0
+const pounds=p=>'£'+(p/100).toFixed(2),stamp=t=>new Date(t).toLocaleString('en-GB',{timeZone:'Europe/London',dateStyle:'short',timeStyle:'short'})
+const option=(p,t,v)=>{const o=add(p,'option',t);o.value=v}
+const showJob=j=>j.day+' · '+j.name+' · '+j.van
+function openCase(r){
+ const f=$('case21'),e=f.elements
+ editing=r;f.reset();f.hidden=false
+ $('title21').textContent=r?'Update customer':'New customer'
+ e.stage.replaceChildren();hub.stages.forEach(s=>option(e.stage,s,s))
+ e.job.replaceChildren();option(e.job,'No linked move','')
+ data.jobs.forEach(j=>option(e.job,showJob(j),j.id))
+ if(r)for(const k of ['name','phone','date','inventory','media','quote','stage','job'])e[k].value=r[k]||''
+ f.scrollIntoView({block:'center'})
+}
+function renderCases(){
+ const p=$('cards21'),q=$('query21').value.toLowerCase()
+ p.replaceChildren();$('count21').textContent='· '+hub.cases.length
+ for(const r of hub.cases.sort((a,b)=>b.at-a.at)){
+ if(![r.name,r.phone,r.stage,r.date].join(' ').toLowerCase().includes(q))continue
+ const a=add(p,'article')
+ add(a,'strong',r.name+' · '+r.stage)
+ add(a,'small','+'+r.phone+' · '+(r.date||'Date pending'))
+ button(a,'Edit',()=>openCase(r));link(a,'WhatsApp','https://wa.me/'+r.phone)
+ const j=data.jobs.find(j=>j.id===r.job),w=data.work.find(w=>w.id===r.job)
+ if(j)add(a,'p',j.van+' · '+j.driver+' · '+j.from+' → '+j.to)
+ if(w)add(a,'p',w.invoice+' · '+pounds(w.total-w.paid)+' outstanding · '+(w.signed?'Signed':'Pending signature'))
+ for(const [label,url] of [['Inventory',r.inventory||j?.items],['Quote',r.quote],['Photos & videos',r.media],['Form',w?.form||j?.sign]])if(url)link(a,label,url)
+ const h=add(a,'details');add(h,'summary','History')
+ for(const row of hub.history.filter(x=>x.ref===r.id||x.ref===r.job))add(h,'p',stamp(row.at)+' · '+row.actor+' · '+row.kind+' '+row.note)
+ }
+ if(!p.childElementCount)add(p,'small','No matching customer records. Use New enquiry to get started.')
+}
+function drivers(){
+ const p=$('driver21');p.replaceChildren()
+ for(const j of data.jobs.filter(j=>j.day===data.day&&(!driver||driver===j.driver)).sort((a,b)=>a.start.localeCompare(b.start))){
+ const w=data.work.find(w=>w.id===j.id),a=add(p,'article')
+ const last=hub.history.find(h=>h.ref===j.id&&h.kind.startsWith('Driver • ')),i=last?hub.steps.indexOf(last.kind.slice(9))+1:0
+ add(a,'strong',j.start+' · '+j.name+' · '+j.driver+' · '+j.van)
+ add(a,'p',w?.done?'Completed':last?.kind||'Scheduled')
+ if(w?.total)add(a,'p',pounds(w.total-w.paid)+' outstanding · verify in Jobs')
+ for(const [name,dest] of [['Collection',j.from],['Delivery',j.to]])link(a,name,'https://maps.apple.com/?daddr='+encodeURIComponent(dest))
+ if(w?.form||j.sign)link(a,'Signature',w?.form||j.sign)
+ if(j.items)link(a,'Inventory',j.items)
+ if(!w?.done&&j.driver===driver&&hub.steps[i])button(a,'Mark '+hub.steps[i],async()=>{
+ if(confirm('Record '+hub.steps[i]+' for '+j.name+'? Arrival ends location sharing.')){await api({action:'hubStep',id:j.id,step:hub.steps[i]});await refresh()}
+ },'primary')
+ add(a,'small','Use the move card below for GPS. Save payments and completion in Jobs. Add photos to the linked media folder in Customers.')
+ }
+ if(!p.childElementCount)add(p,'small','No assigned Team moves today.')
+}
+function period(){
+ const value=$('date21').value||data.day,start=new Date(value),mode=$('span21').value
+ if(mode==='Week')start.setUTCDate(start.getUTCDate()-(start.getUTCDay()+6)%7)
+ if(mode==='Month')start.setUTCDate(1)
+ const dates=[]
+ do{dates.push(start.toISOString().slice(0,10));start.setUTCDate(start.getUTCDate()+1)}while(mode==='Week'&&dates.length<7||mode==='Month'&&start.getUTCDate()!==1)
+ return dates
+}
+function stats(){
+ const dates=period(),jobs=data.jobs.filter(j=>dates.includes(j.day)),work=data.work.filter(w=>dates.includes(w.day)&&w.total),days=hub.days.filter(d=>dates.includes(d.id))
+ const sum=(a,fn)=>a.reduce((s,v)=>s+fn(v),0),cost=r=>r.a+r.b+r.d
+ const booked=sum(work,w=>w.total),paid=sum(work,w=>w.paid),costs=hub.costs.filter(c=>work.some(w=>w.id===c.id))
+ const cases=hub.cases.filter(r=>dates.includes(r.date)&&hub.history.some(h=>h.ref===r.id&&h.kind==='Quoted'))
+ const p=$('stats21');p.replaceChildren()
+ const tile=(l,v)=>{const a=add(p,'article');add(a,'small',l);add(a,'strong',v)}
+ tile('Invoiced',pounds(booked));tile('Payments recorded',pounds(paid));tile('Outstanding',pounds(booked-paid))
+ const net=booked-sum(costs,cost)-sum(days,cost)
+ tile('Profit after entered spend',!work.length||costs.length!==work.length?'Missing job data':pounds(net)+(costs.every(c=>c.actual)&&days.length===dates.length&&days.every(d=>d.actual)&&work.every(w=>w.done)?' verified inputs':' estimate'))
+ tile('Quotes linked to bookings',cases.length?Math.round(100*cases.filter(r=>r.job).length/cases.length)+'% of '+cases.length:'No recorded quotes')
+ tile('Ad cost per invoice',days.length&&work.length?pounds(sum(days,d=>d.a)/work.length):'No data')
+ tile('AI spend recorded',days.length?pounds(sum(days,d=>d.b)):'No data')
+ for(const van of ['Transit','Luton']){
+ const used=new Set(jobs.filter(j=>j.van===van).map(j=>j.day))
+ tile(van+' · days used',used.size+' / '+dates.length)
+ tile('No Team booking · '+van,dates.filter(d=>!used.has(d)).map(d=>d.slice(-2)).join(', ')||'None')
+ }
+ const a=$('activity21');a.replaceChildren();add(a,'h2','Staff activity')
+ const hist=hub.history.filter(h=>dates.includes(new Date(h.at).toLocaleDateString('sv-SE',{timeZone:'Europe/London'})))
+ for(const name of new Set(hist.map(h=>h.actor)))add(a,'p',name+' · '+hist.filter(h=>h.actor===name).length+' recorded actions')
+ hist.slice(0,15).forEach(h=>add(a,'small',stamp(h.at)+' · '+h.actor+' · '+h.kind))
+}
+function costs(){
+ const f=$('cost21').elements,j=!!f.ref.value,r=(j?hub.costs:hub.days).find(r=>r.id===(f.ref.value||$('date21').value))
+ $('ca21').textContent=j?'Fuel £':'Ads £';$('cb21').textContent=j?'Labour £':'AI £'
+ for(const k of ['a','b','d'])f[k].value=r?(r[k]/100).toFixed(2):''
+ f.actual.checked=!!r?.actual
+}
+function render(){
+ window.dispatchEvent(new CustomEvent('customers22',{detail:hub.cases}))
+ $('hub').hidden=false;renderCases();drivers()
+ for(const id of ['owner21','pricing21','assistant21'])$(id).hidden=!data.admin
+ const sys=$('system21');sys.replaceChildren()
+ if(data.admin){
+ const b=hub.backup,t=hub.health?.token
+ add(sys,'small','WhatsApp token · '+(t||'checking')+' | Last test · '+hub.bot+' | Notion · '+hub.guide.knowledge+' | '+(b?.ok?'Backup checked '+stamp(b.at)+' · '+b.count+' copies · Database and oldest copy verified · '+b.oldest:'Check storage'),b?.ok&&['valid','quote-backup-verified'].includes(t)?'':'alert')
+ const recent=hub.receipts||[]
+ if(recent.length){
+ const r=recent[0],failed=/failed|error|blocked|stale|limited|rejected|timeout/.test(r.status)||(['processing','accepted','sent'].includes(r.status)&&Date.now()-r.updated>150000)
+ add(sys,'small','Personal WhatsApp · '+stamp(r.stamp)+' · '+r.status+(failed?' · Check the conversation before retrying.':''),failed?'alert':'')
+ }
+ if(!$('date21').value)$('date21').value=data.day
+ const ref=$('cost21').elements.ref
+ if(!ref.options.length)option(ref,'Daily spend · selected date','')
+ for(const j of data.jobs)if(!Array.from(ref.options).some(o=>o.value===j.id))option(ref,showJob(j),j.id)
+ stats()
+ }
+ calendarView()
+}
+function calendarView(){
+ window.busy21=hub.calendar;window.dispatchEvent(new Event('calendarReady'))
+ const p=$('sync21');p.replaceChildren()
+ if(!$('setup21').childElementCount){
+ const root=$('setup21')
+ const sealStatus=add(root,'small','Checking DocuSeal…')
+ api({action:'sealHealth'}).then(r=>sealStatus.textContent=r.name?'DocuSeal · '+r.name:'DocuSeal · setup required').catch(()=>sealStatus.textContent='Check DocuSeal')
+ if(data.admin)button(root,'Connect DocuSeal',async()=>{
+ const box=add(root,'article')
+ add(box,'small','Use the private API token from docuseal.vanooo.co.uk and the job confirmation template number. No signature or invitation is sent during setup.')
+ const key=add(add(box,'label','API token'),'input');key.type='password';key.autocomplete='off'
+ const template=add(add(box,'label','Template ID'),'input');template.type='number'
+ button(box,'Read template fields',async()=>{
+ const config={token:key.value.trim(),id:Number(template.value)}
+ const r=await api({action:'sealFields',...config})
+ box.replaceChildren();add(box,'strong',r.name)
+ const picks=r.names.map(k=>{
+ const pick=add(add(box,'label',k),'select')
+ pick.add(new Option('Leave for signer',''))
+ for(const v of r.fields)pick.add(new Option(v,v))
+ return [k,pick]
+ })
+ button(box,'Save field mapping',async()=>{
+ const map=Object.fromEntries(picks.filter(([k,p])=>p.value).map(([k,p])=>[k,p.value]))
+ await api({action:'sealSetup',...config,map})
+ box.remove();sealStatus.textContent='DocuSeal · '+r.name
+ })
+ })
+ })
+ const status=add($('setup21'),'small','Checking Google booking connection…')
+ api({action:'writerHealth'}).then(r=>status.textContent=r.connected?'Google booking connection online · approval required':'Google booking connection offline · no writes').catch(()=>status.textContent='Check Google booking connection')
+ if(data.admin)button($('setup21'),'Prepare private booking script',async()=>{
+ const r=await api({action:'writerSetup'})
+ const t=add($('setup21'),'textarea');t.setAttribute('aria-label','Private writer code');t.readOnly=true;t.value=r.code;t.focus();t.select()
+ })
+ if(data.admin)button($('setup21'),'Prepare private Google sync script',async()=>{
+ const r=await api({action:'hubScript'})
+ add($('setup21'),'small','Private sync setup for the owner. Keep the script private. Run startVanooo in a new private Apps Script project.')
+ const t=add($('setup21'),'textarea');t.setAttribute('aria-label','Private setup code');t.readOnly=true;t.value=r.code;t.focus();t.select()
+ })
+ }
+ add(p,'p',hub.calendar?.fresh?'Busy times updated '+stamp(hub.calendar.at):'No fresh sync. Check both calendars in Google.','alert')
+}
+window.addEventListener('teamRefresh',e=>driver=e.detail.driver)
+window.addEventListener('teamClear',()=>{seq++;$('hub').hidden=true;location.replace('/control/')})
+window.addEventListener('opsReady',async e=>{
+ const n=++seq
+ try{const fresh=await api({action:'hubList'});if(n===seq){hub=fresh;data=e.detail;render()}}catch(err){note(err.message)}
+})
+window.addEventListener('DOMContentLoaded',()=>{
+ $('new21').onclick=()=>openCase(null);$('cancel21').onclick=()=>$('case21').hidden=true
+ $('query21').oninput=renderCases
+ $('date21').onchange=()=>{stats();costs()};$('span21').onchange=stats;$('cost21').elements.ref.onchange=costs
+ function submit(id,fn){
+ const f=$(id)
+ f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector('button');b.disabled=true;try{await fn(Object.fromEntries(new FormData(f)),f)}catch(err){note(err.message)}finally{b.disabled=false}}
+ }
+ submit('case21',async(x,f)=>{await api({...x,action:'hubCase',id:editing?.id,rev:editing?.rev,phone:x.phone.replace(/[ ()-]/g,'')});f.hidden=true;note('Customer saved.');await refresh()})
+ submit('cost21',async x=>{await api({action:'hubCosts',daily:!x.ref,id:x.ref||$('date21').value,actual:!!x.actual,...Object.fromEntries(['a','b','d'].map(k=>[k,Math.round(x[k]*100)]))});note('Costs saved.');await refresh()})
+ submit('ask21',async x=>{$('answer21').textContent='Checking Team records…';try{$('answer21').textContent=(await api({action:'hubAsk',...x})).answer}catch(e){$('answer21').textContent=e.message}})
+ const f=$('plan21')
+ for(const [k,label] of Object.entries({beds:'Double beds',sofas:'3-seat sofas',wardrobes:'Double wardrobes',boxes:'Boxes',chests:'Chests',bedsides:'Bedside tables',otherM3:'Other volume m³',fromFloor:'Collection floor',toFloor:'Delivery floor',miles:'Move miles',minutes:'Move driving minutes',round:'Total miles incl. return',drive:'All driving minutes',extra:'Other work minutes',staff:'Paid workers',fees:'Extra costs £'})){
+ const a=add(add(f,'label',label),'input');a.name=k;a.type='number';a.min=0;a.step=['otherM3','fees','miles','round'].includes(k)?'any':1;a.required=true
+ if(!['drive','round','minutes','miles','staff'].includes(k))a.value=0
+ }
+ add(f,'button','Calculate both options','primary wide')
+ submit('plan21',async x=>{
+ const p=$('prices21');p.textContent=''
+ const r=await api({action:'hubPlan',...Object.fromEntries(Object.entries(x).map(([k,v])=>[k,+v]))})
+ p.textContent=r.volume+' m³ · '+r.van+'\n'+['standard','affordable'].map(k=>{
+ const v=r[k];return k.toUpperCase()+' · '+v.hours.toFixed(2)+' h · load '+v.load+' min · unload '+v.unload+' min · cost £'+v.cost.toFixed(2)+' · £10/h minimum £'+v.minimum+(v.recommend?' · suggested £'+v.recommend+' · profit £'+v.profit.toFixed(2):' · manual review')
+ }).join('\n')+'\n'+r.warnings.join(' ')
+ })
+})
+})()
+</script>

@@ -1,0 +1,98 @@
+<style>
+#quick22{display:flex;overflow:auto;gap:6px;padding:6px 0;scrollbar-width:thin}
+#quick22 button{white-space:nowrap;margin:0;border-radius:24px;font-size:14px}
+#book22{border-top:4px solid #5423af}#book22 summary{color:#42198a}
+#out22{white-space:pre-line}#book22 h2{margin-top:14px}
+#book22 button[hidden]{display:none}
+#book22 textarea{min-height:96px}
+</style>
+<nav id="quick22" aria-label="Team sections"></nav>
+<details id="book22"><summary>Confirm a booking</summary>
+<small>Fixed-price moves · one van · up to two trips. Check the agreed scope, payment, addresses and road times first. Preview makes no changes.</small>
+<form id="fast22">
+<label class="wide">Start from a customer<select id="customer22"><option value="">New booking</option></select></label>
+<label>Customer<input required name="name"></label><label>WhatsApp with country code<input required type="tel" name="phone"></label>
+<label>Date<input required type="date" name="day"></label><label>Base departure · UK<input required type="time" name="start"></label>
+<label>Van<select name="van"><option>Transit</option><option>Luton</option></select></label>
+<label>Driver<select name="driver"><option>__PRIVATE_LABEL_1__</option><option>__PRIVATE_LABEL_0__</option></select></label>
+<label>Movers<input required name="crew" type="number" min="0" max="9" value="2"></label>
+<label>Service<select name="tier"><option>Standard</option><option>Affordable</option></select></label>
+<label class="wide">Collection address and postcode<input name="from" required></label>
+<label class="wide">Delivery address and postcode<input name="to" required></label>
+<label class="wide">Confirmed inventory<textarea name="inventory" required maxlength="1100"></textarea></label>
+<label>Volume m³<input name="volume" required type="number" step=".01" min=".01"></label>
+<label>Floors without lift per trip<input type="number" min="0" name="stairs" required value="0"></label>
+<label>Private Notion inventory link<input name="items" required type="url"></label>
+<label>DocuSeal link · leave blank to create after approval<input name="sign" type="url"></label>
+<h2 class="wide">Journey minutes</h2>
+<label>Drive to collection<input type="number" name="out" min="1" required></label>
+<label>Mover pickup allowance<input type="number" name="pickup" min="0" value="15" required></label>
+<label>Collection to delivery<input type="number" name="drive" min="1" required></label>
+<label>Between trips, if needed<input type="number" name="back" min="1"></label>
+<label>Delivery to base<input type="number" name="home" min="1" required></label>
+<label>Extra work at collection<input type="number" name="extra" min="0" value="0" required></label>
+<h2 class="wide">Agreed figures</h2>
+<label>Invoice reference<input name="invoice" required></label>
+<label>Total £<input name="total" type="number" step=".01" required></label>
+<label>Agreed deposit £<input name="deposit" type="number" step=".01" required></label>
+<label>Verified paid £<input name="paid" type="number" step=".01" required></label>
+<label>Deposit date<input name="depositDate" type="date" required></label>
+<label>Balance method<select name="method"><option>Cash</option><option>Bank</option><option>Card</option></select></label>
+<button class="wide">Preview schedule & payment</button>
+</form>
+<div id="out22" role="status"></div>
+<button id="save22" hidden class="primary">Confirm booking in Team</button>
+</details>
+<script>
+(()=>{
+let record,preview,customers=[]
+const q=id=>document.getElementById(id)
+function init(){
+ const f=q('fast22'),e=f.elements,p=q('out22'),save=q('save22'),select=q('customer22')
+ function reset(){save.hidden=true;preview=null;p.replaceChildren()}
+ const values=()=>({...Object.fromEntries(new FormData(f)),inventory:e.inventory.value.trim().replace(/\s+/g,' '),phone:e.phone.value.replace(/[ ()-]/g,''),caseId:record?.id,rev:record?.rev})
+ window.addEventListener('customers22',ev=>{
+ customers=ev.detail.filter(r=>!r.job&&r.stage!=='Closed')
+ if(select.value)return
+ select.length=1
+ for(const r of customers)select.add(new Option(r.name+' · '+r.date+' · '+r.phone.slice(-4),r.id))
+ })
+ select.onchange=()=>{
+ const r=customers.find(r=>r.id===select.value)
+ f.reset();reset();record=r
+ if(r){select.value=r.id;e.name.value=r.name;e.phone.value=r.phone;e.day.value=r.date;e.items.value=r.inventory}
+ }
+ f.oninput=reset
+ e.total.onchange=()=>{if(!e.deposit.value)e.deposit.value=(Math.round(Number(e.total.value)*25)/100).toFixed(2)}
+ f.onsubmit=async ev=>{
+ ev.preventDefault();reset()
+ try{
+ const v=values(),r=await api({...v,action:'preview22'})
+ if(JSON.stringify(v)!==JSON.stringify(values()))return
+ preview=r
+ const j=r.j
+ add(p,'h2',j.name+' · '+j.day+' · '+j.van)
+ add(p,'small','Available vans by calendar · '+r.available.join(' and ')+'. Verify crew and capacity.')
+ for(const b of j.events)add(p,'p',b.start+'–'+b.end+'   '+b.title+' · '+b.location+(b.handling?' · '+b.handling+' min handling':''))
+ for(const w of r.warnings)add(p,'p',w,'alert')
+ add(p,'p',j.message)
+ add(p,'small','Confirm only after checking the accepted quote, payment and links. Saves the customer, invoice and move together. No message sent.')
+ save.hidden=false;p.scrollIntoView()
+ }catch(err){p.textContent=err.message}
+ }
+ save.onclick=async()=>{
+ if(!preview)return
+ save.disabled=true
+ try{const r=await api({...values(),action:'confirm22',signature:preview.signature,verified:true})
+ reset();record=null;f.reset();p.textContent=r.message;await refresh()
+ }catch(err){reset();p.textContent=err.message}finally{save.disabled=false}
+ }
+ for(const [title,id] of [['Booking','book22'],['Customers','case21'],['Drivers','driver21'],['Availability','planDay'],['Finance','ledger'],['AI','ask21'],['Settings','sync21']]){
+ const item=q(id)?.closest('details')
+ if(item)button(q('quick22'),title,()=>{item.open=true;item.scrollIntoView({behavior:'smooth'})})
+ }
+ link(q('quick22'),'Quotations','/control/')
+}
+window.addEventListener('DOMContentLoaded',init)
+})()
+</script>

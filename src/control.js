@@ -1,0 +1,198 @@
+import {approvals} from './approvals.js'
+import {schedule} from './availability.js'
+import {reception} from './reception.js'
+import {calendar} from './sync.js'
+import {locate,snapshots} from './storage.js'
+import {moves} from './moves.js'
+import {pricing} from './pricing.js'
+import {practice} from './practice.js'
+import {quotationServices} from './quotation.js'
+import {reviews} from './review.js'
+import {commandService,number,trustedSeconds} from './commands.js'
+import {DatabaseSync} from 'node:sqlite'
+import {createHash,randomBytes} from 'node:crypto'
+import {mkdirSync,readFileSync,statSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+export const owner='__PRIVATE_OWNER_NUMBER__',phone='__PRIVATE_PHONE_ID__',account='__PRIVATE_ACCOUNT_ID__'
+const hash=s=>createHash('sha256').update(s).digest('hex')
+const origin='https://pristine-blueviolet-manatee-98.hostingersite.com'
+const page=readFileSync(new URL('./panel.html',import.meta.url),'utf8')
+const assets=new Map(['app.webmanifest','sw.js','icon-180.png','icon-192.png','icon-512.png','icon-540.png'].map(file=>['/control/'+file,{
+ type:file.endsWith('.png')?'image/png':file==='sw.js'?'text/javascript; charset=utf-8':'application/manifest+json',
+ content:readFileSync(new URL('./'+file,import.meta.url))
+}]))
+export function controls(c,root=tmpdir()){
+ const name='vanooo-'+hash('control:'+c.APP_SECRET).slice(0,32)
+ let dir=join(root,name),persistent=false
+ if(c.productionStorage){try{dir=locate(name,c.VANOOO_DATA_ROOT);persistent=true}catch{console.error('Private storage unavailable');throw Error('Check private data root')}}
+ mkdirSync(dir,{recursive:true,mode:0o700})
+ if(statSync(dir).mode&0o077)throw Error('unsafe directory')
+ const db=new DatabaseSync(join(dir,'switches.sqlite'))
+ db.exec(`PRAGMA busy_timeout=2500;PRAGMA synchronous=FULL;
+ CREATE TABLE IF NOT EXISTS gates (k TEXT PRIMARY KEY,paused INTEGER,rev INTEGER,changed INTEGER,reason TEXT);
+ INSERT OR IGNORE INTO gates VALUES ('all',1,0,0,'Start locked'),('chat',0,0,0,'Private test');
+ CREATE TABLE IF NOT EXISTS ids (k TEXT PRIMARY KEY, expiry INTEGER);
+ CREATE TABLE IF NOT EXISTS trusted(k TEXT PRIMARY KEY, refreshed INTEGER);
+ CREATE TABLE IF NOT EXISTS sessions (k TEXT PRIMARY KEY,code TEXT UNIQUE,until INTEGER,approved INTEGER);
+ CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY,at INTEGER,action TEXT);`)
+ const run=(s,...p)=>db.prepare(s).run(...p),get=(s,...p)=>db.prepare(s).get(...p)
+ const tx=f=>{db.exec('BEGIN IMMEDIATE');try{const result=f();db.exec('COMMIT');return result}catch(e){db.exec('ROLLBACK');throw e}}
+ const status=()=>Object.fromEntries(db.prepare("SELECT * FROM gates WHERE k IN ('all','chat')").all().map(row=>[row.k,row]))
+ function change(k,paused,reason,rev){
+  if(!['chat','all'].includes(k)&&!/^recipient-[a-f0-9]{64}$/.test(k))throw Error('scope')
+  const t=Date.now()
+  if(!paused&&get('SELECT rev FROM gates WHERE k=?',k).rev!==rev)return false
+  run('UPDATE gates SET paused=?,rev=rev+1,changed=?,reason=? WHERE k=?',+paused,t,reason,k)
+  run('INSERT INTO events(at,action) VALUES(?,?)',t,(k==='all'?'All':k==='chat'?'Test chat':'Chat •'+get('SELECT tail FROM recipients WHERE k=?',k).tail)+(paused?' stopped · ':' resumed · ')+reason)
+  run('DELETE FROM events WHERE id <= (SELECT max(id)-40 FROM events)')
+  return true
+ }
+ const permit=(at,n=owner)=>{const {all}=status();const chat=get('SELECT * FROM gates WHERE k=?',scope(n))
+ if(!all||!chat||all.paused||chat.paused||at*1000<Math.max(all.changed,chat.changed))return null
+ return all.rev+':'+chat.rev}
+ function claim(id){
+ const now=Date.now()
+ run('DELETE FROM ids WHERE expiry<?',now)
+ return !!run('INSERT OR IGNORE INTO ids VALUES(?,?)',hash(id),now+8*86400000).changes
+ }
+ function echo(field,v,feedback=()=>{}){
+ const business='__PRIVATE_BUSINESS_NUMBER__'
+ if(!['message_echoes','smb_message_echoes','messages'].includes(field))return
+ if(field==='messages'&&!v.group_id)for(const m of v.messages||[]){
+  if(!m.id||m.group_id||!m.from||m.from===phone||m.to&&m.to!==business||role(m.from))continue
+  const at=Number(m.timestamp)*1000
+  if(!Number.isFinite(at)||Math.abs(Date.now()-at)>86400000)continue
+  const name=v.contacts?.find(x=>x.wa_id===m.from)?.profile?.name
+  tx(()=>{
+   track(m.from,name,at)
+   run("UPDATE leads SET data=json_set(data,'$.closed','Customer replied') WHERE json_extract(data,'$.phone')=? AND json_extract(data,'$.sent')<=? AND json_extract(data,'$.closed') IS NULL",String(m.from),at)
+  })
+ }
+ const list=[...(v.message_echoes||[]),...(v.smb_message_echoes||[]),...(v.messages||[])]
+ for(const m of list){
+ if(!m.id||m.group_id||v.group_id||m.from&&![phone,business].includes(m.from))continue
+ const self=m.to===business&&[business,phone].includes(m.from)
+ const shared=m.to===owner&&sharedEnabled()&&field==='smb_message_echoes'&&[business,phone].includes(m.from)
+ if((self||shared)&&m.type==='text'&&typeof m.text?.body==='string'&&/^AI\s/i.test(m.text.body.trim())){
+  const result=command(m.text.body,m,true)
+  if(result){
+   const via=self?'Self-chat':'Shared thread'
+   run('INSERT INTO events(at,action) VALUES(?,?)',Date.now(),via+' · '+result.slice(0,180))
+   run('DELETE FROM events WHERE id <= (SELECT max(id)-40 FROM events)')
+   feedback(self,result)
+  }
+  if(result!==null)continue
+ }
+ if(m.to!==owner&&(!m.to||m.to===business||m.to===phone||(role(m.to)&&!isTester(m.to))))continue
+ if(field==='messages'&&!m.from)continue
+ tx(()=>{
+  if(!claim('out:'+m.id))return
+  const k=isTester(m.to)?scope(m.to):track(m.to,'',Date.now())
+  if(k)change(k,true,'Shared WhatsApp · manual reply')
+ })
+ }
+ }
+ const {track,staff,command,role,isTester,scope,ownerBrowser,sharedEnabled}=commandService({db,run,get,tx,claim,change,status,owner,secret:c.APP_SECRET,hash,team:c.team})
+ const review=reviews({db,get,run,tx,ownerBrowser,owner,role,team:c.team,seed:c.seed,notify:c.notify,services:c.quoteServices||quotationServices(c)})
+ const tester=k=>get('SELECT t.op,t.name FROM testonly t JOIN sessions s ON t.k=s.k JOIN operators o ON t.op=o.k WHERE t.k=? AND s.approved=2 AND s.until>?',k,Date.now())
+ const sync=calendar(db,c),writer=approvals(db,c,sync)
+ let copies,liveBot
+ const queue=pricing(c,{db,get,run,access:review.access})
+ const inbox=reception(db,queue)
+ inbox.schedule=schedule(db,sync)
+ const trips=moves(db,review.access,{...c,sync,writer,inbox,botStatus:()=>liveBot?.status(),reserve:()=>liveBot?.reserveTest(),backup:()=>({...copies?.status(),persistent})})
+ if(persistent)copies=snapshots(db,dir)
+ const chatTest=practice({...c,schedule:inbox.schedule},k=>tester(k)||review.access(k),queue)
+ async function handle(req,res,path,bot){
+ const secure="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; img-src 'self' data:; media-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+ const send=(n,data,html=false)=>{res.writeHead(n,{'Content-Type':html?'text/html; charset=utf-8':'application/json','Content-Security-Policy':secure,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex'});res.end(html?data:JSON.stringify(data))}
+ if(path==='/control/approved-moves')return writer.receive(req,send)
+ if(path==='/control/calendar-in')return sync.receive(req,send)
+ if(path==='/control/moves'||path==='/control/track'){
+  const tok=req.headers.cookie?.match(/(?:^|; *)__Host-vp=([a-f0-9]{64})(?:;|$)/)?.[1]||''
+  liveBot=bot
+  return trips(req,res,path,hash(tok),send)
+ }
+ if(req.method==='GET'&&assets.has(path)){
+  const {type,content}=assets.get(path)
+  res.writeHead(200,{'Content-Type':type,'X-Content-Type-Options':'nosniff','Cache-Control':'no-cache','Cross-Origin-Resource-Policy':'same-origin'})
+  return res.end(content)
+ }
+ if(req.method==='GET'&&(path==='/control'||path==='/control/'))return send(200,page,true)
+ if(req.method!=='POST'||req.headers.origin!==origin||req.headers['x-vanooo']!=='control')return send(403,{})
+ const cookie=(v,age)=>res.setHeader("Set-Cookie","__Host-vp="+v+"; Max-Age="+age+"; Path=/; Secure; HttpOnly; SameSite=Strict")
+ const token=req.headers.cookie?.match(/(?:^|; *)__Host-vp=([a-f0-9]{64})(?:;|$)/)?.[1]||''
+ const key=hash(token)
+ const now=Date.now()
+ const s=get('SELECT * FROM sessions WHERE k=? AND until>?',key,now)
+ if((path==='/control/pair'||path==='/control/testpair')&&!s?.approved){
+ if(s)run('DELETE FROM sessions WHERE k=? AND approved=0',key)
+ run('DELETE FROM testonly WHERE k NOT IN (SELECT k FROM sessions WHERE until>?)',now)
+ const testOnly=path==='/control/testpair'
+ run('DELETE FROM bindings WHERE k NOT IN (SELECT k FROM sessions WHERE until>?)',now)
+ run('DELETE FROM ownersessions WHERE k NOT IN (SELECT k FROM sessions WHERE until>?)',now)
+ run('DELETE FROM sessions WHERE until<=?',now)
+ run('DELETE FROM trusted WHERE k NOT IN (SELECT k FROM sessions)')
+ if(get('SELECT count(*) AS n FROM sessions WHERE approved=0').n>=100)return send(429,{})
+ const secret=randomBytes(32).toString('hex'),code=randomBytes(8).toString('hex').toUpperCase()
+ run('INSERT INTO sessions VALUES (?,?,?,0)',hash(secret),hash((testOnly?'test:':'')+code),now+300000)
+ run('INSERT INTO trusted VALUES(?,0)',hash(secret))
+ cookie(secret,300)
+ return send(200,{code,testOnly})
+ }
+ if(path==='/control/logout'){
+ tx(()=>{for(const table of ['trusted','bindings','ownersessions','testonly','sessions'])run('DELETE FROM '+table+' WHERE k=?',key)})
+ cookie('',0);return send(200,{})
+ }
+ if(!s?.approved)return send(401,{pending:!!s})
+ if(path.startsWith('/control/test/'))return chatTest(req,path,key,send,bot,res)
+ if(s.approved===2){
+  const member=tester(key)
+  if(!member)return send(401,{})
+  if(path!=='/control/status')return send(403,{})
+  cookie(token,Math.ceil((s.until-now)/1000))
+  return send(200,{testOnly:true,named:true,actor:member.name})
+ }
+ if(s.approved!==1)return send(403,{})
+ if(path==='/control/status'&&get('SELECT k FROM trusted WHERE k=? AND refreshed<?',key,now-86400000)){
+  const ok=tx(()=>{
+   if(!run('UPDATE sessions SET until=? WHERE k=? AND approved=1 AND until>? AND EXISTS(SELECT 1 FROM bindings WHERE k=?)',now+trustedSeconds*1000,key,now,key).changes)return false
+   run('UPDATE trusted SET refreshed=? WHERE k=?',now,key)
+   return true
+  })
+  if(ok)cookie(token,trustedSeconds)
+ }
+ if(path.startsWith('/control/pricing/'))return queue.handle(req,res,path,key,send,bot)
+ if(path.startsWith('/control/reviews/'))return review.handle(req,res,path,key,send)
+ const actor=get('SELECT name FROM bindings WHERE k=?',key)?.name||(ownerBrowser(key)?'__PRIVATE_LABEL_1__':'Previously paired device')
+ let found=''
+ if(path==='/control/find'){
+  let input=''
+  for await(const chunk of req){input+=chunk;if(input.length>60)return send(400,{})}
+  const n=number(input)
+  if(!get('SELECT k FROM sessions WHERE approved=1 AND k=? AND until>?',key,Date.now()))return send(401,{})
+  if(!n||n===phone||n==='__PRIVATE_BUSINESS_NUMBER__'||(role(n)==='staff'&&!isTester(n)))return send(400,{})
+  found=isTester(n)?scope(n):tx(()=>track(n))
+  path='/control/status'
+ }
+ const match=path.match(/^\/control\/(chat|all|recipient-[a-f0-9]{64})\/(stop|resume)\/(\d+)$/)
+ if(match){
+ if(match[1]==='all'&&match[2]==='resume'&&!ownerBrowser(key))return send(403,{})
+ if(!get('SELECT k FROM gates WHERE k=?',match[1]))return send(404,{})
+ const ok=tx(()=>change(match[1],match[2]==='stop',actor+' · panel',Number(match[3])))
+ if(!ok)return send(409,{})
+ }else if(path!=='/control/status')return send(404,{})
+ const chats=db.prepare("SELECT g.*,r.tail,d.name,d.seen,(SELECT group_concat(l.name,', ') FROM aliases a JOIN labels l ON a.alias=l.alias WHERE a.target=g.k) AS label FROM gates g JOIN recipients r ON g.k=r.k LEFT JOIN directory d ON d.k=g.k ORDER BY max(g.changed,coalesce(d.seen,0)) DESC").all()
+ if(found)chats.sort((a,b)=>Number(b.k===found)-Number(a.k===found))
+ const testers=new Set(Object.keys(c.team||{}).filter(isTester).map(scope))
+ for(const chat of chats)chat.tester=testers.has(chat.k)
+ send(200,{...status(),pricing:queue.list(key),reviews:review.list(key),quoteReady:!c.quoteToken||!!c.quoteToken(),named:!!review.access(key),actor,staff:staff(),chats,found,shared:sharedEnabled(),canRestart:ownerBrowser(key),events:db.prepare('SELECT id,at,action FROM events ORDER BY id DESC LIMIT 6').all(),delivery:bot.status(),answer:bot.details().answer})
+ }
+ const testStatus=()=>{
+  const staff=Object.keys(c.team||{}).filter(n=>isTester(n)&&n!==owner)
+  return {staff:staff.length,eligible:staff.filter(n=>permit(Date.now()/1000,n)).length}
+ }
+ return {inbox,handle,role,isTester,testStatus,sharedEnabled,change:(...args)=>tx(()=>change(...args)),permit,status,echo,command,own:id=>claim('out:'+id),valid:(ticket,at,n=owner)=>!!ticket&&isTester(n)&&permit(at,n)===ticket,
+ dispatch:(ticket,at,fn,n=owner)=>tx(()=>ticket&&isTester(n)&&permit(at,n)===ticket?fn():null)}
+}

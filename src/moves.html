@@ -1,0 +1,191 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vanooo • Move day</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f5fa;color:#221738;font:16px/1.5 system-ui}header{background:#301078;color:white;padding:18px 5%;display:flex;justify-content:space-between}main{max-width:880px;margin:auto;padding:14px}article,details{background:white;border-radius:18px;padding:18px;margin:14px 0;box-shadow:0 3px 12px #37157b0a}summary,h2{font-size:1.15rem;font-weight:700;cursor:pointer}h1,h2,p{margin:6px 0 10px}h1{font-size:1.55rem}a,button,input,select,textarea{font:inherit;border-radius:11px;border:1px solid #d5cfe5;padding:10px;min-height:46px;color:#32116d;background:white}a,button{display:inline-block;cursor:pointer;text-decoration:none;font-weight:600;margin:3px}input,select,textarea{width:100%;min-width:0}label{display:block;margin:8px 0;font-weight:550;font-size:14px}input[type=checkbox]{min-height:auto;width:auto}form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:8px}.wide{grid-column:1/-1}.primary{background:#4912a5;color:white}.stop{color:#ab233c}small{display:block;color:#625973;margin:8px 0}.alert{background:#fff0ce;padding:10px;border-radius:9px}iframe{width:100%;height:300px;border:0;border-radius:12px}#note{position:sticky;top:0;background:#f8efc9;z-index:2}#note:not(:empty){padding:12px}header a{padding:3px;background:none;color:white;border:0;min-height:auto}button:disabled{opacity:.55}
+</style>
+<header><b>VANOOO &nbsp; / &nbsp; Move day</b><a id="back" href="/control/">Team app</a></header>
+<main><div id="note" role="status"></div><section id="guest" hidden><h1>Track your van</h1><article id="location">Checking for a driver update…</article><small>Approximate location only. Keep this link private. A map opens with OpenStreetMap when you select it.</small></section>
+<section id="staff" hidden><h1>Team operations</h1>
+<details id="create"><summary>＋ Add confirmed move</summary>
+<p>Check both calendars first. Enter UK times including travel to each stop. Use a separate booking for each van.</p>
+<form id="form">
+<label>Customer name<input name="name" required maxlength="90"></label><label>WhatsApp with country code<input name="phone" type="tel" required placeholder="+44…"></label>
+<label>Driver<select name="driver"><option>__PRIVATE_LABEL_1__</option><option>__PRIVATE_LABEL_0__</option></select></label>
+<label>Van and calendar<select name="van"><option value="Transit">Vanooo · Transit</option><option value="Luton">Dr. Vanooo · Luton</option></select></label>
+<label>Service<select name="tier"><option>Standard</option><option>Affordable</option><option>Hourly</option></select></label>
+<label>Movers<input type="number" min="0" max="9" required name="crew" value="2"></label>
+<label>Move date<input name="day" type="date" required></label><label>Collection event begins<input type="time" name="start" required></label>
+<label>Delivery event begins<input type="time" name="drop" required></label><label>Job ends<input type="time" name="end" required></label>
+<label class="wide">Collection address with postcode<input name="from" required></label><label class="wide">Delivery address with postcode<input name="to" required></label>
+<label>DocuSeal signing link<input name="sign" type="url"></label><label>Inventory link · collection only<input name="items" type="url"></label>
+<label class="wide"><input type="checkbox" name="verified" required> I verified the booking, payment and van availability.</label>
+<button class="primary wide">Save move in Team</button></form></details>
+<details><summary>Arrival messages</summary><small>Review the timing and recipient before sending. Wording edits apply to this browser only.</small>
+<label>30 minutes · collection only. Edit for delivery.<textarea id="m30">Hello, the team is estimated to reach the collection point within roughly 30 minutes. Just a quick favor, could you kindly make sure any pets are safely indoors upon arrival? Just for everyone's safety and a smooth loading. Thank you!</textarea></label>
+<label>3 minutes · arrival<textarea id="m3">The team is about roughly 3 minutes. Would you mind coming out to wave for them if possible please? That would make it easier for them to find the exact location of the property and the best parking place. Thank you!</textarea></label></details>
+<small>Only the assigned driver can start GPS. Keep this page open and the phone awake. Set the ETA when parked. Live updates expire after four hours or at midnight, whichever comes first. Stop sharing on arrival.</small>
+<button id="notify">Enable alerts while Moves is open</button><div id="fleet"></div><div id="jobs"></div></section></main>
+<script>
+const $=id=>document.getElementById(id),guest=location.pathname==='/control/track',secret=location.hash.slice(1)
+const add=(parent,tag,t='',cls='')=>{const e=document.createElement(tag);e.textContent=t;e.className=cls;parent.append(e);return e}
+const note=t=>$('note').textContent=t,time=t=>new Date(t).toLocaleTimeString('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'})
+async function api(x){
+ const r=await fetch(location.pathname,{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify(x),signal:AbortSignal.timeout(x.action==='hubAsk'?95000:12000)})
+ const data=await r.json()
+ if(!r.ok)throw Error(data.message||(guest?'Tracking has ended or the link has expired.':'Check your sign-in and driver assignment.'))
+ return data
+}
+function button(parent,title,fn,cls=''){
+ const b=add(parent,'button',title,cls);b.onclick=async()=>{b.disabled=true;note('');try{await fn()}catch(e){note(e.message)}finally{b.disabled=false}}
+}
+function link(p,label,url){const a=add(p,'a',label);a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a}
+const maps=new Set()
+function map(p,f,id){
+ if(!f||Date.now()-f.at>120000){add(p,'small','No recent GPS update.');return}
+ add(p,'small','Updated at '+time(f.at)+' UK · approximate position')
+ if(!maps.has(id))return button(p,'Show on OpenStreetMap',()=>{maps.add(id);refresh()})
+ const {lat:y,lng:x}=f
+ const iframe=add(p,'iframe');iframe.title='Current driver location';iframe.referrerPolicy='no-referrer'
+ iframe.src='https://www.openstreetmap.org/export/embed.html?bbox='+[x-.023,y-.015,x+.023,y+.015].join(',')+'&layer=mapnik&marker='+y+','+x
+}
+const calendars={Transit:'__PRIVATE_CALENDAR_A__',Luton:'__PRIVATE_CALENDAR_B__'}
+function events(j){
+ const stamp=t=>j.day.replaceAll('-','')+'T'+t.replace(':','')+'00'
+ if(j.events)return j.events.map(b=>({text:b.title,location:b.location,src:calendars[j.van],ctz:'Europe/London',dates:stamp(b.start)+'/'+stamp(b.end),details:b.kind==='Returning Home'?'':[j.sign,j.name+' · +'+j.phone,'£'+(j.total/100).toFixed(2)+' · '+j.tier,b.kind==='Collection'&&j.items,b.address,b.location].filter(Boolean).join('\n\n')}))
+ return ['Collection','Delivery'].map((kind,i)=>({
+ text:j.van+' '+j.name+' '+kind+' ('+j.crew+'-people) · '+j.tier,
+ location:i?j.to:j.from,src:calendars[j.van],ctz:'Europe/London',
+ dates:i?stamp(j.drop)+'/'+stamp(j.end):stamp(j.start)+'/'+stamp(j.drop),
+ details:[j.sign&&'Job Confirmation Form – Customer signature: '+j.sign,j.from+' → '+j.to,!i&&j.items&&'Inventory: '+j.items].filter(Boolean).join('\n')
+ }))
+}
+const esc=s=>s.replaceAll('\\','\\\\').replaceAll('\n','\\n').replaceAll(',','\\,').replaceAll(';','\\;')
+function calendar(j){
+ const rows=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Vanooo//Move Day//EN']
+ events(j).forEach((e,i)=>{const [s,t]=e.dates.split('/');rows.push('BEGIN:VEVENT','UID:'+j.id+'-'+i+'@vanooo.co.uk','DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').split('.')[0]+'Z','DTSTART;TZID=Europe/London:'+s,'DTEND;TZID=Europe/London:'+t,'SUMMARY:'+esc(e.text),'LOCATION:'+esc(e.location),'DESCRIPTION:'+esc(e.details),'END:VEVENT')})
+ rows.push('END:VCALENDAR','')
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([rows.join('\r\n')],{type:'text/calendar'}));a.download=j.van+'-'+j.day+'.ics';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+}
+let watch=null,last=0,serial=0,latest=null
+function halt(){if(watch!==null)navigator.geolocation.clearWatch(watch);watch=null}
+async function start(j){
+ if(!navigator.geolocation)throw Error('GPS is unavailable.')
+ if(!confirm('Share your position with authorised Team users for this move? Customer sharing requires a separate action.'))return
+ await api({action:'start',id:j.id,consent:true});halt();last=0
+ watch=navigator.geolocation.watchPosition(async pos=>{
+  if(Date.now()-last<12000)return
+  last=Date.now()
+  try{await api({action:'fix',id:j.id,lat:pos.coords.latitude,lng:pos.coords.longitude,at:pos.timestamp});await refresh()}catch(e){note(e.message)}
+ },()=>{note('GPS unavailable. Check location permission, then stop and restart sharing.')},{enableHighAccuracy:true,maximumAge:10000,timeout:25000})
+ await refresh()
+}
+function wa(p,j,title,body){return link(p,title,'https://wa.me/'+j.phone.replace('+','')+'?text='+encodeURIComponent(body))}
+const reminded=new Set(),openCards=new Set(),links=new Map()
+function draw(d){
+ $('staff').hidden=false;$('form').elements.day.min=d.day
+ const root=$('jobs'),fleet=$('fleet');root.replaceChildren();fleet.replaceChildren()
+ add(fleet,'h2','Drivers today')
+ for(const name of ['__PRIVATE_LABEL_1__','__PRIVATE_LABEL_0__']){
+ const j=d.jobs.find(j=>j.driver===name&&j.active)
+ const c=add(fleet,'article');add(c,'strong',name+(j?' · '+j.van:' · Offline'))
+ if(j)map(c,j.fix,j.id)
+ }
+ add(root,'h2','Upcoming moves · '+d.jobs.length)
+ if(!d.jobs.length)add(root,'p','No moves saved here yet. Add a confirmed booking above.')
+ for(const j of d.jobs){
+ if(j.done){add(root,'p',j.name+' · Completed');continue}
+ const c=add(root,'article'),act=(action,other={})=>api({action,id:j.id,...other})
+ add(c,'strong',j.day+' · '+j.start+'–'+j.end+' · '+j.name)
+ add(c,'p',j.from+' → '+j.to)
+ add(c,'small',j.driver+' · '+j.van+' · '+j.crew+' movers · '+j.tier+' · '+j.phone)
+ if(j.events){
+ add(c,'small',j.invoice+' · Return to base '+j.deliveryEnd+'–'+j.end)
+ link(c,'Inventory',j.items);if(j.sign)link(c,'DocuSeal',j.sign)
+ else button(c,'Review DocuSeal form',async()=>{
+ const {name,values,hash}=await act('sealPreview')
+ const summary=[name,j.name,'+'+j.phone,...Object.entries(values).map(([k,v])=>k+' · '+v)].join('\n')
+ if(confirm(summary+'\n\nApprove creation of this signing link? No email or SMS will be sent.')){
+ await act('sealApprove',{hash,approve:true});await refresh()
+ }
+ },'primary')
+ wa(c,j,'Review confirmation',j.message)
+ if(j.external)add(c,'p','Google · '+j.external.state+' · Approved by '+j.external.actor+' · '+new Date(j.external.at).toLocaleString('en-GB')+'. Check both destinations before any manual changes.')
+ else button(c,'Review Calendar & sheet',async()=>{
+ const {job,hash,connected}=await act('writerPreview')
+ const v=job.van==='Transit'?'Vanooo':'Dr. Vanooo'
+ const summary=[v+' · '+job.day+' · '+job.month,...job.events.map(e=>e.start+'–'+e.end+' '+e.title+' · '+e.location),j.sign,j.items,j.from,j.to,j.phone,j.method,job.tier==='Affordable'?'Set brown manually in Calendar.':'','Booking sheet · '+v+' · '+job.month,...job.row.map((value,i)=>value!==''?['Date','Type','Invoice','Customer','Source','Description','People','','','Deposit date','Deposit','','Price','Paid'][i]+' · '+value:'')].filter(Boolean).join('\n')
+ if(!connected)return alert(summary+'\nGoogle booking connection is offline. No changes made.')
+ if(confirm(summary+'\n\nApprove these events and this new sheet row? One approval is enough. No customer message will be sent.')){
+ await act('writerApprove',{hash,approve:true});await refresh()
+ }
+ },'primary')
+ }
+ if(!j.external){
+ const a=add(c,'details');add(a,'summary','Calendar · '+(j.van==='Transit'?'Vanooo':'Dr. Vanooo'))
+ a.open=openCards.has(j.id);a.ontoggle=()=>{if(a.isConnected)a.open?openCards.add(j.id):openCards.delete(j.id)}
+ add(a,'small','Check '+calendars[j.van]+' before saving each event in Google. Alternatively import the pair once. Check for duplicates.')
+ if(!j.sign||!j.items)add(a,'small','Missing '+[!j.sign&&'signing link',!j.items&&'inventory link'].filter(Boolean).join(' and '))
+ events(j).forEach((e,i)=>link(a,j.events?j.events[i].kind:(i?'Delivery':'Collection'),'https://calendar.google.com/calendar/render?'+new URLSearchParams({action:'TEMPLATE',...e})))
+ button(a,'Download calendar (.ics)',()=>calendar(j))
+ }
+ if(j.day===d.day){
+ if(j.driver===d.driver&&!j.active)button(c,'Start sharing GPS',()=>start(j),'primary')
+ if(j.active){
+ button(c,'Stop tracking & revoke link',async()=>{await act('stop');if(j.mine)halt();links.delete(j.id);await refresh()},'stop')
+ if(j.mine){
+ button(c,'Set minutes to arrival',async()=>{const m=prompt('Current minutes to arrival (1–240)');if(m){await act('eta',{minutes:Number(m)});await refresh()}})
+ if(j.phone.replace('+','')==='__PRIVATE_OWNER_NUMBER__')button(c,j.test?'Stop automatic test':'Test automatic notices · __PRIVATE_LABEL_10__',async()=>{
+ if(j.test||confirm('Send the original 30 and 3 minute collection messages automatically to your own number only while GPS and your ETA are active?')){await act('arrivalTest',{arm:!j.test});await refresh()}
+ })
+ if(j.fix)button(c,'Create private customer link',async()=>{
+ if(!confirm('Allow anyone with this new link to see your approximate location until tracking stops? This replaces previous links.'))return
+ const r=await act('share',{consent:true});links.set(j.id,location.origin+'/control/track#'+r.token);await refresh()
+ })
+ if(links.has(j.id))wa(c,j,'Open WhatsApp with tracking link','Hi, it’s Vanooo Removals. You can track your van for this move here: '+links.get(j.id))
+ }
+ }
+ const mins=Math.ceil((j.eta-Date.now())/60000)
+ if(j.active)add(c,'p',j.eta&&mins>0?'Driver ETA '+time(j.eta)+' UK · '+mins+' min':'Driver update needed','alert')
+ for(const n of [30,3]){
+ const sent=j.notices[n]
+ if(sent){add(c,'small',n+' min · recorded by '+sent.by+' at '+time(sent.at));continue}
+ if(!j.active||!j.eta||!j.fix||mins>n||mins<1)continue
+ if(mins<n-(n===30?2:1)){add(c,'small',n+' min notice missed. Check with the driver.');continue}
+ const key=j.id+'-'+n
+ if(!reminded.has(key)){
+  reminded.add(key)
+  note(j.driver+' · '+n+' minute arrival notice due. Check the driver ETA and customer chat.')
+  if('Notification' in window&&Notification.permission==='granted'){try{new Notification('Vanooo • '+n+' minute arrival notice due',{body:'Review the current ETA in Moves before sending.',tag:key})}catch{}}
+ }
+ add(c,'p',n+' min notice due · check the chat and ETA before sending.','alert')
+ wa(c,j,'Review '+n+' min WhatsApp',$('m'+n).value)
+ button(c,'Mark '+n+' min sent',async()=>{if(confirm('Have you sent this notice to '+j.name+'?')){await act('sent',{minutes:n});await refresh()}})
+ }
+ }
+ if(!j.events)button(c,'Remove from Team',async()=>{if(confirm('Remove '+j.name+' from Team and end tracking? Google Calendar events are separate.')){await act('remove');if(j.mine)halt();await refresh()}},'stop')
+ }
+}
+async function refresh(){
+ const i=++serial
+ try{
+ const d=await api(guest?{token:secret}:{action:'list'})
+ if(i!==serial)return
+ if(guest){
+ note('');const c=$('location');c.replaceChildren()
+ add(c,'h2',d.eta?'Estimated arrival '+time(d.eta)+' UK':'Driver location');map(c,d.fix,'guest')
+ }else{
+ if(!d.jobs.some(j=>j.mine))halt();for(const id of links.keys())if(!d.jobs.some(j=>j.id===id&&j.mine))links.delete(id)
+ draw(d)
+ window.dispatchEvent(new CustomEvent('teamRefresh',{detail:d}))
+ }
+ }catch(e){if(i!==serial)return
+ $('location').replaceChildren();$('fleet').replaceChildren();$('jobs').replaceChildren();window.dispatchEvent(new Event('teamClear'));note(e.message);if(guest)$('location').textContent='No current position available.'
+ }
+}
+if(guest){$('back').hidden=true;$('guest').hidden=false;}
+else{
+ for(const id of ['m3','m30']){const a=$(id);a.value=localStorage.getItem('quick20'+id)||a.value;a.oninput=()=>localStorage.setItem('quick20'+id,a.value)}
+ $('notify').onclick=async()=>{try{note(await Notification.requestPermission()==='granted'?'Move alerts enabled while this page is active.':'Use the on-screen alerts.')}catch{note('Use the on-screen alerts on this device.')}}
+ $('form').onsubmit=async e=>{e.preventDefault();const x=Object.fromEntries(new FormData(e.target));x.phone=x.phone.replace(/[ ()-]/g,'');try{await api({...x,action:'book'});e.target.reset();$('create').open=false;note('Saved in Team. Open Calendar below to add the events.');await refresh()}catch(err){note(err.message)}}
+}
+refresh();setInterval(refresh,20000);window.addEventListener('pageshow',()=>{if(document.visibilityState==='visible')refresh()})
+</script></html>

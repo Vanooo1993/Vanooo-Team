@@ -1,0 +1,17 @@
+*
+!/.gitignore
+!/src/
+!/src/*.js
+!/src/*.html
+!/src/writer.gs
+!/src/icon-*.png
+!/src/app.webmanifest
+!/src/package.json
+!/README.md
+!/AGENTS.md
+!/assemble.mjs
+!/navigation.test.mjs
+.env*
+*.sqlite*
+*.pdf
+*.zip

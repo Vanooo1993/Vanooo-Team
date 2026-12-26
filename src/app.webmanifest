@@ -1,0 +1,12 @@
+{
+ "id":"/control", "name":"Vanooo Team", "short_name":"Vanooo",
+ "description":"Review Vanooo quotations and manage WhatsApp replies.",
+ "start_url":"/control/", "scope":"/control/", "display":"standalone",
+ "background_color":"#f6f5fa","theme_color":"#301078","lang":"en-GB",
+ "icons":[
+  {"src":"/control/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
+  {"src":"/control/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"},
+  {"src":"/control/icon-540.png","sizes":"540x540","type":"image/png","purpose":"maskable"}
+ ],
+ "shortcuts":[{"name":"Review quotes","url":"/control/#reviews"},{"name":"Manage chats","url":"/control/#chats"}]
+}

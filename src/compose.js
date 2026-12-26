@@ -1,0 +1,18 @@
+import {dayAt,relative} from './dates.js'
+export const handoff=ar=>ar?'هالطلب بحاجة لمراجعة من الفريق قبل ما نأكد أي تفاصيل.':'Our team will need to check that before confirming anything.'
+export function context(s,body,seconds){
+ const relativeMoveDate=relative(body,seconds)
+ return {previous:s.record||{},history:(s.history||[]).slice(-18),incoming:{body,receivedUK:dayAt(seconds),tomorrowUK:dayAt(seconds,1),relativeMoveDate}}
+}
+export function compose(a,ctx){
+ const {body,relativeMoveDate}=ctx.incoming
+ const ar=/[ء-ي]/.test(body)
+ if(!a?.record||typeof a.reply!=='string')throw Error('format')
+ let t=a.reply.trim()
+ const r=a.record
+ if(relativeMoveDate)r.dateISO=relativeMoveDate
+ if(r.dateISO&&!/^\d{4}-\d\d-\d\d$/.test(r.dateISO))r.dateISO=''
+ const unsafe=/[£$€]|\b(?:GBP|pounds?|booked you|we are available|we can definitely|booking is confirmed|you.re booked|slot is yours)\b|https?:|تم تأكيد الحجز|جنيه|حجزنالك/i
+ if(!t||t.length>1300||unsafe.test(t)||ctx.history.at(-1)?.sent===t)return {text:handoff(ar),record:r,review:true}
+ return {text:t,record:r,review:Boolean(a.review)}
+}

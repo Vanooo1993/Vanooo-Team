@@ -1,0 +1,191 @@
+<div id="desk">
+<style>
+#desk output{display:block;background:#f3efff;border-radius:12px;padding:12px;font-weight:600;color:#371c71;margin:10px 0}
+#desk article{box-shadow:none;border:1px solid #e7e2f0;padding:12px;overflow-wrap:anywhere}
+#desk summary{color:#381785}#desk details[open]>summary{margin-bottom:12px}#desk input[type=checkbox]{accent-color:#481590}
+#desk .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:10px}
+#desk .tiles article{margin:0;border-top:3px solid #7342cd}
+</style>
+<details><summary>Availability · vans & drivers</summary>
+<label>Move date · UK<input id="planDay" type="date"></label>
+<div id="resources" class="tiles"></div>
+<small>Check Google busy times above, travel and crew before confirming.</small>
+<div id="openCal"></div></details>
+<details><summary>Jobs · invoices & deposits</summary>
+<small>Use confirmed Team moves. Keep originals in your accounts and DocuSeal. Check backup status in the owner dashboard.</small>
+<output id="money"></output><div id="backup"></div>
+<label>Find a job<input id="findJob" type="search" placeholder="Customer, date, invoice or van"></label>
+<label>View<select id="showJob"><option>All jobs</option><option>Outstanding</option><option>Awaiting signature</option><option>Completed</option></select></label>
+<div id="ledger"></div>
+<form id="editJob" hidden style="display:none">
+<h2 id="jobTitle" class="wide"></h2>
+<label>Invoice reference<input name="invoice" maxlength="80"></label>
+<label>Agreed total £<input name="total" type="number" min="0" step=".01"></label>
+<label>Agreed deposit £<input name="deposit" type="number" min="0" step=".01"></label>
+<label>Total paid incl. deposit £<input name="paid" type="number" min="0" step=".01"></label>
+<small class="wide" id="terms"></small><output class="wide" id="balance"></output>
+<label class="wide">DocuSeal confirmation form or signed copy<input name="form" type="url" pattern="https://.+" maxlength="300"></label>
+<label><input type="checkbox" name="signed"> Signature verified in DocuSeal</label>
+<label><input type="checkbox" name="done"> Completed · end tracking</label>
+<label class="wide"><input type="checkbox" required> I checked the form status and all payments against the originals.</label>
+<button class="primary">Save job record</button><button type="button" id="cancelEdit">Cancel</button>
+</form></details>
+<details><summary>Quotation follow-ups <span id="due"></span></summary>
+<small>Register only confirmed, unanswered quotes. Check all channels before contacting anyone. Stop for any reply, pause, staff takeover, issue, request for time, opt-out or expired window. No automatic sends.</small>
+<form id="newLead">
+<label>Customer<input name="name" required maxlength="90"></label>
+<label>International WhatsApp<input name="phone" type="tel" required></label>
+<label>Move date<input name="day" type="date" required></label>
+<label>Last PDF sent · device time<input name="sent" type="datetime-local" required></label>
+<label class="wide"><input type="checkbox" required> Delivery verified. Replace any older reminder for this number.</label>
+<button class="primary wide">Start 24 h & 72 h reminders</button></form>
+<div id="follow"></div></details>
+<details id="costs" hidden><summary>Profit calculator</summary>
+<small>Include travel from __PRIVATE_LABEL_9__ and back, loading, waiting and unloading. Exclude the driver from paid worker hours.</small>
+<form id="calc">
+<label>Revenue £<input name="revenue" type="number" min="0" step=".01" required></label>
+<label>Round trip miles<input name="miles" type="number" min="0" step="any" required></label>
+<label>Whole trip hours<input name="hours" type="number" min=".01" step="any" required></label>
+<label>Paid workers<input name="workers" type="number" min="0" step="1" value="0" required></label>
+<label>Fees & other costs £<input name="fees" type="number" min="0" step=".01" value="0" required></label></form>
+<output id="profit"></output></details>
+</div>
+<script>
+(()=>{
+let current,edit,serialOps=0
+const gb=p=>'£'+(p/100).toFixed(2)
+const asPence=v=>Math.round(Number(v)*100)
+const dateUK=t=>new Date(t).toLocaleString('en-GB',{timeZone:'Europe/London',dateStyle:'medium',timeStyle:'short'})
+function calculate({revenue,miles,hours,workers,fees}){
+ const fuel=Math.round(miles*50),pay=Math.round(hours*workers*800),cost=fuel+pay+asPence(fees),net=asPence(revenue)-cost
+ return {fuel,pay,cost,net,rate:net/hours}
+}
+function plan(){
+ const day=$('planDay').value,p=$('resources'),a=$('openCal')
+ p.replaceChildren();a.replaceChildren()
+ if(!day||!current)return
+ for(const key of ['Transit','Luton','__PRIVATE_LABEL_1__','__PRIVATE_LABEL_0__']){
+ const card=add(p,'article'),jobs=current.jobs.filter(j=>j.day===day&&(j.driver===key||j.van===key)).sort((a,b)=>a.start.localeCompare(b.start))
+ add(card,'strong',key)
+ for(const j of jobs)add(card,'small',j.start+'–'+j.end+' · '+(j.van===key?j.driver:j.van))
+ if(!jobs.length)add(card,'small','No Team booking')
+ if(key==='Transit'||key==='Luton'){
+ const cal=window.busy21
+ if(cal?.fresh&&cal.start<=day&&day<cal.end){
+ const slots=cal.busy.filter(([v,s,e])=>v===key&&s<day+'T24:00'&&e>day+'T00:00')
+ add(card,'small',slots.length?'Google busy · '+slots.map(([,s,e])=>(s.startsWith(day)?s.slice(-5):'00:00')+'–'+(e.startsWith(day)?e.slice(-5):'24:00')).join(', '):'Google · no busy times')
+ }else add(card,'small','Confirm in Google Calendar')
+ }
+ }
+ link(a,'Check Google Calendar','https://calendar.google.com/calendar/u/0/r/day/'+day.replaceAll('-','/'))
+}
+function ledger(){
+ const p=$('ledger'),q=$('findJob').value.toLowerCase(),filter=$('showJob').value
+ p.replaceChildren()
+ const map=new Map(current.work.map(w=>[w.id,w]))
+ const jobs=new Map(current.jobs.map(j=>[j.id,j]))
+ for(const w of current.work)if(!jobs.has(w.id))jobs.set(w.id,w)
+ const sum=k=>current.work.reduce((n,w)=>n+w[k],0)
+ $('money').textContent='Paid '+gb(sum('paid'))+' · Outstanding '+gb(sum('total')-sum('paid'))+' · '+current.work.filter(w=>w.done).length+' completed'
+ for(const j of jobs.values()){
+ const w=map.get(j.id)||{},label=[j.day,j.name,j.van,w.invoice].filter(Boolean).join(' · ')
+ if(!label.toLowerCase().includes(q)||filter==='Outstanding'&&!(w.total>w.paid)||filter==='Completed'&&!w.done||filter==='Awaiting signature'&&w.signed)continue
+ const a=add(p,'article')
+ add(a,'strong',label)
+ add(a,'small',(w.done?'Completed · ':'')+(w.signed?'Signed':'Signature pending')+(w.by?' · '+w.by+' · '+dateUK(w.at):''))
+ if(w.total)add(a,'p','Deposit due '+gb(Math.max(0,w.deposit-w.paid))+' · Paid '+gb(w.paid)+' · Balance '+gb(w.total-w.paid))
+ if(w.form||j.sign)link(a,'Confirmation form',w.form||j.sign)
+ button(a,'Manage job',()=>openJob(j,w))
+ if(w.history){const log=add(a,'details');add(log,'summary','History');for(const h of w.history.slice().reverse())add(log,'small',dateUK(h.at)+' · '+h.by+' · '+h.invoice+' · paid '+gb(h.paid)+' of '+gb(h.total)+(h.signed?' · signed':'')+(h.done?' · completed':''))}
+ }
+ if(!p.childElementCount)add(p,'small','No matching jobs. Add a confirmed move below.')
+}
+function openJob(j,w){
+ const f=$('editJob'),e=f.elements
+ f.reset();edit={id:j.id,rev:w.rev||0};f.hidden=false;f.style.display='grid'
+ $('jobTitle').textContent=j.name+' · '+j.day+' · '+j.tier
+ e.invoice.value=w.invoice||'';e.form.value=w.form||j.sign||''
+ for(const k of ['paid','total','deposit'])e[k].value=w[k]==null?'':(w[k]/100).toFixed(2)
+ e.signed.checked=!!w.signed;e.done.checked=!!w.done
+ $('terms').textContent=(j.tier==='Hourly'?'Enter full minimum hire plus agreed mileage as deposit.':'Usual deposit 25%. Enter an override only if agreed.')+' Record the invoice once for a two-van job.'
+ f.oninput=()=>{
+ const t=asPence(e.total.value),paid=asPence(e.paid.value)
+ e.deposit.required=j.tier==='Hourly'&&t>0
+ e.deposit.placeholder=j.tier==='Hourly'?'Enter amount':(Math.round(t/4)/100).toFixed(2)
+ $('balance').textContent='Balance '+gb(t-paid)+' · Deposit outstanding '+gb(Math.max(0,asPence(e.deposit.value||e.deposit.placeholder||0)-paid)||0)
+ }
+ f.oninput();f.scrollIntoView({block:'center'})
+}
+function follow(){
+ const p=$('follow');p.replaceChildren()
+ const rows=current.leads.filter(r=>!r.closed&&!r.final&&r.day>=current.day).sort((a,b)=>b.due-a.due||a.sent-b.sent)
+ const count=rows.filter(r=>r.due).length
+ $('due').textContent=count?'· '+count+' due':'· '+rows.length+' open'
+ for(const r of rows){
+ const a=add(p,'article')
+ add(a,'strong',r.name+' · +'+r.phone+' · move '+r.day)
+ add(a,'small','24 h · '+dateUK(r.sent+86400000)+(r.first?' · sent by '+r.first.by:'')+' / 72 h · '+dateUK(r.sent+259200000)+' UK')
+ const mark=async mark=>{await api({action:'opsMark',id:r.id,mark});await load()}
+ if(r.due){
+ add(a,'p',r.due+' h reminder due · check the latest chat','alert')
+ const msg=r.due===24?'Have you had a chance to look at your moving quote? I’m happy to answer any questions.':'Hi, just a final check to see if you still need help with your move. If you have any questions about the quote, we’re here to help 😊'
+ add(a,'p',msg)
+ wa(a,r,'Review in WhatsApp',msg)
+ button(a,'Record sent',()=>confirm('Did you send this reminder to '+r.name+'?')&&mark(r.due))
+ }
+ button(a,'Stop reminders',()=>mark('close'),'stop')
+ }
+}
+function clear(){
+ serialOps++;current=null;edit=null
+ for(const id of ['money','resources','ledger','follow','backup','due','jobTitle','balance','profit'])$(id).replaceChildren()
+ for(const id of ['editJob','newLead','calc'])$(id).reset()
+ $('editJob').style.display='none';$('costs').hidden=true
+}
+async function load(){
+ const i=++serialOps
+ try{
+ const d=await api({action:'opsList'})
+ if(i!==serialOps)return
+ current=d
+ window.dispatchEvent(new CustomEvent("opsReady",{detail:d}))
+ if(!$('planDay').value)$('planDay').value=d.day
+ $('costs').hidden=!d.admin
+ $('backup').replaceChildren()
+ if(d.admin)button($('backup'),'Export private records',()=>{
+ const url=URL.createObjectURL(new Blob([JSON.stringify({work:current.work,leads:current.leads})],{type:'application/json'}))
+ const a=document.createElement('a');a.href=url;a.download='Vanooo-records-'+current.day+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)
+ })
+ plan();ledger();follow()
+ }catch(e){if(i===serialOps){clear();note(e.message)}}
+}
+window.addEventListener('teamClear',clear)
+window.addEventListener('calendarReady',plan)
+window.addEventListener('teamRefresh',load)
+window.addEventListener('DOMContentLoaded',()=>{
+ $('planDay').onchange=plan
+ $('showJob').onchange=$('findJob').oninput=()=>current&&ledger()
+ $('cancelEdit').onclick=()=>{$('editJob').style.display='none';edit=null}
+ $('editJob').onsubmit=async e=>{
+ e.preventDefault()
+ const f=e.target,v=f.elements
+ try{
+ await api({...edit,action:'opsSave',invoice:v.invoice.value,total:asPence(v.total.value),paid:asPence(v.paid.value),deposit:asPence(v.deposit.value||v.deposit.placeholder||0)||0,form:v.form.value,signed:v.signed.checked,done:v.done.checked})
+ $('cancelEdit').click();note('Saved job record.');await refresh()
+ }catch(err){note(err.message)}
+ }
+ $('newLead').onsubmit=async e=>{
+ e.preventDefault()
+ const x=Object.fromEntries(new FormData(e.target))
+ try{await api({...x,phone:x.phone.replace(/[ ()-]/g,''),sent:Date.parse(x.sent),checked:true,action:'opsLead'});e.target.reset();await load();note('Reminder schedule saved.')}catch(err){note(err.message)}
+ }
+ $('calc').onsubmit=e=>e.preventDefault()
+ $('calc').oninput=()=>{
+ const f=$('calc'),p=$('profit')
+ if(!f.checkValidity()){p.textContent='Enter miles, hours and revenue.';return}
+ const c=calculate(Object.fromEntries(new FormData(f)))
+ p.textContent='Fuel '+gb(c.fuel)+' · Labour '+gb(c.pay)+' · Cost '+gb(c.cost)+' · Estimated profit '+gb(c.net)+' · '+gb(c.rate)+'/h · '+(c.rate<1000?'Below £10/h':c.rate<1500?'Meets £10/h':'Meets £15/h')
+ }
+})
+})()
+</script>
