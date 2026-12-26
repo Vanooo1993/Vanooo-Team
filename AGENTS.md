@@ -1,3 +1,5 @@
 Work only on Vanooo Team. Use Node 24 and run `node --test navigation.test.mjs` from the repository root. Check changed scripts with `node --check`. Use in-memory data and simulated services. Never contact customers, submit real bookings, enable GPS or trigger live integrations for testing.
 
 Preserve all private placeholders and access checks. Keep customer records, actual quotations, phone numbers, calendar identifiers, credentials, environment files, assembled releases and databases outside Git. Never start the production server in a test environment. Never change production deployment methods without explicit owner approval. Verify rollback availability before releases.
+
+Main is a production deployment branch. Work on a separate branch and use a reviewed pull request. Run both test suites with `node --test navigation.test.mjs release.test.mjs` before merging. Keep production data and configuration on the host. Do not change the startup storage checks to create a database or silently fall back to temporary storage.
