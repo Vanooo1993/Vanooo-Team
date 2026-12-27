@@ -48,6 +48,7 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
  const withJourney=row=>{
   if(row?.refs){
    const p=JSON.parse(row.refs)
+   if(p?.engine)row.display=formFacts(JSON.parse(row.move))
    if(p?.engine&&!p.journey){
     p.journey=journey(JSON.parse(row.move),p.inputs||{},p.t)
     row.refs=JSON.stringify(p)

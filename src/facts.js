@@ -25,13 +25,22 @@ function accessPair(move){
  return [accessLine(move.collectionAccess??a),accessLine(move.deliveryAccess??b)]
 }
 function additions(value=''){
- return value.replace(/\b(?:van[o]+|we) (?:to |will )?(?:handle |do )?(?:all )?(?:the )?loading (?:and|&) unloading(?: at both ends)?/gi,'').replace(/^[, .-]+|[, .-]+$/g,'').split(/[;\n]|\.\s+|,\s*(?=no\b|pack\b|dismantle\b|assemble\b|van[o]+\b)/i)
+ return value.replace(/\b(?:van[o]+|we) (?:to |will )?(?:handle |do )?(?:all )?(?:the )?loading (?:and|&) unloading(?: at both ends)?(?: without customer assistance)?/gi,'').replace(/^[, .-]+|[, .-]+$/g,'').split(/[;\n]|\.\s+|,\s*(?=no\b|pack\b|dismantle\b|assemble\b|van[o]+\b)/i)
   .map(x=>x.trim()).filter(x=>x&&!/^(?:no\b|none\b|not (?:needed|required|requested)|n\/a\b|nothing\b|(?:van[o]+|we|team|movers)\b.*\b(?:load(?:ing)?|unload(?:ing)?)\b|(?:all |full )?loading and unloading\b)/i.test(x))
   .join('. ')
 }
+// Earlier drafts mixed internal status sentences with the move description.
+// Only filter complete stock sentences. Preserve quantities and customer requests.
+function displayText(value=''){
+ return value.split(/(?<=\.)\s+/).filter(line=>!/^(?:confirmed by (?:the )?customer|(?:crew size|seating capacity|number of seats) (?:unspecified|not specified)|provisional volume of \d+(?:\.\d+)? (?:cubic metres|m³))\.?$/i.test(line.trim())).join(' ').trim()
+}
 export function formFacts(move){
  const [fromAccess,toAccess]=accessPair(move)
- const inventory=move.inventory.replace(/\s*\((?:assum(?:ed|ing)|estimated|for pricing|standard size)[^)]*\)/gi,'').replace(/^one sofa\.?$/i,'1 sofa')
- const stops=/^(?:no (?:extra |additional )?stops?|none|direct|n\/a)\.?$/i.test(move.stops?.trim())?'':move.stops
- return {fromAccess,toAccess,inventory,stops,crew:additions(move.crew),extras:additions(move.extras),access:move.accessNotes??move.access??''}
+ const inventory=displayText(move.inventory).replace(/\s*\((?:assum(?:ed|ing)|estimated|for pricing|standard size)[^)]*\)/gi,'').replace(/^one sofa\.?$/i,'1 sofa')||move.inventory
+ const route=displayText(move.stops)
+ const stops=/^(?:no (?:extra |additional )?stops?|none|direct(?: move with no (?:extra |additional )?stops)?|n\/a)\.?$/i.test(route)?'':route
+ const crew=additions(displayText(move.crew))
+ const extras=additions(displayText(move.extras))
+ const access=displayText(move.accessNotes??move.access)
+ return {fromAccess,toAccess,inventory,stops,crew,extras,access}
 }
