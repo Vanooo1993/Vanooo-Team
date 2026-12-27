@@ -12,7 +12,8 @@ const teamPage=html.replace('</main>',()=>'</main>'+navigation)
  .replace('<details id="create">',()=>extras+'<details id="create">')
 // Inspect the same staff template used on authenticated GET requests.
 export function staffPageReady(){
- return teamPage.includes('id="tabs"') && teamPage.includes('id="movesTab" aria-current="page"') &&
+ return !html.includes('id="tabs"') && html.includes('id="guest"') &&
+  teamPage.includes('id="tabs"') && teamPage.includes('id="movesTab" aria-current="page"') &&
   ['reviews','test','chats','activity','team'].every(key=>teamPage.includes('data-view="'+key+'"')) &&
   teamPage.includes('id="create"') && teamPage.includes('id="jobs"')
 }
