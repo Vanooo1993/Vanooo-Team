@@ -19,3 +19,9 @@
 !/server.js
 !/release.mjs
 !/release.test.mjs
+!/.github/
+!/.github/workflows/
+!/.github/workflows/team.yml
+!/verify-live.mjs
+!/version.mjs
+!/delivery.test.mjs

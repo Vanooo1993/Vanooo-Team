@@ -10,6 +10,12 @@ const extras=readFileSync(new URL('./booking.html',import.meta.url),'utf8')+read
 const navigation=readFileSync(new URL('./moves-nav.html',import.meta.url),'utf8')
 const teamPage=html.replace('</main>',()=>'</main>'+navigation)
  .replace('<details id="create">',()=>extras+'<details id="create">')
+// Inspect the same staff template used on authenticated GET requests.
+export function staffPageReady(){
+ return teamPage.includes('id="tabs"') && teamPage.includes('id="movesTab" aria-current="page"') &&
+  ['reviews','test','chats','activity','team'].every(key=>teamPage.includes('data-view="'+key+'"')) &&
+  teamPage.includes('id="create"') && teamPage.includes('id="jobs"')
+}
 const hash=s=>createHash('sha256').update(s).digest('hex')
 const token=()=>randomBytes(24).toString('hex')
 export const todayUK=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/London'})

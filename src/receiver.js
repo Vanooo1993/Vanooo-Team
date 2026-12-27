@@ -12,6 +12,10 @@ export function probe(c,health=()=> 'unchecked',gate=controls(c)){
  const end=(n,s='')=>{res.writeHead(n,{'Content-Type':'text/plain','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex'});res.end(s)}
  try{
  const {pathname,searchParams:q}=new URL(req.url,'http://localhost')
+ if(req.method==='GET'&&pathname==='/health/release'){
+  if(!/^[a-f0-9]{64}$/.test(c.TEAM_SOURCE_ID||'')||!gate.ready?.())return end(503)
+  return end(200,c.TEAM_SOURCE_ID)
+ }
  if(pathname==='/control'||pathname.startsWith('/control/'))return await gate.handle(req,res,pathname,bot)
  if(req.method==='GET'&&['/','/health'].includes(pathname))return end(200,'Vanooo private test. Customer replies disabled.')
  if(req.method==='GET'&&pathname==='/test-result')return end(200,JSON.stringify({commandVersion:11,teamTest:gate.testStatus?.(),access:c.access,replyFailover:!!c.refreshReply,editor:c.editorProbe,control:gate.status().all.paused?'stopped':gate.status().chat.paused?'held':'eligible',configured:!!c.APP_SECRET,sample,live,privateTest:bot.ready,token:health(),...knowledgeStatus(),...bot.details(),diagnostic:bot.status().replace(/^read$/, 'delivered')}))
