@@ -3,7 +3,7 @@ import {schedule} from './availability.js'
 import {reception} from './reception.js'
 import {calendar} from './sync.js'
 import {locate,snapshots} from './storage.js'
-import {moves} from './moves.js'
+import {moves,staffPageReady} from './moves.js'
 import {pricing} from './pricing.js'
 import {practice} from './practice.js'
 import {quotationServices} from './quotation.js'
@@ -201,6 +201,8 @@ export function controls(c,root=tmpdir()){
   const staff=Object.keys(c.team||{}).filter(n=>isTester(n)&&n!==owner)
   return {staff:staff.length,eligible:staff.filter(n=>permit(Date.now()/1000,n)).length}
  }
- return {inbox,handle,role,isTester,testStatus,sharedEnabled,change:(...args)=>tx(()=>change(...args)),permit,status,echo,command,own:id=>claim('out:'+id),valid:(ticket,at,n=owner)=>!!ticket&&isTester(n)&&permit(at,n)===ticket,
+ const ready=()=>persistent && copies?.status().ok===true && staffPageReady() &&
+  !!get("SELECT 1 FROM gates WHERE k='all'")
+ return {ready,inbox,handle,role,isTester,testStatus,sharedEnabled,change:(...args)=>tx(()=>change(...args)),permit,status,echo,command,own:id=>claim('out:'+id),valid:(ticket,at,n=owner)=>!!ticket&&isTester(n)&&permit(at,n)===ticket,
  dispatch:(ticket,at,fn,n=owner)=>tx(()=>ticket&&isTester(n)&&permit(at,n)===ticket?fn():null)}
 }
