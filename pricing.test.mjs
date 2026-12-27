@@ -112,3 +112,19 @@ test('Older drafts use known routes and never present a partial trip as the tota
  assert.equal(estimate(move,old).journey.drive,null)
  assert.equal(estimate({...move,dropoff:'Example IP1 1AA'},old).journey.drive,18+71+75)
 })
+
+import {formFacts} from './src/facts.js'
+test('One sofa stays one sofa and routine service wording stays off the form',()=>{
+ const facts=formFacts({inventory:'One sofa',crew:'Vanooo to handle all loading and unloading.',extras:'No dismantling, reassembly or extra wrapping.',stops:'No extra stops'})
+ assert.deepEqual([facts.inventory,facts.crew,facts.extras,facts.stops],['1 sofa','','',''])
+ const requested=formFacts({inventory:'1 leather sofa bed, 2 boxes',extras:'Dismantle one bed; no wrapping',crew:'2 movers',accessNotes:'No parking on drive'})
+ assert.deepEqual([requested.inventory,requested.extras,requested.crew,requested.access],['1 leather sofa bed, 2 boxes','Dismantle one bed','2 movers','No parking on drive'])
+})
+test('Keep access with the correct address and never infer a lift or ground floor',()=>{
+ const pair=x=>{const f=formFacts({inventory:'1 sofa',...x});return [f.fromAccess,f.toAccess]}
+ const expected=['Ground floor / No lift','First floor / Lift available']
+ assert.deepEqual(pair({collectionAccess:'Ground floor, no lift',deliveryAccess:'1st floor, lift available'}),expected)
+ assert.deepEqual(pair({access:'Collection ground floor without a lift; delivery first floor with lift'}),expected)
+ assert.deepEqual(pair({access:'Delivery first floor with lift; collection ground floor, no lift'}),expected)
+ assert.deepEqual(pair({collectionAccess:'Second floor',deliveryAccess:''}),['Second floor / Lift unconfirmed','Floor unconfirmed / Lift unconfirmed'])
+})

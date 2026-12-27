@@ -1,3 +1,4 @@
+import {formFacts} from './facts.js'
 import {documents,estimate,journey} from './engine.js'
 import {createHash} from 'node:crypto'
 import {render,fields} from './quotation.js'
@@ -19,10 +20,11 @@ export async function draftPair(c,move,refs){
   const doc=out[k]
   doc.Customer='AI Test - private review only - Ref '+refs.normal+' /pk '+(refs.packing||'unavailable')
   doc['Move date']=move.dateISO||move.window
-  doc.Collection=move.pickup+' - '+(move.stops||'Direct')
+  doc.Collection=[move.pickup,facts.stops].filter(Boolean).join(' - ')
   doc.Delivery=move.dropoff
-  doc.Inventory=[move.inventory,move.access,move.extras,move.notes].filter(Boolean).join(' | ')
-  return render(k==='standard'?'Standard':'Affordable',doc,'',{test:true,reference:'Ref '+refs.normal+' /pk '+(refs.packing||'unavailable'),extras:doc['Included services']})
+  const facts=formFacts(move)
+  doc.Inventory=facts.inventory
+  return render(k==='standard'?'Standard':'Affordable',doc,'',{test:true,reference:'Ref '+refs.normal+' /pk '+(refs.packing||'unavailable'),extras:facts.extras,fromAccess:facts.fromAccess,toAccess:facts.toAccess,access:facts.access})
  })
 }
 
