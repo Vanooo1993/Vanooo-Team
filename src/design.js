@@ -29,8 +29,13 @@ export function design(kind,v,price,opts={}){
   while(z>7.5&&a.length>n){z-=.5;a=lines(s,w,z)}
   if(a.length>n||a.some(t=>t.length*z>w*2.8||t.split(' ').some(wd=>wd.length*z*.88>w))){if(!opts.test)throw Error('long')
    const code=s.match(/\b[A-Z]{1,2}\d[A-Z0-9]?\s*\d[A-Z]{2}\b/i)?.[0]
-   const label=key==='Inventory'?'Full list in Reviews':code||'Check in Reviews'
-   a=[...a.slice(0,n-1).filter(t=>t.split(' ').every(word=>word.length*z*.88<=w)),label]}
+   const label=['Collection','Delivery'].includes(key)&&code?code:'...'
+   const shown=a.slice(0,n).filter(t=>t.split(' ').every(word=>word.length*z*.88<=w))
+   if(label!=='...')a=[...shown.slice(0,n-1),label]
+   else {
+    const last=shown.pop()||''
+    a=[...shown,last.slice(0,Math.floor(w/z)-3).trimEnd()+'...']
+   }}
   a.forEach((t,i)=>text(x,y+i*(z+1),t,z))
  }
  begin()
@@ -48,7 +53,10 @@ export function design(kind,v,price,opts={}){
  const bg='.925 .914 .957'
  if(opts.volume){box(500,93,127,19,bg);text(507,107,'Approx. '+opts.volume+' m³',11,true,purple)}
  box(385,112,242,18,bg)
- text(394,124,opts.estimate?(opts.trip>0?'Trip approx. '+Math.round(opts.trip)+' min one way'+(opts.miles?' / '+Number(opts.miles.toFixed(1))+' mi':''):'Trip time to verify'):'Round trip and time to verify',9,false)
+ if(opts.estimate&&opts.trip){
+  text(394,124,'Round trip '+opts.trip,9,false)
+  text(519,124,'Total '+opts.total,10,true,purple)
+ }else text(394,124,'Round trip and total time pending',9,false)
  fit('Collection',v.Collection,394,158,231,3,10)
  fit('Delivery',v.Delivery,394,226,231,3,10)
  box(27,471,365,36)
