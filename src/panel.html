@@ -149,7 +149,7 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <form id="priceForm" autocomplete="off">
 <p id="calcOrigin">Use the same rates as your private quotations. Calculations here do not change a saved quote.</p>
 <div class="calcGrid" id="roadFields"></div>
-<small>One way, from collection to delivery. Enter driving time only.</small>
+<small>Enter decimal hours (1.5 means one and a half hours). Include stops in the customer route. Enter zero for a leg that starts and ends at home.</small>
 <div class="calcTitle">Inventory</div>
 <small>Enter item counts and use “Other volume” for remaining items. If you know the full volume, enter it there and leave the counts blank.</small>
 <div class="calcGrid" id="stockFields"></div>
@@ -577,58 +577,69 @@ const fieldGroup=(id,labels)=>{
   field.name=name;field.type=check?'checkbox':'number';inputMap[name]=field
   if(check){label.className='check';label.append(field,text)}
   else{
-   const decimal=['miles','minutes','otherM3'].includes(name)
+   const decimal=['miles','minutes','otherM3','toPickup','toBase'].includes(name)
    field.inputMode=decimal?'decimal':'numeric';field.min=0;field.max=name.endsWith('Floor')?100:3000
    field.step=decimal?'any':'1';field.placeholder='0'
-   if(id==='roadFields'){field.min='0.01';field.required=true}
+   if(id==='roadFields'){field.min=['toPickup','toBase'].includes(name)?'0':'0.01';field.required=true;if(name!=='miles')field.max=50}
    label.append(text,field)
   }
   $(id).append(label)
  }
 }
-fieldGroup('roadFields',{miles:'Trip miles',minutes:'Trip minutes'})
+fieldGroup('roadFields',{miles:'Customer route (mi)',minutes:'Customer route (h)',toPickup:'Home to pickup (h)',toBase:'Delivery to home (h)'})
 fieldGroup('stockFields',{beds:'Double beds',wardrobes:'Double wardrobes',boxes:'Moving boxes',chests:'Chests of drawers',bedsides:'Bedside tables',sofas:'3-seat sofas',otherM3:'Other volume (m³)'})
 fieldGroup('floorFields',{fromFloor:'Collection floor',toFloor:'Delivery floor',fromLift:'Lift at collection',toLift:'Lift at delivery'})
 fieldGroup('extraFields',{smallPack:'Small boxes packed',largePack:'Large boxes packed',smallWrap:'Small items wrapped',largeWrap:'Large items wrapped',bedTasks:'Bed tasks',doubleTasks:'Double wardrobe tasks',tripleTasks:'Triple wardrobe tasks',tableTasks:'Table tasks',slidingDismantle:'Sliding doors removed'})
 fieldGroup('reviewFields',{extraStops:'Extra stops',needsReview:'Special access or services'})
-const duration=n=>n>0?Math.round(n)+' min':'Check time'
+const duration=n=>Number((n/60).toFixed(2))+' h'
 function renderEstimate(root,p){
  const row=(el,tag,text)=>{const n=document.createElement(tag);n.textContent=text;el.append(n);return n}
- const summary=row(root,'p',p.volume+' m³ · '+p.m+' mi · Trip '+duration(p.t)+' one way')
+ const drive=p.journey?.drive
+ const summary=row(root,'p',p.volume+' m³ · '+p.m+' customer miles · '+(drive>0?'Round trip '+duration(drive):'Round trip pending'))
+ row(root,'small','Home → collection → delivery → home')
  summary.className='route'
  const tiers=row(root,'div','');tiers.className='tierPrices'
  for(const title of ['Standard','Affordable']){
   const r=p[title.toLowerCase()],box=row(tiers,'div',title)
   row(box,'b',r.total?'£'+r.total:'Review needed')
-  row(box,'small','Load '+duration(r.load)+' · Unload '+duration(r.unload))
-  if(p.t>0)row(box,'small','Total time '+duration(r.load+r.unload+p.t))
+  row(box,'small','Load '+duration(r.load))
+  row(box,'small','Unload '+duration(r.unload))
+  if(drive>0)row(box,'small','Total '+duration(r.load+r.unload+drive))
  }
  if(p.standard.total){
   row(root,'p','Removal £'+p.removal.toFixed(2)+' / £'+(p.removal*.8).toFixed(2)+' · Extras £'+p.extras.toFixed(2))
   row(root,'small','Includes £'+p.stairs+' access charge before the Affordable discount. Extras stay at full price.')
  }else row(root,'p','Check the route, volume, extra stops and services before quoting.')
- row(root,'small','Estimated times exclude the return trip and extra tasks. '+p.source+'. '+p.warnings.join(' '))
+ row(root,'small','Estimated times include the return home and exclude extra tasks. '+p.source+'. '+p.warnings.join(' '))
 }
 let calculation=0
 const originText=$('calcOrigin').textContent
-calculator.oninput=()=>{calculation++;$('priceResult').replaceChildren()}
-calculator.onreset=()=>{calculator.oninput();$('calcOrigin').textContent=originText}
+calculator.oninput=e=>{if(e?.target)delete e.target.dataset.original;calculation++;$('priceResult').replaceChildren()}
+calculator.onreset=()=>{for(const field of Object.values(inputMap))delete field.dataset.original;calculator.oninput();$('calcOrigin').textContent=originText}
 function loadEstimate(p){
  calculator.reset()
  for(const [k,field] of Object.entries(inputMap)){
-  const v=k==='miles'?p.m:k==='minutes'?p.t:p.inputs[k]
+  if(['minutes','toPickup','toBase'].includes(k)){
+   const time=k==='minutes'?p.t:p.journey?.[k]
+   field.value=time==null?'':Number((time/60).toFixed(2))
+   if(time!=null)field.dataset.original=time
+   continue
+  }
+  const v=k==='miles'?p.m:p.inputs[k]
   if(field.type==='checkbox')field.checked=!!v
   else field.value=v||''
  }
  $('calcOrigin').textContent='Copied from the quote below. Adjust the figures to compare prices. Your original stays unchanged.'
  $('priceTool').open=true
  $('priceTool').scrollIntoView({block:'start'})
- calculator.requestSubmit()
+ if(calculator.checkValidity())calculator.requestSubmit()
+ else $('priceResult').textContent='Enter the missing travel hours to calculate the full trip.'
 }
 calculator.onsubmit=async e=>{
  e.preventDefault()
  const id=++calculation,root=$('priceResult')
  const inputs=Object.fromEntries(Object.entries(inputMap).map(([key,f])=>[key,f.type==='checkbox'?f.checked:Number(f.value)]))
+ for(const k of ['minutes','toPickup','toBase'])inputs[k]=Number(inputMap[k].dataset.original??(Math.round(inputs[k]*60000)/1000))
  if(!['beds','wardrobes','boxes','chests','bedsides','sofas','otherM3'].some(k=>inputs[k]>0)){
   root.textContent='Enter at least one item or a volume in cubic metres.';return
  }

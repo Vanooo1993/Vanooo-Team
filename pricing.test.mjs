@@ -94,3 +94,21 @@ test('Review panel scripts parse and include private pricing controls',()=>{
  assert.match(page,/Price calculator/)
  assert.match(page,/Approve & send both via WhatsApp/)
 })
+test('Travel includes both home legs without increasing the removal price',async t=>{
+ const x={...inputs,toPickup:12,toBase:76}
+ const p=estimate(move,x)
+ assert.deepEqual(p.journey,{toPickup:18,toBase:76,drive:165})
+ assert.equal(p.standard.load+p.standard.unload+p.journey.drive,282)
+ assert.equal(p.standard.total,refs.standard.total)
+ assert.equal(p.affordable.total,refs.affordable.total)
+ const {act}=fixture(t)
+ const [code,manual]=await act('calculate',{pickup:'',dropoff:'',inputs:{...x,toPickup:0}})
+ assert.equal(code,200)
+ assert.equal(manual.journey.drive,147)
+ assert.throws(()=>estimate(move,{...x,toBase:-1}))
+})
+test('Older drafts use known routes and never present a partial trip as the total',()=>{
+ const {toPickup,toBase,...old}=inputs
+ assert.equal(estimate(move,old).journey.drive,null)
+ assert.equal(estimate({...move,dropoff:'Example IP1 1AA'},old).journey.drive,18+71+75)
+})

@@ -1,4 +1,4 @@
-import {documents,estimate} from './engine.js'
+import {documents,estimate,journey} from './engine.js'
 import {createHash} from 'node:crypto'
 import {render,fields} from './quotation.js'
 import {request} from './check.js'
@@ -42,11 +42,22 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
   run('DELETE FROM priceViews WHERE NOT EXISTS (SELECT 1 FROM testQuotes t WHERE t.id=priceViews.id AND t.rev=priceViews.rev)')
   run('DELETE FROM priceSends WHERE approved<?',Date.now()-7*86400000)
  }
- const status=id=>id?get('SELECT id,rev,updated,move,refs FROM testQuotes WHERE id=?',id):undefined
+ // Fill known depot legs on older estimates without changing saved quotes or prices.
+ const withJourney=row=>{
+  if(row?.refs){
+   const p=JSON.parse(row.refs)
+   if(p?.engine&&!p.journey){
+    p.journey=journey(JSON.parse(row.move),p.inputs||{},p.t)
+    row.refs=JSON.stringify(p)
+   }
+  }
+  return row
+ }
+ const status=id=>id?withJourney(get('SELECT id,rev,updated,move,refs FROM testQuotes WHERE id=?',id)):undefined
  const list=k=>{
   if(!access(k)?.admin)return
   purge()
-  return db.prepare('SELECT id,rev,updated,move,refs,(SELECT state FROM priceSends s WHERE s.id=t.id AND s.rev=t.rev) AS delivery FROM testQuotes t ORDER BY updated DESC LIMIT 30').all()
+  return db.prepare('SELECT id,rev,updated,move,refs,(SELECT state FROM priceSends s WHERE s.id=t.id AND s.rev=t.rev) AS delivery FROM testQuotes t ORDER BY updated DESC LIMIT 30').all().map(withJourney)
  }
  const update=(id,r,ready,auto)=>{
   purge()
