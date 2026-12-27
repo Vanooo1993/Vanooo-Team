@@ -1,3 +1,4 @@
+import {formFacts} from './facts.js'
 import {render} from './quotation.js'
 // Private estimates, calibrated against December's Norwich study.
 const routes={NR11AA:[8,18],IP11AA:[45,75],CB234WU:[67,71],PE11NT:[99,108],E151DA:[107,130],M11AE:[183,265],NR301AA:[24,34],CO11AA:[60,92],B11BB:[156,172]}
@@ -53,6 +54,7 @@ export function estimate(move,x){
  return {engine:1,checked:Date.now(),journey:journey(move,x,t),volume:+volume.toFixed(2),m,t,source:known?'Study route':'Planning estimate',stairs,removal:ok?removal:null,extras,warnings,standard:tier(1,12,6),affordable:tier(.8,9.6,5.4),inputs:x}
 }
 export function documents(move,p){
+ const facts=formFacts(move)
  return ['Standard','Affordable'].map(kind=>{
  const standard=kind==='Standard',r=p[kind.toLowerCase()]
  const {drive}=journey(move,p.inputs||{},p.t)
@@ -62,13 +64,13 @@ export function documents(move,p){
  return render(kind,{
  Customer:'PRIVATE AI TEST - unapproved. Do not send.',
  'Move date':clean(move.dateISO||move.window),
- Collection:clean([move.pickup,move.stops].filter(Boolean).join(' - ')),Delivery:clean(move.dropoff),
- Inventory:clean(move.inventory),
+ Collection:clean([move.pickup,facts.stops].filter(Boolean).join(' - ')),Delivery:clean(move.dropoff),
+ Inventory:clean(facts.inventory),
  'Team and vehicle':clean((move.crew||'Check crew')+' - verify vehicle. Estimated '+p.volume+' m³. '+times),
- 'Included services':clean('Removal. '+(standard?'Basic protection with blankets and straps. ':'Without furniture protection. ')+(move.extras||'No additional services requested.')),
+ 'Included services':clean('Removal. '+(standard?'Basic protection with blankets and straps. ':'Without furniture protection. ')+facts.extras),
  Exclusions:standard?'Check cover and exclusions before approval.':'Please note that this option does not include furniture protection. Consequently, any scratches or damage that may occur to your items during transit due to the absence of protective wrapping would not be covered by our insurance.',
  'Optional extras':'Only confirmed tasks included. Check scope and rates.',
  'Terms and conditions':'Review only. Availability, terms and price require approval. '+p.warnings.join(' ')
- },r.total||'',{test:true,estimate:true,trip:drive===null?'':hours(drive),total,breakdown:r.total&&p.extras?'Removal £'+(p.removal*(standard?1:.8)).toFixed(2)+' + extras £'+p.extras.toFixed(2):'',volume:p.volume,access:clean(move.access||''),crew:clean(move.crew||''),extras:clean(move.extras||''),times})
+ },r.total||'',{test:true,estimate:true,trip:drive===null?'':hours(drive),total,breakdown:r.total&&p.extras?'Removal £'+(p.removal*(standard?1:.8)).toFixed(2)+' + extras £'+p.extras.toFixed(2):'',volume:p.volume,fromAccess:facts.fromAccess,toAccess:facts.toAccess,access:clean(facts.access),crew:clean(facts.crew),extras:clean(facts.extras),times})
  })
 }

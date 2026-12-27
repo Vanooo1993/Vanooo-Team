@@ -57,8 +57,10 @@ export function design(kind,v,price,opts={}){
   text(394,124,'Round trip '+opts.trip,9,false)
   text(519,124,'Total '+opts.total,10,true,purple)
  }else text(394,124,'Round trip and total time pending',9,false)
- fit('Collection',v.Collection,394,158,231,3,10)
- fit('Delivery',v.Delivery,394,226,231,3,10)
+ fit('Collection',v.Collection,394,158,231,opts.fromAccess?2:3,10)
+ if(opts.fromAccess)text(394,181,opts.fromAccess,9,true,purple)
+ fit('Delivery',v.Delivery,394,226,231,opts.toAccess?2:3,10)
+ if(opts.toAccess)text(394,249,opts.toAccess,9,true,purple)
  box(27,471,365,36)
  fit('Inventory',v.Inventory,31,482,364,3,9)
  if(!std){
@@ -67,7 +69,7 @@ export function design(kind,v,price,opts={}){
   lines(notice,220,8.5).forEach((s,i)=>text(414,457+i*9.5,s,8.5,false))
  }
  if(opts.test){
-  fit('Extras',opts.extras||'No additional services requested.',22,(opts.breakdown?235:231)+dy,305,std?1:2,8)
+  fit('Extras',opts.extras,22,(opts.breakdown?235:231)+dy,305,std?1:2,8)
   fit('Access',opts.access,18,788,615,1,9)
   if(opts.times)text(395,194,opts.times,9,false,purple)
   if(opts.crew)fit('Crew',opts.crew,opts.breakdown?18:85,opts.breakdown?225+dy:216+dy,300,1,8)
