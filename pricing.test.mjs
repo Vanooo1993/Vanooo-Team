@@ -137,3 +137,20 @@ test('Legacy display filters stock notes without mutating the saved enquiry',()=
  assert.match(draft.inventory,/capacity/)
  assert.equal(formFacts({inventory:'1 chair. 3.5 m rug.'}).inventory,'1 chair. 3.5 m rug.')
 })
+import {comparison} from './src/engine.js'
+test('Owner comparison matches study anchors and keeps Vanooo extras separate',async t=>{
+ const {act,queue}=fixture(t)
+ assert.equal(queue.list('guest'),undefined)
+ assert.deepEqual(queue.list('owner')[0].comparison,comparison(refs))
+ assert.equal(comparison(refs).amount,346)
+ assert.equal(comparison(refs).provisional,true)
+ for(const [beds,amount] of [[1,162],[3,211],[5,270],[10,420]]){
+  const x={...inputs,beds,wardrobes:0,boxes:0}
+  const [,p]=await act('calculate',{pickup:'',dropoff:'',inputs:x})
+  assert.equal(p.comparison.amount,amount)
+  assert.equal(p.comparison.provisional,false)
+  assert.equal(+p.standard.total,amount+52)
+ }
+ assert.equal(comparison(estimate(move,{...inputs,extraStops:true})),null)
+ assert.equal(comparison(estimate(move,{...inputs,fromFloor:1})).amount,346+estimate(move,{...inputs,fromFloor:1}).stairs)
+})

@@ -122,6 +122,12 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 .tierPrices>div{background:#f4f0ff;border-radius:13px;padding:12px;min-width:0;color:var(--brand)}
 .tierPrices b{display:block;font-size:clamp(16px,4.7vw,22px);margin:4px 0;overflow-wrap:anywhere}
 .tierPrices small{font-size:13px}
+.comparison{border:1px solid #ddd3f4;background:#fcfaff;border-radius:13px;padding:12px;margin:12px 0;color:var(--brand)}
+.comparison strong{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
+.comparison b{font-size:20px}
+.comparison small,.comparison output{display:block;margin-top:6px;line-height:1.4}
+.comparison details{margin:10px 0 0}
+.comparison input{display:block;width:100%;margin-top:6px;box-sizing:border-box}
 .estimateCard .privateSend{width:100%;margin-top:10px}
 .estimateCard [role=status]:not(:empty),#priceResult:not(:empty){margin-top:12px;font-weight:600;color:var(--brand)}
 #priceResult small{font-weight:400}
@@ -592,7 +598,37 @@ fieldGroup('floorFields',{fromFloor:'Collection floor',toFloor:'Delivery floor',
 fieldGroup('extraFields',{smallPack:'Small boxes packed',largePack:'Large boxes packed',smallWrap:'Small items wrapped',largeWrap:'Large items wrapped',bedTasks:'Bed tasks',doubleTasks:'Double wardrobe tasks',tripleTasks:'Triple wardrobe tasks',tableTasks:'Table tasks',slidingDismantle:'Sliding doors removed'})
 fieldGroup('reviewFields',{extraStops:'Extra stops',needsReview:'Special access or services'})
 const duration=n=>Number((n/60).toFixed(2))+' h'
-function renderEstimate(root,p){
+function showComparison(root,c,row){
+ const box=row(root,'section','')
+ box.className='comparison'
+ const title=row(box,'strong','AnyVan estimate')
+ if(!c){
+  row(box,'small','No reliable estimate for these details. Check the route, items and access.')
+  return
+ }
+ row(title,'b','£'+c.amount.toFixed(2))
+ row(box,'small','Removal only · Includes access'+(c.access?' (£'+c.access+')':'')+'. Excludes optional extras.')
+ row(box,'small','Norwich study formula · No live website price.'+(c.outside?' Outside the study range.':c.provisional?' Item weights are provisional.':''))
+ const details=row(box,'details','')
+ row(details,'summary','Compare with website price')
+ row(details,'small','Match the route, date, items and floors without extras. This comparison stays on screen only.')
+ const label=row(details,'label','AnyVan website price (£)')
+ const input=row(label,'input','')
+ input.type='text';input.inputMode='decimal';input.autocomplete='off';input.placeholder='0.00'
+ const result=row(details,'output','')
+ input.oninput=e=>{
+  e.stopPropagation()
+  const value=input.value.trim().replace(',','.')
+  if(!value){result.textContent='';return}
+  if(!/^\d{1,6}(?:\.\d{1,2})?$/.test(value)||!(+value>0)){
+   result.textContent='Enter a positive price in pounds.';return
+  }
+  const actual=Math.round(+value*100),diff=c.amount*100-actual
+  result.textContent=diff?'Estimate is £'+(Math.abs(diff)/100).toFixed(2)+' ('+(Math.abs(diff)*100/actual).toFixed(1)+'%) '+(diff>0?'above':'below')+' the website price.':'Estimate matches the website price.'
+ }
+ input.onkeydown=e=>{if(e.key==='Enter')e.preventDefault()}
+}
+function renderEstimate(root,p,comparison){
  const row=(el,tag,text)=>{const n=document.createElement(tag);n.textContent=text;el.append(n);return n}
  const drive=p.journey?.drive
  const summary=row(root,'p',p.volume+' m³ · '+p.m+' customer miles · '+(drive>0?'Round trip '+duration(drive):'Round trip pending'))
@@ -602,10 +638,9 @@ function renderEstimate(root,p){
  for(const title of ['Standard','Affordable']){
   const r=p[title.toLowerCase()],box=row(tiers,'div',title)
   row(box,'b',r.total?'£'+r.total:'Review needed')
-  row(box,'small','Load '+duration(r.load))
-  row(box,'small','Unload '+duration(r.unload))
   if(drive>0)row(box,'small','Total '+duration(r.load+r.unload+drive))
  }
+ if(comparison!==undefined)showComparison(root,comparison,row)
  if(p.standard.total){
   row(root,'p','Removal £'+p.removal.toFixed(2)+' / £'+(p.removal*.8).toFixed(2)+' · Extras £'+p.extras.toFixed(2))
   row(root,'small','Includes £'+p.stairs+' access charge before the Affordable discount. Extras stay at full price.')
@@ -649,7 +684,7 @@ calculator.onsubmit=async e=>{
   const result=await res.json()
   if(id!==calculation)return
   if(!res.ok){root.textContent=result.error||'Refresh your sign-in and try again.';return}
-  root.replaceChildren();renderEstimate(root,result);root.scrollIntoView({block:'nearest'})
+  root.replaceChildren();renderEstimate(root,result,result.comparison);root.scrollIntoView({block:'nearest'})
  }catch{if(id===calculation)root.textContent='Unable to calculate. Check your connection and try again.'}
 }
 function privateSend(card,item,refs,path){
@@ -701,7 +736,7 @@ function showTestQuotes(root,items){
   info.setAttribute('role','status')
   if(refs){
    if(refs.engine){
-    renderEstimate(card,refs)
+    renderEstimate(card,refs,root===$('privateQuotes')?item.comparison:undefined)
     if(root===$('privateQuotes')&&refs.inputs){
      add('button','Use in calculator').onclick=()=>loadEstimate(refs)
     }
