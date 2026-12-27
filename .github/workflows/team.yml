@@ -1,0 +1,89 @@
+name: Team delivery
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check syntax and test with synthetic data
+        run: |
+          for file in *.js *.mjs src/*.js; do node --check "$file"; done
+          node --test *.test.mjs
+          npm run build
+  merge:
+    needs: test
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.repository == 'Vanooo1993/Vanooo-Team' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.id == 287321843 &&
+      github.actor_id == '287321843' &&
+      startsWith(github.head_ref, 'codex/ship-') &&
+      !github.event.pull_request.draft
+    concurrency: team-main-merge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      revision: ${{ steps.ship.outputs.revision }}
+    steps:
+      - name: Merge only the tested head and base
+        id: ship
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          pr="$repo/pulls/$PR"
+          gh api "$pr" | jq -e --arg h "$HEAD" --arg b "$BASE" '
+            .state=="open" and (.draft|not) and .user.id==287321843 and
+            .head.repo.full_name=="Vanooo1993/Vanooo-Team" and
+            (.head.ref|startswith("codex/ship-")) and
+            .base.ref=="main" and .head.sha==$h and .base.sha==$b'
+          gh api --paginate "$pr/files?per_page=100" --jq '.[].filename' > paths
+          if grep -E '^(\.github/|\.env|private/)|\.(sqlite|zip|pdf|pem|key)$' paths; then
+            echo "Protected files require separate review"; exit 1
+          fi
+          test "$(gh api "$repo/git/ref/heads/main" --jq .object.sha)" = "$BASE"
+          result=$(gh api -X PUT "$pr/merge" -f sha="$HEAD" -f merge_method=squash)
+          echo "revision=$(jq -er 'select(.merged==true) | .sha' <<<"$result")" >> "$GITHUB_OUTPUT"
+  live:
+    needs: [test, merge]
+    if: >-
+      always() && !cancelled() && needs.test.result == 'success' &&
+      (needs.merge.result == 'success' ||
+      (github.event_name != 'pull_request' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ needs.merge.outputs.revision || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check the deployed Team release, access controls and navigation
+        run: node verify-live.mjs
+
