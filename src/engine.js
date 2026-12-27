@@ -35,6 +35,15 @@ export function estimate(move,x){
  if(volume>20)warnings.push('Check additional trips or vans.')
  const outside=m<8||m>183||t<18||t>265||volume>26.6
  if(outside)warnings.push('Outside the study range.')
+ const {removal,stairs,provisional}=study(x,m,t,volume)
+ if(provisional)warnings.push('Mixed inventory weights are provisional.')
+ const ok=m>0&&t>0&&!x.extraStops&&!x.needsReview&&volume<=20
+ const tier=(fraction,load,unload)=>({total:ok?(removal*fraction+extras).toFixed(2):null,load:Math.round(load*volume+60*f),unload:Math.round(unload*volume+30*g)})
+ return {engine:1,provisional,outside,checked:Date.now(),journey:journey(move,x,t),volume:+volume.toFixed(2),m,t,source:known?'Study route':'Planning estimate',stairs,removal:ok?removal:null,extras,warnings,standard:tier(1,12,6),affordable:tier(.8,9.6,5.4),inputs:x}
+}
+// Shared study coefficients, with no depot, scheduling or service fees.
+function study(x,m,t,volume){
+ const {beds:n,wardrobes:w,boxes:h,chests:c,bedsides:d,sofas:s,otherM3:o,fromFloor:f,toFloor:g}=x
  // Ground price at Cambridge and sensitivity to the route benchmark.
  const route=379.9564+1.06700551*m+1.39153793*t
  const handling=30*n+67*w+4.6*h+14*c+7*d+22*s+21*o
@@ -47,24 +56,34 @@ export function estimate(move,x){
   else if(i<0)base=673+35*(n-18)
   else {const [l,y]=points[i-1],[r,z]=points[i];base=y+(z-y)*(n-l)/(r-l)}
   scale=(n<=10?328+14*(n-5):398+9.8*(n-10))/391
- }else warnings.push('Mixed inventory weights are provisional.')
+ }
  const floorUnits=(f&&x.fromLift?.75:f)+(g&&x.toLift?.75:g)
  const stairs=Math.round(floorUnits*Math.max(5,.19*handling))
  const removal=Math.max(65,Math.round(base+Math.max(.65,Math.min(1.25,scale))*(route-550)+stairs))
- const ok=m>0&&t>0&&!x.extraStops&&!x.needsReview&&volume<=20
- const tier=(fraction,load,unload)=>({total:ok?(removal*fraction+extras).toFixed(2):null,load:Math.round(load*volume+60*f),unload:Math.round(unload*volume+30*g)})
- return {engine:1,provisional,outside,checked:Date.now(),journey:journey(move,x,t),volume:+volume.toFixed(2),m,t,source:known?'Study route':'Planning estimate',stairs,removal:ok?removal:null,extras,warnings,standard:tier(1,12,6),affordable:tier(.8,9.6,5.4),inputs:x}
+ return {removal,stairs,provisional}
 }
-// Reuse the study at the actual customer-leg distance and time for older drafts too.
-// Vanooo service fees and the Affordable discount are outside the benchmark.
-export function comparison(p){
+export function comparison(p,move={}){
  if(!p?.inputs||!p.standard?.total||!p.removal)return null
- try{
-  const data={...p.inputs,miles:p.m,minutes:p.t}
-  const model=estimate({pickup:'',dropoff:''},data)
-  if(!model.removal)return null
-  return {amount:model.removal,access:model.stairs,provisional:model.provisional,outside:model.outside}
- }catch{return null}
+ const {inputs:x,m,t}=p
+ if(!Number.isFinite(m)||!Number.isFinite(t)||m<=0||t<=0||x.extraStops||x.needsReview)return null
+ const volume=1.42*x.beds+1.25*x.wardrobes+.166*x.boxes+.52*x.chests+.09*x.bedsides+1.5*x.sofas+x.otherM3
+ if(!(volume>0&&volume<=20))return null
+ const single=volume===1.5&&(x.sofas===1||x.otherM3===1.5&&/^(?:one|1) (?:three[- ]seater |3[- ]seater )?sofa[.]?$/i.test(move.inventory?.trim()||''))
+ const data=single?{...x,sofas:1,otherM3:0}:x
+ const model=study(data,m,t,volume)
+ let amount=model.removal
+ if(single){
+  // Median of 28 two-person calendar prices for one standard 1.5 m³ sofa.
+  // Transfer only the study's route and access deltas, never a date-specific rate.
+  const anchor=study({...data,fromFloor:1,toFloor:1,fromLift:false,toLift:false},108,121,1.5)
+  amount=Math.max(65,153+model.removal-anchor.removal)
+ }
+ return {amount,access:model.stairs,provisional:model.provisional,outside:m<8||m>183||t<18||t>265,single,miles:m,minutes:t}
+}
+export function routePostcodes(pickup,dropoff){
+ const from=pc(pickup),to=pc(dropoff)
+ if(!from||!to||from===to)throw Error('postcode')
+ return {from,to}
 }
 export function documents(move,p){
  const facts=formFacts(move)

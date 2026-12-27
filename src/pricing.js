@@ -1,5 +1,5 @@
 import {formFacts} from './facts.js'
-import {documents,estimate,journey,comparison} from './engine.js'
+import {documents,estimate,journey,comparison,routePostcodes} from './engine.js'
 import {createHash} from 'node:crypto'
 import {render,fields} from './quotation.js'
 import {request} from './check.js'
@@ -61,7 +61,7 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
   if(!access(k)?.admin)return
   purge()
   return db.prepare('SELECT id,rev,updated,move,refs,(SELECT state FROM priceSends s WHERE s.id=t.id AND s.rev=t.rev) AS delivery FROM testQuotes t ORDER BY updated DESC LIMIT 30').all().map(withJourney).map(row=>{
-   row.comparison=comparison(JSON.parse(row.refs||'null'))
+   row.comparison=comparison(JSON.parse(row.refs||'null'),row.display)
    return row
   })
  }
@@ -148,15 +148,35 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
  async function handle(req,res,path,key,send,bot){
   const current=()=>!!access(key)?.admin
   if(!current())return send(403,{})
+  if(path==='/control/pricing/customer-route'){
+   let endpoints
+   try{
+    const {pickup,dropoff}=await payload(req)
+    endpoints=routePostcodes(pickup,dropoff)
+   }catch{return send(400,{error:'Enter two distinct UK postcodes or supply the journey manually.'})}
+   if(!current())return send(403,{})
+   if(!bot.reserveTest())return send(429,{error:'Please wait or enter miles and hours manually.'})
+   try{
+    const result=await (c.routeRequest||request)(c,{
+     instructions:'Estimate UK driving distance in miles and driving time in minutes for one trip from the first postcode to the second. No return, loading or depot legs. If unknown return zeros.',
+     input:JSON.stringify(endpoints),max_output_tokens:1800,
+     text:{format:{type:'json_schema',name:'customer_route',strict:true,schema:{type:'object',additionalProperties:false,properties:{miles:{type:'number'},minutes:{type:'number'}},required:['miles','minutes']}}}
+    })
+    if(!current())return send(403,{})
+    const {miles,minutes}=JSON.parse(result.text)
+    if(![miles,minutes].every(v=>Number.isFinite(v)&&v>=1&&v<=3000))throw Error()
+    return send(200,{miles,minutes})
+   }catch{return send(502,{error:'Route estimate unavailable. Enter miles and hours manually.'})}
+  }
   if(path==='/control/pricing/calculate'){
    try{
-    const {pickup,dropoff,inputs}=await payload(req)
+    const {pickup,dropoff,inputs,inventory=''}=await payload(req)
     if(!current())return send(403,{})
     if(typeof pickup!=='string'||typeof dropoff!=='string'||pickup.length>420||dropoff.length>420)throw Error()
     const price=estimate({pickup,dropoff},inputs)
     if(price.source==='Planning estimate')price.source='Entered route'
     price.warnings=price.warnings.filter(s=>!s.startsWith('AI route'))
-    return send(200,{...price,comparison:comparison(price)})
+    return send(200,{...price,comparison:comparison(price,{inventory:typeof inventory==='string'?inventory:''})})
    }catch{return send(400,{error:'Check the route, quantities, floors and volume.'})}
   }
   purge()

@@ -154,8 +154,15 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <summary>Price calculator</summary>
 <form id="priceForm" autocomplete="off">
 <p id="calcOrigin">Use the same rates as your private quotations. Calculations here do not change a saved quote.</p>
+<div class="calcTitle">Customer journey · AnyVan comparison</div>
+<label>Collection address<input id="compareFrom" maxlength="420" placeholder="Address or UK postcode"></label>
+<label>Delivery address<input id="compareTo" maxlength="420" placeholder="Address or UK postcode"></label>
+<button type="button" id="estimateRoad">Estimate customer journey</button>
+<small id="roadNote" role="status">Optional AI estimate using the two postcodes only. Uses API credits. You can enter miles and hours manually.</small>
 <div class="calcGrid" id="roadFields"></div>
-<small>Enter decimal hours (1.5 means one and a half hours). Include stops in the customer route. Enter zero for a leg that starts and ends at home.</small>
+<details><summary>Vanooo working time · optional</summary>
+<div class="calcGrid" id="homeFields"></div>
+<small>Enter decimal hours (1.5 means one and a half hours). Include stops in the customer route. Enter zero for a leg that starts and ends at home.</small></details>
 <div class="calcTitle">Inventory</div>
 <small>Enter item counts and use “Other volume” for remaining items. If you know the full volume, enter it there and leave the counts blank.</small>
 <div class="calcGrid" id="stockFields"></div>
@@ -586,53 +593,68 @@ const fieldGroup=(id,labels)=>{
    const decimal=['miles','minutes','otherM3','toPickup','toBase'].includes(name)
    field.inputMode=decimal?'decimal':'numeric';field.min=0;field.max=name.endsWith('Floor')?100:3000
    field.step=decimal?'any':'1';field.placeholder='0'
-   if(id==='roadFields'){field.min=['toPickup','toBase'].includes(name)?'0':'0.01';field.required=true;if(name!=='miles')field.max=50}
+   if(id==='roadFields'){field.min='0.01';field.required=true}
+   if(['minutes','toPickup','toBase'].includes(name))field.max=50
    label.append(text,field)
   }
   $(id).append(label)
  }
 }
-fieldGroup('roadFields',{miles:'Customer route (mi)',minutes:'Customer route (h)',toPickup:'Home to pickup (h)',toBase:'Delivery to home (h)'})
+fieldGroup('roadFields',{miles:'Customer route (mi)',minutes:'Customer route (h)'})
+fieldGroup('homeFields',{toPickup:'Home to pickup (h)',toBase:'Delivery to home (h)'})
 fieldGroup('stockFields',{beds:'Double beds',wardrobes:'Double wardrobes',boxes:'Moving boxes',chests:'Chests of drawers',bedsides:'Bedside tables',sofas:'3-seat sofas',otherM3:'Other volume (m³)'})
 fieldGroup('floorFields',{fromFloor:'Collection floor',toFloor:'Delivery floor',fromLift:'Lift at collection',toLift:'Lift at delivery'})
 fieldGroup('extraFields',{smallPack:'Small boxes packed',largePack:'Large boxes packed',smallWrap:'Small items wrapped',largeWrap:'Large items wrapped',bedTasks:'Bed tasks',doubleTasks:'Double wardrobe tasks',tripleTasks:'Triple wardrobe tasks',tableTasks:'Table tasks',slidingDismantle:'Sliding doors removed'})
 fieldGroup('reviewFields',{extraStops:'Extra stops',needsReview:'Special access or services'})
 const duration=n=>Number((n/60).toFixed(2))+' h'
-function showComparison(root,c,row){
+function showComparison(root,c,row,p,move){
+ const differences=(el,reference)=>{
+  el.replaceChildren()
+  for(const [name,tier] of [['Standard',p.standard],['Affordable',p.affordable]]){
+   const delta=Math.round(Number(tier.total)*100)-reference
+   const percent=(100*Math.abs(delta)/reference).toFixed(1)
+   row(el,'small',name+' £'+tier.total+(delta?' · £'+(Math.abs(delta)/100).toFixed(2)+' ('+percent+'%) '+(delta>0?'higher':'lower'):' · Same price'))
+  }
+ }
  const box=row(root,'section','')
  box.className='comparison'
  const title=row(box,'strong','AnyVan estimate')
+ if(move?.pickup&&move.dropoff)row(box,'small',move.pickup+' → '+move.dropoff)
  if(!c){
   row(box,'small','No reliable estimate for these details. Check the route, items and access.')
   return
  }
  row(title,'b','£'+c.amount.toFixed(2))
- row(box,'small','Removal only · Includes access'+(c.access?' (£'+c.access+')':'')+'. Excludes optional extras.')
- row(box,'small','Norwich study formula · No live website price.'+(c.outside?' Outside the study range.':c.provisional?' Item weights are provisional.':''))
+ row(box,'small',c.miles+' mi · '+duration(c.minutes)+' · Collection to delivery only')
+ differences(row(box,'div',''),c.amount*100)
+ row(box,'small','Access included. '+(p.extras?'Vanooo totals include £'+p.extras.toFixed(2)+' of extras excluded from this estimate.':'No optional extras.'))
+ row(box,'small',c.single?'Assumes one three-seater and two movers. Based on one calendar sample with route and access adjustments. Prices vary by date.':'Norwich study formula · No live website price.'+(c.outside?' Outside the study range.':c.provisional?' Item weights are provisional.':''))
  const details=row(box,'details','')
  row(details,'summary','Compare with website price')
  row(details,'small','Match the route, date, items and floors without extras. This comparison stays on screen only.')
  const label=row(details,'label','AnyVan website price (£)')
  const input=row(label,'input','')
  input.type='text';input.inputMode='decimal';input.autocomplete='off';input.placeholder='0.00'
- const result=row(details,'output','')
+ const result=row(details,'output',''),actualDiff=row(details,'div','')
  input.oninput=e=>{
   e.stopPropagation()
+  actualDiff.replaceChildren()
   const value=input.value.trim().replace(',','.')
   if(!value){result.textContent='';return}
   if(!/^\d{1,6}(?:\.\d{1,2})?$/.test(value)||!(+value>0)){
    result.textContent='Enter a positive price in pounds.';return
   }
   const actual=Math.round(+value*100),diff=c.amount*100-actual
+  differences(actualDiff,actual)
   result.textContent=diff?'Estimate is £'+(Math.abs(diff)/100).toFixed(2)+' ('+(Math.abs(diff)*100/actual).toFixed(1)+'%) '+(diff>0?'above':'below')+' the website price.':'Estimate matches the website price.'
  }
  input.onkeydown=e=>{if(e.key==='Enter')e.preventDefault()}
 }
-function renderEstimate(root,p,comparison){
+function renderEstimate(root,p,comparison,move){
  const row=(el,tag,text)=>{const n=document.createElement(tag);n.textContent=text;el.append(n);return n}
  const drive=p.journey?.drive
- const summary=row(root,'p',p.volume+' m³ · '+p.m+' customer miles · '+(drive>0?'Round trip '+duration(drive):'Round trip pending'))
- row(root,'small','Home → collection → delivery → home')
+ const summary=row(root,'p',p.volume+' m³ · '+p.m+' customer miles'+(drive>0?' · Round trip '+duration(drive):''))
+ if(drive>0)row(root,'small','Home → collection → delivery → home')
  summary.className='route'
  const tiers=row(root,'div','');tiers.className='tierPrices'
  for(const title of ['Standard','Affordable']){
@@ -640,19 +662,50 @@ function renderEstimate(root,p,comparison){
   row(box,'b',r.total?'£'+r.total:'Review needed')
   if(drive>0)row(box,'small','Total '+duration(r.load+r.unload+drive))
  }
- if(comparison!==undefined)showComparison(root,comparison,row)
+ if(comparison!==undefined)showComparison(root,comparison,row,p,move)
  if(p.standard.total){
   row(root,'p','Removal £'+p.removal.toFixed(2)+' / £'+(p.removal*.8).toFixed(2)+' · Extras £'+p.extras.toFixed(2))
   row(root,'small','Includes £'+p.stairs+' access charge before the Affordable discount. Extras stay at full price.')
  }else row(root,'p','Check the route, volume, extra stops and services before quoting.')
  row(root,'small','Estimated times include the return home and exclude extra tasks. '+p.source+'. '+p.warnings.join(' '))
 }
-let calculation=0
+let calculation=0,comparisonInventory=''
+const routeHelp=$('roadNote').textContent
+const clearLegs=()=>{
+ for(const k of ['miles','minutes','toPickup','toBase']){inputMap[k].value='';delete inputMap[k].dataset.original}
+ $('roadNote').textContent=routeHelp
+}
+$('compareFrom').oninput=$('compareTo').oninput=clearLegs
+$('estimateRoad').onclick=async()=>{
+ const button=$('estimateRoad'),note=$('roadNote')
+ const postal=id=>$(id).value.toUpperCase().match(/\b[A-Z]{1,2}\d[A-Z0-9]?\s*\d[A-Z]{2}\b/)?.[0]
+ const pickup=postal('compareFrom'),dropoff=postal('compareTo')
+ if(!pickup||!dropoff){note.textContent='Include a UK postcode in each address.';return}
+ const id=++calculation
+ button.disabled=true;note.textContent='Estimating the customer journey…'
+ try{
+  const res=await fetch('/control/pricing/customer-route',{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify({pickup,dropoff}),signal:AbortSignal.timeout(90000)})
+  const r=await res.json()
+  if(id!==calculation)return
+  if(!res.ok){note.textContent=r.error||'Check your access.';return}
+  inputMap.miles.value=r.miles
+  inputMap.minutes.value=Number((r.minutes/60).toFixed(2))
+  inputMap.minutes.dataset.original=r.minutes
+  $('priceResult').replaceChildren()
+  note.textContent='AI route estimate. Check against a map or edit below.'
+ }catch{if(id===calculation)note.textContent='Enter the customer miles and hours manually.'}
+ finally{button.disabled=false;if(id!==calculation)note.textContent=routeHelp}
+}
+
 const originText=$('calcOrigin').textContent
-calculator.oninput=e=>{if(e?.target)delete e.target.dataset.original;calculation++;$('priceResult').replaceChildren()}
-calculator.onreset=()=>{for(const field of Object.values(inputMap))delete field.dataset.original;calculator.oninput();$('calcOrigin').textContent=originText}
-function loadEstimate(p){
+calculator.oninput=e=>{if(e?.target?.closest('#stockFields'))comparisonInventory='';if(e?.target)delete e.target.dataset.original;calculation++;$('priceResult').replaceChildren()}
+calculator.onreset=()=>{comparisonInventory='';$('roadNote').textContent=routeHelp;for(const field of Object.values(inputMap))delete field.dataset.original;calculator.oninput();$('calcOrigin').textContent=originText}
+function loadEstimate(p,move){
  calculator.reset()
+ $('compareFrom').value=move.pickup
+ $('compareTo').value=move.dropoff
+ comparisonInventory=move.inventory
+ $('roadNote').textContent='Customer leg copied from the quote. Check the route or edit the values below.'
  for(const [k,field] of Object.entries(inputMap)){
   if(['minutes','toPickup','toBase'].includes(k)){
    const time=k==='minutes'?p.t:p.journey?.[k]
@@ -673,18 +726,20 @@ function loadEstimate(p){
 calculator.onsubmit=async e=>{
  e.preventDefault()
  const id=++calculation,root=$('priceResult')
+ const move={pickup:$('compareFrom').value.trim(),dropoff:$('compareTo').value.trim()}
  const inputs=Object.fromEntries(Object.entries(inputMap).map(([key,f])=>[key,f.type==='checkbox'?f.checked:Number(f.value)]))
  for(const k of ['minutes','toPickup','toBase'])inputs[k]=Number(inputMap[k].dataset.original??(Math.round(inputs[k]*60000)/1000))
+ for(const k of ['toPickup','toBase'])if(!inputMap[k].value)delete inputs[k]
  if(!['beds','wardrobes','boxes','chests','bedsides','sofas','otherM3'].some(k=>inputs[k]>0)){
   root.textContent='Enter at least one item or a volume in cubic metres.';return
  }
  root.textContent='Calculating…'
  try{
-  const res=await fetch('/control/pricing/calculate',{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify({pickup:'',dropoff:'',inputs}),signal:AbortSignal.timeout(12000)})
+  const res=await fetch('/control/pricing/calculate',{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify({pickup:'',dropoff:'',inputs,inventory:comparisonInventory}),signal:AbortSignal.timeout(12000)})
   const result=await res.json()
   if(id!==calculation)return
   if(!res.ok){root.textContent=result.error||'Refresh your sign-in and try again.';return}
-  root.replaceChildren();renderEstimate(root,result,result.comparison);root.scrollIntoView({block:'nearest'})
+  root.replaceChildren();renderEstimate(root,result,result.comparison,move);root.scrollIntoView({block:'nearest'})
  }catch{if(id===calculation)root.textContent='Unable to calculate. Check your connection and try again.'}
 }
 function privateSend(card,item,refs,path){
@@ -736,9 +791,9 @@ function showTestQuotes(root,items){
   info.setAttribute('role','status')
   if(refs){
    if(refs.engine){
-    renderEstimate(card,refs,root===$('privateQuotes')?item.comparison:undefined)
+    renderEstimate(card,refs,root===$('privateQuotes')?item.comparison:undefined,move)
     if(root===$('privateQuotes')&&refs.inputs){
-     add('button','Use in calculator').onclick=()=>loadEstimate(refs)
+     add('button','Use in calculator').onclick=()=>loadEstimate(refs,{...move,inventory:facts?.inventory||move.inventory})
     }
    }else info.textContent='AnyVan reference £'+refs.normal+' · Premium packing '+(refs.packing?'£'+refs.packing:'unavailable')+' · '+new Date(refs.checked).toLocaleString('en-GB')+'. Vanooo totals await your decision.'
    const actions=add('div','');actions.className='quoteActions'

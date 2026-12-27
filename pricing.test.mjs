@@ -154,3 +154,33 @@ test('Owner comparison matches study anchors and keeps Vanooo extras separate',a
  assert.equal(comparison(estimate(move,{...inputs,extraStops:true})),null)
  assert.equal(comparison(estimate(move,{...inputs,fromFloor:1})).amount,346+estimate(move,{...inputs,fromFloor:1}).stairs)
 })
+
+test('Sofa comparison uses customer journey and access only, with independent Vanooo totals',()=>{
+ const inventory='1 sofa'
+ const x={...inputs,beds:0,wardrobes:0,boxes:0,otherM3:1.5,fromFloor:1,toFloor:1,miles:108,minutes:121,toPickup:10,toBase:100,largePack:0,bedTasks:0}
+ const p=estimate(move,x)
+ const original=JSON.stringify(p)
+ const c=comparison(p,{inventory})
+ assert.equal(c.amount,153)
+ assert.equal(c.single,true)
+ assert.equal(p.standard.total,'245.00')
+ assert.equal(JSON.stringify(p),original)
+ const altered=estimate(move,{...x,toPickup:200,toBase:250,largePack:5})
+ assert.deepEqual(comparison(altered,{inventory}),c)
+ assert.notEqual(altered.standard.total,p.standard.total)
+ assert.equal(comparison(p,{inventory:'1 wardrobe'}).single,false)
+ assert.equal(comparison(estimate(move,{...x,sofas:1,otherM3:0})).amount,c.amount)
+ assert.ok(comparison(estimate(move,{...x,miles:130}),{inventory}).amount>c.amount)
+ assert.ok(comparison(estimate(move,{...x,fromFloor:0}),{inventory}).amount<c.amount)
+})
+test('Customer route lookup is admin-only and passes only postcodes to the provider',async t=>{
+ const db=new DatabaseSync(':memory:')
+ t.after(()=>db.close())
+ const calls=[]
+ const q=pricing({routeRequest:async(c,params)=>{calls.push(JSON.parse(params.input));return {text:'{"miles":45,"minutes":75}'}}},{db,access:k=>({admin:k==='owner'})})
+ const ask=(key,dropoff='Other Road IP1 1AA')=>q.handle(Readable.from([JSON.stringify({pickup:'Example Road NR1 1AA',dropoff})]),{},'/control/pricing/customer-route',key,(code,data)=>[code,data],{reserveTest:()=>true})
+ assert.equal((await ask('staff'))[0],403)
+ assert.equal((await ask('owner','unknown'))[0],400)
+ assert.deepEqual(await ask('owner'),[200,{miles:45,minutes:75}])
+ assert.deepEqual(calls,[{from:'NR11AA',to:'IP11AA'}])
+})
