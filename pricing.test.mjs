@@ -142,17 +142,21 @@ test('Owner comparison matches study anchors and keeps Vanooo extras separate',a
  const {act,queue}=fixture(t)
  assert.equal(queue.list('guest'),undefined)
  assert.deepEqual(queue.list('owner')[0].comparison,comparison(refs))
- assert.equal(comparison(refs).amount,346)
+ assert.equal(refs.removal,346)
+ assert.deepEqual([comparison(refs).one,comparison(refs).two],[136,182])
  assert.equal(comparison(refs).provisional,true)
  for(const [beds,amount] of [[1,162],[3,211],[5,270],[10,420]]){
   const x={...inputs,beds,wardrobes:0,boxes:0}
   const [,p]=await act('calculate',{pickup:'',dropoff:'',inputs:x})
-  assert.equal(p.comparison.amount,amount)
-  assert.equal(p.comparison.provisional,false)
+  assert.equal(p.removal,amount)
+  assert.equal(p.comparison.provisional,beds===10)
+  assert.ok(p.comparison.one<p.comparison.two)
   assert.equal(+p.standard.total,amount+52)
  }
  assert.equal(comparison(estimate(move,{...inputs,extraStops:true})),null)
- assert.equal(comparison(estimate(move,{...inputs,fromFloor:1})).amount,346+estimate(move,{...inputs,fromFloor:1}).stairs)
+ const upstairs=estimate(move,{...inputs,fromFloor:1})
+ assert.equal(upstairs.removal,346+upstairs.stairs)
+ assert.ok(comparison(upstairs).two>comparison(refs).two)
 })
 
 test('Sofa comparison uses customer journey and access only, with independent Vanooo totals',()=>{
@@ -183,4 +187,27 @@ test('Customer route lookup is admin-only and passes only postcodes to the provi
  assert.equal((await ask('owner','unknown'))[0],400)
  assert.deepEqual(await ask('owner'),[200,{miles:45,minutes:75}])
  assert.deepEqual(calls,[{from:'NR11AA',to:'IP11AA'}])
+})
+test('Both crew estimates reproduce the sampled calendar medians and ignore depot time and service fees',()=>{
+ for(const [miles,minutes,sofas,beds,floor,one,two] of [
+  [108,121,1,0,1,112,153],[108,121,2,0,1,132,176],[108,121,4,0,1,188,253],
+  [108,121,1,0,0,98,139],[67,72,1,0,0,81,116],[67,72,1,1,0,92,130],
+  [67,72,0,1,0,79,114],[67,72,0,5,0,143,191]
+ ]){
+  const sample={...inputs,miles,minutes,sofas,beds,wardrobes:0,boxes:0,fromFloor:floor,toFloor:floor}
+  const c=comparison(estimate(move,sample))
+  assert.deepEqual([c.one,c.two],[one,two])
+  assert.deepEqual(comparison(estimate(move,{...sample,toPickup:180,toBase:360,largePack:0,bedTasks:0})),c)
+ }
+})
+test('Interpolated prices keep the two-person option higher and flag extrapolation',()=>{
+ for(const miles of [8,45,67,87,108,183,260]){
+  let last=0
+  for(const otherM3 of [.2,1.4,1.5,2,3,5,6,7,10,15,20]){
+   const c=comparison(estimate(move,{...inputs,beds:0,boxes:0,wardrobes:0,otherM3,miles,minutes:miles*1.12}))
+   assert.ok(c.one>0&&c.two>c.one&&c.one>=last)
+   assert.equal(c.outside,miles<67||miles>108||otherM3<1.42||otherM3>7.1)
+   last=c.one
+  }
+ }
 })

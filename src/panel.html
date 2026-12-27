@@ -124,6 +124,10 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 .tierPrices small{font-size:13px}
 .comparison{border:1px solid #ddd3f4;background:#fcfaff;border-radius:13px;padding:12px;margin:12px 0;color:var(--brand)}
 .comparison strong{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
+.crewGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+.crewGrid>div{padding:10px;background:#eee9fb;border-radius:10px;font-weight:600;font-size:14px}
+.crewGrid b{display:block;overflow-wrap:anywhere}
+.crewCompare{width:100%;margin:6px 0}
 .comparison b{font-size:20px}
 .comparison small,.comparison output{display:block;margin-top:6px;line-height:1.4}
 .comparison details{margin:10px 0 0}
@@ -618,20 +622,32 @@ function showComparison(root,c,row,p,move){
  }
  const box=row(root,'section','')
  box.className='comparison'
- const title=row(box,'strong','AnyVan estimate')
+ row(box,'strong','AnyVan estimates')
  if(move?.pickup&&move.dropoff)row(box,'small',move.pickup+' → '+move.dropoff)
- if(!c){
-  row(box,'small','No reliable estimate for these details. Check the route, items and access.')
+ const prices=row(box,'div','')
+ prices.className='crewGrid'
+ for(const [label,amount] of [['1 person',c?.one],['2 people',c?.two]]){
+  const cell=row(prices,'div',label)
+  row(cell,'b',Number.isFinite(amount)?'£'+amount.toFixed(2):'—')
+ }
+ if(!c||!Number.isFinite(c.one)||!Number.isFinite(c.two)){
+  row(box,'small','Check the route, items, stops and access before comparing prices.')
   return
  }
- row(title,'b','£'+c.amount.toFixed(2))
  row(box,'small',c.miles+' mi · '+duration(c.minutes)+' · Collection to delivery only')
- differences(row(box,'div',''),c.amount*100)
- row(box,'small','Access included. '+(p.extras?'Vanooo totals include £'+p.extras.toFixed(2)+' of extras excluded from this estimate.':'No optional extras.'))
- row(box,'small',c.single?'Assumes one three-seater and two movers. Based on one calendar sample with route and access adjustments. Prices vary by date.':'Norwich study formula · No live website price.'+(c.outside?' Outside the study range.':c.provisional?' Item weights are provisional.':''))
+ row(box,'small','Typical prices across dates. Availability and actual prices vary.'+(c.single?' Assumes a three-seater.':'')+(c.outside?' Outside the sampled range.':c.provisional?' Limited data for these items.':''))
+ row(box,'small','Access included. '+(p.extras?'Vanooo totals include £'+p.extras.toFixed(2)+' of extras excluded here.':'No optional extras.'))
+ const choice=row(box,'label','Compare Vanooo with')
+ const crew=row(choice,'select','')
+ crew.className='crewCompare'
+ for(const [label,value] of [['1 person',c.one],['2 people',c.two]])row(crew,'option',label+' · £'+value.toFixed(2)).value=value
+ crew.selectedIndex=1
+ const gaps=row(box,'div','')
+ gaps.setAttribute('aria-live','polite')
+ differences(gaps,c.two*100)
  const details=row(box,'details','')
  row(details,'summary','Compare with website price')
- row(details,'small','Match the route, date, items and floors without extras. This comparison stays on screen only.')
+ row(details,'small','Match the selected crew, route, items and floors without extras. This comparison stays on screen only.')
  const label=row(details,'label','AnyVan website price (£)')
  const input=row(label,'input','')
  input.type='text';input.inputMode='decimal';input.autocomplete='off';input.placeholder='0.00'
@@ -644,9 +660,14 @@ function showComparison(root,c,row,p,move){
   if(!/^\d{1,6}(?:\.\d{1,2})?$/.test(value)||!(+value>0)){
    result.textContent='Enter a positive price in pounds.';return
   }
-  const actual=Math.round(+value*100),diff=c.amount*100-actual
+  const actual=Math.round(+value*100),diff=Number(crew.value)*100-actual
   differences(actualDiff,actual)
   result.textContent=diff?'Estimate is £'+(Math.abs(diff)/100).toFixed(2)+' ('+(Math.abs(diff)*100/actual).toFixed(1)+'%) '+(diff>0?'above':'below')+' the website price.':'Estimate matches the website price.'
+ }
+ crew.oninput=e=>e.stopPropagation()
+ crew.onchange=()=>{
+  differences(gaps,Number(crew.value)*100)
+  input.value='';result.textContent='';actualDiff.replaceChildren()
  }
  input.onkeydown=e=>{if(e.key==='Enter')e.preventDefault()}
 }

@@ -62,6 +62,42 @@ function study(x,m,t,volume){
  const removal=Math.max(65,Math.round(base+Math.max(.65,Math.min(1.25,scale))*(route-550)+stairs))
  return {removal,stairs,provisional}
 }
+// Furniture calendars: 28 available dates per load. Each row contains volume,
+// median for one mover, median for two movers, and observed access units.
+// Use app volumes consistently (the vendor rounds its displayed volumes).
+const shortLoads=[[1.42,79,114,0],[1.5,81,116,0],[2.92,92,130,0],[7.1,143,191,0]]
+const longLoads=[[1.5,112,153,2],[3,132,176,2],[6,188,253,2]]
+// Ground vs two first floors added £14 to each median for one sofa.
+// Scale larger loads with the existing study's access sensitivity.
+const floorRate=v=>7*Math.max(1,v/3)
+function groundMedian(rows,v,crew){
+ const at=([size,one,two,floors])=>(crew===1?one:two)-floors*floorRate(size)
+ const upper=rows.findIndex(r=>r[0]>=v)
+ if(upper===0)return at(rows[0])+10*(v-rows[0][0])
+ const i=upper<0?rows.length-1:upper
+ const a=rows[i-1],b=rows[i]
+ return at(a)+(at(b)-at(a))*(v-a[0])/(b[0]-a[0])
+}
+function crewMedians(x,m,t,v){
+ // Keep small differences in planned driving time from dominating the
+ // mileage. Use the original route coefficients for unusual journey times.
+ const expected=72+(m-67)*49/41
+ const excess=Math.sign(t-expected)*Math.max(0,Math.abs(t-expected)-10)
+ const distance=m+excess*1.39153793/(1.06700551+1.39153793*49/41)
+ const units=(x.fromLift?Math.min(.75,x.fromFloor):x.fromFloor)+(x.toLift?Math.min(.75,x.toFloor):x.toFloor)
+ const access=units*floorRate(v)
+ const price=crew=>{
+  const a=groundMedian(shortLoads,v,crew),b=groundMedian(longLoads,v,crew)
+  // Interpolate within the study. Beyond it, extend the single-item
+  // route slope so a short trip cannot invert the crew or load costs.
+  const slope=(groundMedian(longLoads,1.5,crew)-groundMedian(shortLoads,1.5,crew))/41
+  const base=distance<67?a-(67-Math.max(0,distance))*slope:
+   distance>108?b+(distance-108)*slope:a+(distance-67)*(b-a)/41
+  return Math.round(base+access)
+ }
+ const one=price(1),two=price(2)
+ return {one,two,amount:two,access:Math.round(access)}
+}
 export function comparison(p,move={}){
  if(!p?.inputs||!p.standard?.total||!p.removal)return null
  const {inputs:x,m,t}=p
@@ -69,16 +105,9 @@ export function comparison(p,move={}){
  const volume=1.42*x.beds+1.25*x.wardrobes+.166*x.boxes+.52*x.chests+.09*x.bedsides+1.5*x.sofas+x.otherM3
  if(!(volume>0&&volume<=20))return null
  const single=volume===1.5&&(x.sofas===1||x.otherM3===1.5&&/^(?:one|1) (?:three[- ]seater |3[- ]seater )?sofa[.]?$/i.test(move.inventory?.trim()||''))
- const data=single?{...x,sofas:1,otherM3:0}:x
- const model=study(data,m,t,volume)
- let amount=model.removal
- if(single){
-  // Median of 28 two-person calendar prices for one standard 1.5 m³ sofa.
-  // Transfer only the study's route and access deltas, never a date-specific rate.
-  const anchor=study({...data,fromFloor:1,toFloor:1,fromLift:false,toLift:false},108,121,1.5)
-  amount=Math.max(65,153+model.removal-anchor.removal)
- }
- return {amount,access:model.stairs,provisional:model.provisional,outside:m<8||m>183||t<18||t>265,single,miles:m,minutes:t}
+ const outside=m<67||m>108||volume<1.42||volume>7.1||x.fromFloor>1||x.toFloor>1||x.fromLift||x.toLift
+ const provisional=outside||!(single||x.beds||x.sofas)||Boolean(x.wardrobes||x.boxes||x.chests||x.bedsides||(!single&&x.otherM3))
+ return {...crewMedians(x,m,t,volume),provisional,outside,single,miles:m,minutes:t}
 }
 export function routePostcodes(pickup,dropoff){
  const from=pc(pickup),to=pc(dropoff)
