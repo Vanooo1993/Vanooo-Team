@@ -1,5 +1,5 @@
 import {formFacts} from './facts.js'
-import {documents,estimate,journey} from './engine.js'
+import {documents,estimate,journey,comparison} from './engine.js'
 import {createHash} from 'node:crypto'
 import {render,fields} from './quotation.js'
 import {request} from './check.js'
@@ -60,7 +60,10 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
  const list=k=>{
   if(!access(k)?.admin)return
   purge()
-  return db.prepare('SELECT id,rev,updated,move,refs,(SELECT state FROM priceSends s WHERE s.id=t.id AND s.rev=t.rev) AS delivery FROM testQuotes t ORDER BY updated DESC LIMIT 30').all().map(withJourney)
+  return db.prepare('SELECT id,rev,updated,move,refs,(SELECT state FROM priceSends s WHERE s.id=t.id AND s.rev=t.rev) AS delivery FROM testQuotes t ORDER BY updated DESC LIMIT 30').all().map(withJourney).map(row=>{
+   row.comparison=comparison(JSON.parse(row.refs||'null'))
+   return row
+  })
  }
  const update=(id,r,ready,auto)=>{
   purge()
@@ -153,7 +156,7 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
     const price=estimate({pickup,dropoff},inputs)
     if(price.source==='Planning estimate')price.source='Entered route'
     price.warnings=price.warnings.filter(s=>!s.startsWith('AI route'))
-    return send(200,price)
+    return send(200,{...price,comparison:comparison(price)})
    }catch{return send(400,{error:'Check the route, quantities, floors and volume.'})}
   }
   purge()

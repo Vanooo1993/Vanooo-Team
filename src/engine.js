@@ -33,12 +33,14 @@ export function estimate(move,x){
  if(!known)warnings.push('AI route estimate. Verify mileage and time.')
  if(x.extraStops||x.needsReview)warnings.push('Check access, stops and any unpriced services before use.')
  if(volume>20)warnings.push('Check additional trips or vans.')
- if(m<8||m>183||t<18||t>265||volume>26.6)warnings.push('Outside the study range.')
+ const outside=m<8||m>183||t<18||t>265||volume>26.6
+ if(outside)warnings.push('Outside the study range.')
  // Ground price at Cambridge and sensitivity to the route benchmark.
  const route=379.9564+1.06700551*m+1.39153793*t
  const handling=30*n+67*w+4.6*h+14*c+7*d+22*s+21*o
  let base=120+handling,scale=.84+.022*(volume-7.1)
- if(n&&!(w+h+c+d+s+o)){
+ const provisional=!(n&&!(w+h+c+d+s+o))
+ if(!provisional){
   const points=[[1,162],[2,183],[3,211],[5,270],[7,328],[10,420],[14,528],[15,568],[18,673]]
   const i=points.findIndex(([q])=>q>=n)
   if(i===0)base=162
@@ -51,14 +53,24 @@ export function estimate(move,x){
  const removal=Math.max(65,Math.round(base+Math.max(.65,Math.min(1.25,scale))*(route-550)+stairs))
  const ok=m>0&&t>0&&!x.extraStops&&!x.needsReview&&volume<=20
  const tier=(fraction,load,unload)=>({total:ok?(removal*fraction+extras).toFixed(2):null,load:Math.round(load*volume+60*f),unload:Math.round(unload*volume+30*g)})
- return {engine:1,checked:Date.now(),journey:journey(move,x,t),volume:+volume.toFixed(2),m,t,source:known?'Study route':'Planning estimate',stairs,removal:ok?removal:null,extras,warnings,standard:tier(1,12,6),affordable:tier(.8,9.6,5.4),inputs:x}
+ return {engine:1,provisional,outside,checked:Date.now(),journey:journey(move,x,t),volume:+volume.toFixed(2),m,t,source:known?'Study route':'Planning estimate',stairs,removal:ok?removal:null,extras,warnings,standard:tier(1,12,6),affordable:tier(.8,9.6,5.4),inputs:x}
+}
+// Reuse the study at the actual customer-leg distance and time for older drafts too.
+// Vanooo service fees and the Affordable discount are outside the benchmark.
+export function comparison(p){
+ if(!p?.inputs||!p.standard?.total||!p.removal)return null
+ try{
+  const data={...p.inputs,miles:p.m,minutes:p.t}
+  const model=estimate({pickup:'',dropoff:''},data)
+  if(!model.removal)return null
+  return {amount:model.removal,access:model.stairs,provisional:model.provisional,outside:model.outside}
+ }catch{return null}
 }
 export function documents(move,p){
  const facts=formFacts(move)
  return ['Standard','Affordable'].map(kind=>{
  const standard=kind==='Standard',r=p[kind.toLowerCase()]
  const {drive}=journey(move,p.inputs||{},p.t)
- const times='Load '+hours(r.load)+'  /  Unload '+hours(r.unload)
  const total=drive===null?'':hours(drive+r.load+r.unload)
  const clean=v=>String(v).replace(/[^ -~\xa0-\xff]/g,' ').replace(/anyvan|sort code|bank account|internal cost/gi,'[review]').replace(/(\S{45})/g,'$1 ')
  return render(kind,{
@@ -66,11 +78,11 @@ export function documents(move,p){
  'Move date':clean(move.dateISO||move.window),
  Collection:clean([move.pickup,facts.stops].filter(Boolean).join(' - ')),Delivery:clean(move.dropoff),
  Inventory:clean(facts.inventory),
- 'Team and vehicle':clean((move.crew||'Check crew')+' - verify vehicle. Estimated '+p.volume+' m³. '+times),
+ 'Team and vehicle':clean((move.crew||'Check crew')+' - verify vehicle. Estimated '+p.volume+' m³.'),
  'Included services':clean('Removal. '+(standard?'Basic protection with blankets and straps. ':'Without furniture protection. ')+facts.extras),
  Exclusions:standard?'Check cover and exclusions before approval.':'Please note that this option does not include furniture protection. Consequently, any scratches or damage that may occur to your items during transit due to the absence of protective wrapping would not be covered by our insurance.',
  'Optional extras':'Only confirmed tasks included. Check scope and rates.',
  'Terms and conditions':'Review only. Availability, terms and price require approval. '+p.warnings.join(' ')
- },r.total||'',{test:true,estimate:true,trip:drive===null?'':hours(drive),total,breakdown:r.total&&p.extras?'Removal £'+(p.removal*(standard?1:.8)).toFixed(2)+' + extras £'+p.extras.toFixed(2):'',volume:p.volume,fromAccess:facts.fromAccess,toAccess:facts.toAccess,access:clean(facts.access),crew:clean(facts.crew),extras:clean(facts.extras),times})
+ },r.total||'',{test:true,estimate:true,trip:drive===null?'':hours(drive),total,breakdown:r.total&&p.extras?'Removal £'+(p.removal*(standard?1:.8)).toFixed(2)+' + extras £'+p.extras.toFixed(2):'',volume:p.volume,fromAccess:facts.fromAccess,toAccess:facts.toAccess,access:clean(facts.access),crew:clean(facts.crew),extras:clean(facts.extras)})
  })
 }

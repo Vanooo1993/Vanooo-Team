@@ -71,7 +71,6 @@ export function design(kind,v,price,opts={}){
  if(opts.test){
   fit('Extras',opts.extras,22,(opts.breakdown?235:231)+dy,305,std?1:2,8)
   fit('Access',opts.access,18,788,615,1,9)
-  if(opts.times)text(395,194,opts.times,9,false,purple)
   if(opts.crew)fit('Crew',opts.crew,opts.breakdown?18:85,opts.breakdown?225+dy:216+dy,300,1,8)
  }else{
   fit('Crew',v['Team and vehicle'],79,213+dy,270,2,8)
