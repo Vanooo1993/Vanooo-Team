@@ -104,6 +104,28 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 #writer{display:flex;align-items:end;gap:8px}#writer textarea{border-radius:14px;min-width:0;flex:1;font:16px/1.4 system-ui;padding:10px;margin:0}
 #starters button{min-height:40px;padding:9px 12px;margin:3px 5px 3px 0;font-size:14px;border-radius:18px;background:#f5f2ff;color:#452192;text-align:start}
 #testCode{white-space:pre-line;overflow-wrap:anywhere}#tabs [hidden],[hidden]{display:none!important}
+#priceTool>summary{color:var(--brand);font-size:18px}
+#priceForm details{padding:12px;margin:12px 0;background:#faf9fd;box-shadow:none}
+#priceForm small,.estimateCard small{line-height:1.45}
+#priceForm .calcGrid,.tierPrices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+#priceForm label{margin:0;display:flex;flex-direction:column;justify-content:space-between;line-height:1.3}
+#priceForm input{min-width:0;flex:none;background:white;padding:9px;font-size:16px}
+#priceForm label.check{flex-direction:row;align-items:center;justify-content:flex-start;gap:8px}
+#priceForm input[type=checkbox]{width:20px;height:20px;min-height:0;margin:0;accent-color:var(--purple)}
+.calcTitle{font-size:16px;font-weight:700;margin:18px 0 6px}
+.calcActions,.quoteActions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.calcActions button,.quoteActions button{flex:1 1 auto;padding:10px}
+#review .estimateCard{border:1px solid var(--line);padding:16px;background:white;border-radius:18px;margin:14px 0}
+.estimateCard h3{font-size:17px;margin:0 0 8px}
+.estimateCard p,#priceResult p{margin:8px 0;font-size:14px}
+.estimateCard .route{color:var(--brand);font-weight:650}
+.tierPrices>div{background:#f4f0ff;border-radius:13px;padding:12px;min-width:0;color:var(--brand)}
+.tierPrices b{display:block;font-size:clamp(16px,4.7vw,22px);margin:4px 0;overflow-wrap:anywhere}
+.tierPrices small{font-size:13px}
+.estimateCard .privateSend{width:100%;margin-top:10px}
+.estimateCard [role=status]:not(:empty),#priceResult:not(:empty){margin-top:12px;font-weight:600;color:var(--brand)}
+#priceResult small{font-weight:400}
+@media(max-width:360px){#review .estimateCard,#priceTool{padding:12px}.tierPrices>div{padding:9px}.tierPrices small{font-size:12px}}
 </style>
 <nav><header><img alt="" src="/control/icon-180.png"><div>Vanooo Team</div><button id="how" aria-haspopup="dialog">Install app</button><button hidden id="logout">Sign out</button></header></nav>
 <main><small id="release">Vanooo Team · v14</small><h1 id="title">Vanooo Team</h1><small id="updated">Connecting…</small><p id="error" role="alert"></p><div id="alert" role="status"></div>
@@ -122,6 +144,27 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <div id="writer"><textarea id="testText" dir="auto" maxlength="1800" rows="2" aria-label="Test message" placeholder="Write as a customer…"></textarea><button class="primary" id="tryTest">Send</button></div>
 </article>
 <article id="review" data-screen="reviews">
+<details id="priceTool" hidden>
+<summary>Price calculator</summary>
+<form id="priceForm" autocomplete="off">
+<p id="calcOrigin">Use the same rates as your private quotations. Calculations here do not change a saved quote.</p>
+<div class="calcGrid" id="roadFields"></div>
+<small>One way, from collection to delivery. Enter driving time only.</small>
+<div class="calcTitle">Inventory</div>
+<small>Enter item counts and use “Other volume” for remaining items. If you know the full volume, enter it there and leave the counts blank.</small>
+<div class="calcGrid" id="stockFields"></div>
+<details><summary>Floors &amp; lifts</summary>
+<div class="calcGrid" id="floorFields"></div>
+</details>
+<details><summary>Packing, wrapping &amp; assembly</summary>
+<small>Count each dismantling and assembly separately. Extras are charged in full on both options.</small>
+<div class="calcGrid" id="extraFields"></div>
+</details>
+<div class="calcGrid" id="reviewFields"></div>
+<div class="calcActions"><button class="primary" type="submit">Calculate prices</button><button type="reset">Clear</button></div>
+<div id="priceResult" role="status" aria-live="polite"></div>
+</form>
+</details>
 <div id="privateQuotes"></div><p id="reviewStatus" role="status"></p>
 <button hidden id="relink" class="primary">Sign out to link my account</button>
 <div class="tools" id="tools"><input id="query" type="search" aria-label="Search reviews" placeholder="Name or phone"><select id="stage" aria-label="Review status"><option value="">All reviews</option><option value="Review requested">Pending</option><option value="Changes requested">Changes</option><option value="Checked">Checked</option><option value="Approved">Approved</option></select></div>
@@ -526,30 +569,125 @@ function showReviews(d){
 }
 
 let data,found='',last=0,busy=false,prev='',online=false
+const calculator=$('priceForm'),inputMap={}
+const fieldGroup=(id,labels)=>{
+ for(const [name,text] of Object.entries(labels)){
+  const check=['fromLift','toLift','extraStops','needsReview'].includes(name)
+  const field=document.createElement('input'),label=document.createElement('label')
+  field.name=name;field.type=check?'checkbox':'number';inputMap[name]=field
+  if(check){label.className='check';label.append(field,text)}
+  else{
+   const decimal=['miles','minutes','otherM3'].includes(name)
+   field.inputMode=decimal?'decimal':'numeric';field.min=0;field.max=name.endsWith('Floor')?100:3000
+   field.step=decimal?'any':'1';field.placeholder='0'
+   if(id==='roadFields'){field.min='0.01';field.required=true}
+   label.append(text,field)
+  }
+  $(id).append(label)
+ }
+}
+fieldGroup('roadFields',{miles:'Trip miles',minutes:'Trip minutes'})
+fieldGroup('stockFields',{beds:'Double beds',wardrobes:'Double wardrobes',boxes:'Moving boxes',chests:'Chests of drawers',bedsides:'Bedside tables',sofas:'3-seat sofas',otherM3:'Other volume (m³)'})
+fieldGroup('floorFields',{fromFloor:'Collection floor',toFloor:'Delivery floor',fromLift:'Lift at collection',toLift:'Lift at delivery'})
+fieldGroup('extraFields',{smallPack:'Small boxes packed',largePack:'Large boxes packed',smallWrap:'Small items wrapped',largeWrap:'Large items wrapped',bedTasks:'Bed tasks',doubleTasks:'Double wardrobe tasks',tripleTasks:'Triple wardrobe tasks',tableTasks:'Table tasks',slidingDismantle:'Sliding doors removed'})
+fieldGroup('reviewFields',{extraStops:'Extra stops',needsReview:'Special access or services'})
+const duration=n=>n>0?Math.round(n)+' min':'Check time'
+function renderEstimate(root,p){
+ const row=(el,tag,text)=>{const n=document.createElement(tag);n.textContent=text;el.append(n);return n}
+ const summary=row(root,'p',p.volume+' m³ · '+p.m+' mi · Trip '+duration(p.t)+' one way')
+ summary.className='route'
+ const tiers=row(root,'div','');tiers.className='tierPrices'
+ for(const title of ['Standard','Affordable']){
+  const r=p[title.toLowerCase()],box=row(tiers,'div',title)
+  row(box,'b',r.total?'£'+r.total:'Review needed')
+  row(box,'small','Load '+duration(r.load)+' · Unload '+duration(r.unload))
+  if(p.t>0)row(box,'small','Total time '+duration(r.load+r.unload+p.t))
+ }
+ if(p.standard.total){
+  row(root,'p','Removal £'+p.removal.toFixed(2)+' / £'+(p.removal*.8).toFixed(2)+' · Extras £'+p.extras.toFixed(2))
+  row(root,'small','Includes £'+p.stairs+' access charge before the Affordable discount. Extras stay at full price.')
+ }else row(root,'p','Check the route, volume, extra stops and services before quoting.')
+ row(root,'small','Estimated times exclude the return trip and extra tasks. '+p.source+'. '+p.warnings.join(' '))
+}
+let calculation=0
+const originText=$('calcOrigin').textContent
+calculator.oninput=()=>{calculation++;$('priceResult').replaceChildren()}
+calculator.onreset=()=>{calculator.oninput();$('calcOrigin').textContent=originText}
+function loadEstimate(p){
+ calculator.reset()
+ for(const [k,field] of Object.entries(inputMap)){
+  const v=k==='miles'?p.m:k==='minutes'?p.t:p.inputs[k]
+  if(field.type==='checkbox')field.checked=!!v
+  else field.value=v||''
+ }
+ $('calcOrigin').textContent='Copied from the quote below. Adjust the figures to compare prices. Your original stays unchanged.'
+ $('priceTool').open=true
+ $('priceTool').scrollIntoView({block:'start'})
+ calculator.requestSubmit()
+}
+calculator.onsubmit=async e=>{
+ e.preventDefault()
+ const id=++calculation,root=$('priceResult')
+ const inputs=Object.fromEntries(Object.entries(inputMap).map(([key,f])=>[key,f.type==='checkbox'?f.checked:Number(f.value)]))
+ if(!['beds','wardrobes','boxes','chests','bedsides','sofas','otherM3'].some(k=>inputs[k]>0)){
+  root.textContent='Enter at least one item or a volume in cubic metres.';return
+ }
+ root.textContent='Calculating…'
+ try{
+  const res=await fetch('/control/pricing/calculate',{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify({pickup:'',dropoff:'',inputs}),signal:AbortSignal.timeout(12000)})
+  const result=await res.json()
+  if(id!==calculation)return
+  if(!res.ok){root.textContent=result.error||'Refresh your sign-in and try again.';return}
+  root.replaceChildren();renderEstimate(root,result);root.scrollIntoView({block:'nearest'})
+ }catch{if(id===calculation)root.textContent='Unable to calculate. Check your connection and try again.'}
+}
+function privateSend(card,item,refs,path){
+ const info=document.createElement('p'),send=document.createElement('button')
+ info.setAttribute('role','status');send.className='primary privateSend'
+ send.textContent='Approve & send both via WhatsApp'
+ const note=document.createElement('small')
+ note.textContent='Private test only · WhatsApp ending __PRIVATE_LABEL_10__. Open both PDFs to review before sending.'
+ if(item.delivery){info.textContent=item.delivery+' · Private WhatsApp ending __PRIVATE_LABEL_10__';card.append(info);return}
+ send.onclick=async()=>{
+  if(!online||send.disabled)return
+  if(!confirm('Approve Standard £'+refs.standard.total+' and Affordable £'+refs.affordable.total+'? Send both PDFs to your private WhatsApp ending __PRIVATE_LABEL_10__ only.'))return
+  send.disabled=true;info.textContent='Submitting both PDFs…'
+  try{
+   const res=await fetch(path+'approve-send',{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify({confirm:true,standard:refs.standard.total,affordable:refs.affordable.total}),signal:AbortSignal.timeout(110000)})
+   const result=await res.json()
+   info.textContent=result.message||result.error||'Refresh Reviews to check the status.'
+   if(!res.ok)send.disabled=false
+   await request()
+  }catch{info.textContent='Connection lost. Check WhatsApp and refresh Reviews before trying again.';await request()}
+ }
+ card.append(send,note,info)
+}
 let priceSignature=''
 function showTestQuotes(root,items){
  root.replaceChildren()
  for(const item of items){
   const card=document.createElement('section')
-  root.append(card)
+  card.className='estimateCard';root.append(card)
   const add=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;card.append(el);return el}
   if(item.error){add('p','Check inventory and access details, then confirm again to retry both estimates.');continue}
   const move=JSON.parse(item.move),refs=item.refs&&JSON.parse(item.refs)
   const path=item.session?'/control/test/pdf/'+item.id+'/':'/control/pricing/'+item.id+'/'+item.rev+'/'
-  add('h3',refs?'AI Test · Both drafts ready for review':'AI Test · Check move details')
-  add('strong',move.pickup+' → '+move.dropoff+' · '+(move.dateISO||move.window))
+  add('h3',refs?.engine?'Private quotation · '+(move.dateISO||move.window):refs?'AI Test · Both drafts ready for review':'AI Test · Check move details')
+  add('strong',move.pickup+' → '+move.dropoff+(refs?.engine?'':' · '+(move.dateISO||move.window)))
   add('p',[move.stops,move.inventory,move.access,move.crew,move.extras,move.notes].filter(Boolean).join(' · '))
   const info=add('p','')
   info.setAttribute('role','status')
   if(refs){
    if(refs.engine){
-    const price=k=>refs[k].total?'£'+refs[k].total:'Check required'
-    info.textContent='Vanooo test estimate · Standard '+price('standard')+' · Affordable '+price('affordable')
-    add('p',refs.volume+' m³ · '+refs.source+' '+refs.m+' mi / '+refs.t+' min one way · Access £'+refs.stairs+' · Extras £'+refs.extras+' at full rate. Affordable saves 20% on removals only.')
-    add('small',refs.warnings.join(' ')+' Private review only. Sending disabled.')
+    renderEstimate(card,refs)
+    if(root===$('privateQuotes')&&refs.inputs){
+     add('button','Use in calculator').onclick=()=>loadEstimate(refs)
+    }
    }else info.textContent='AnyVan reference £'+refs.normal+' · Premium packing '+(refs.packing?'£'+refs.packing:'unavailable')+' · '+new Date(refs.checked).toLocaleString('en-GB')+'. Vanooo totals await your decision.'
+   const actions=add('div','');actions.className='quoteActions'
    for(const tier of ['Standard','Affordable']){
-    add('button',tier+' PDF').onclick=async()=>{
+    const pdf=document.createElement('button');pdf.textContent=tier+' PDF';actions.append(pdf)
+    pdf.onclick=async()=>{
      const tab=window.open('about:blank','_blank')
      try{
       const res=await fetch(path+tier.toLowerCase(),{method:'POST',headers:{'X-Vanooo':'control'}})
@@ -561,6 +699,9 @@ function showTestQuotes(root,items){
      }catch{tab?.close();info.textContent='Refresh Reviews to check this version.'}
     }
    }
+   if(root===$('privateQuotes')&&refs?.engine&&refs.standard.total&&refs.affordable.total){
+    privateSend(card,item,refs,path)
+   }
   }else{
    info.textContent='Confirm the inventory, postcodes, floors and date in AI Test to retry. No drafts sent.'
   }
@@ -568,6 +709,7 @@ function showTestQuotes(root,items){
 }
 let testUser='',testBusy=false,testEpoch=0,testActive=false,testTimer
 function forgetTest(){
+ calculator.reset();$('priceTool').open=false;$('priceTool').hidden=true
  testEpoch++;testUser='';testBusy=false;testActive=false;clearTimeout(testTimer)
  $('testQuote').replaceChildren();$('privateQuotes').replaceChildren();priceSignature=''
  $('testText').value=$('testInfo').textContent='';$('testLog').replaceChildren()
@@ -741,6 +883,7 @@ async function request(path='status',body,tab){
  data=d;online=true;view()
  if(d.testOnly){$('updated').textContent=d.actor+' · Test access only';return}
  showReviews(d)
+ $('priceTool').hidden=!Array.isArray(d.pricing)
  const signature=JSON.stringify(d.pricing||[])
  if(signature!==priceSignature){priceSignature=signature;showTestQuotes($('privateQuotes'),d.pricing||[])}
  if(!working&&waitingForDraft&&editing&&!preview){

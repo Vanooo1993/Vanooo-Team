@@ -25,3 +25,4 @@
 !/verify-live.mjs
 !/version.mjs
 !/delivery.test.mjs
+!/pricing.test.mjs

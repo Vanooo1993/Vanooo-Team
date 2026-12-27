@@ -105,7 +105,7 @@ export function controls(c,root=tmpdir()){
  const tester=k=>get('SELECT t.op,t.name FROM testonly t JOIN sessions s ON t.k=s.k JOIN operators o ON t.op=o.k WHERE t.k=? AND s.approved=2 AND s.until>?',k,Date.now())
  const sync=calendar(db,c),writer=approvals(db,c,sync)
  let copies,liveBot
- const queue=pricing(c,{db,get,run,access:review.access})
+ const queue=pricing(c,{db,get,run,access:review.access,owner,services:c.quoteServices||quotationServices(c)})
  const inbox=reception(db,queue)
  inbox.schedule=schedule(db,sync)
  const trips=moves(db,review.access,{...c,sync,writer,inbox,botStatus:()=>liveBot?.status(),reserve:()=>liveBot?.reserveTest(),backup:()=>({...copies?.status(),persistent})})
