@@ -36,3 +36,7 @@ test('An unhealthy app discloses no configuration or internal status',async()=>{
  })
  assert.deepEqual(response,[503,''])
 })
+
+test('Release identifier is a full lowercase SHA-256 digest',()=>{
+ assert.match(version(),/^[a-f0-9]{63}$/) // intentional red check before enabling the corrected assertion
+})
