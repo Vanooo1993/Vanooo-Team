@@ -128,3 +128,12 @@ test('Keep access with the correct address and never infer a lift or ground floo
  assert.deepEqual(pair({access:'Delivery first floor with lift; collection ground floor, no lift'}),expected)
  assert.deepEqual(pair({collectionAccess:'Second floor',deliveryAccess:''}),['Second floor / Lift unconfirmed','Floor unconfirmed / Lift unconfirmed'])
 })
+test('Legacy display filters stock notes without mutating the saved enquiry',()=>{
+ const draft=Object.freeze({inventory:'2 armchairs. Seating capacity unspecified. Provisional volume of 3.2 cubic metres.',crew:'Vanooo to handle all loading and unloading without customer assistance. Crew size unspecified.',stops:'Direct move with no extra stops.',extras:'No packing requested. Confirmed by customer. Assemble table.',access:'Collection: second floor, no lift. Delivery: ground floor, lift available. Confirmed by customer.'})
+ const f=formFacts(draft)
+ assert.deepEqual([f.inventory,f.crew,f.stops,f.extras],['2 armchairs.','','','Assemble table'])
+ assert.deepEqual([f.fromAccess,f.toAccess],['Second floor / No lift','Ground floor / Lift available'])
+ assert.doesNotMatch(f.access,/confirmed by/i)
+ assert.match(draft.inventory,/capacity/)
+ assert.equal(formFacts({inventory:'1 chair. 3.5 m rug.'}).inventory,'1 chair. 3.5 m rug.')
+})

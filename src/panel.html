@@ -685,7 +685,18 @@ function showTestQuotes(root,items){
   const path=item.session?'/control/test/pdf/'+item.id+'/':'/control/pricing/'+item.id+'/'+item.rev+'/'
   add('h3',refs?.engine?'Private quotation · '+(move.dateISO||move.window):refs?'AI Test · Both drafts ready for review':'AI Test · Check move details')
   add('strong',move.pickup+' → '+move.dropoff+(refs?.engine?'':' · '+(move.dateISO||move.window)))
-  add('p',[move.stops,move.inventory,move.access,move.crew,move.extras,move.notes].filter(Boolean).join(' · '))
+  const facts=item.display
+  if(facts){
+   add('p',[facts.inventory,facts.stops,facts.crew,facts.extras].filter(Boolean).join(' · '))
+   add('small','From · '+facts.fromAccess)
+   add('small','To · '+facts.toAccess)
+   if(facts.access||move.notes){
+    const notes=add('details','')
+    const summary=document.createElement('summary')
+    summary.textContent='Access and original notes'
+    notes.append(summary,document.createTextNode([facts.access,move.notes].filter(Boolean).join(' · ')))
+   }
+  }else add('p',[move.stops,move.inventory,move.access,move.crew,move.extras,move.notes].filter(Boolean).join(' · '))
   const info=add('p','')
   info.setAttribute('role','status')
   if(refs){
