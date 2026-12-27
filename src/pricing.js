@@ -1,4 +1,5 @@
-import {documents} from './engine.js'
+import {documents,estimate} from './engine.js'
+import {createHash} from 'node:crypto'
 import {render,fields} from './quotation.js'
 import {request} from './check.js'
 import {readGuide} from './knowledge.js'
@@ -25,14 +26,27 @@ export async function draftPair(c,move,refs){
  })
 }
 
-export function pricing(c,{db,get,run,access}){
+const digest=bytes=>createHash('sha256').update(bytes).digest('hex')
+async function payload(req){
+ let raw=''
+ req.setEncoding('utf8')
+ for await(const chunk of req){raw+=chunk;if(raw.length>3000)throw Error()}
+ return JSON.parse(raw)
+}
+export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents}){
  db.exec('CREATE TABLE IF NOT EXISTS testQuotes(id TEXT PRIMARY KEY,rev INTEGER,updated INTEGER,move TEXT,refs TEXT,standard BLOB,affordable BLOB)')
- const purge=()=>run('DELETE FROM testQuotes WHERE updated<?',Date.now()-7*86400000)
+ db.exec(`CREATE TABLE IF NOT EXISTS priceViews(id TEXT,rev INTEGER,device TEXT,kind TEXT,hash TEXT,PRIMARY KEY(id,rev,device,kind));
+ CREATE TABLE IF NOT EXISTS priceSends(id TEXT,rev INTEGER,approved INTEGER,actor TEXT,state TEXT,standard TEXT,affordable TEXT,PRIMARY KEY(id,rev));`)
+ const purge=()=>{
+  run('DELETE FROM testQuotes WHERE updated<?',Date.now()-7*86400000)
+  run('DELETE FROM priceViews WHERE NOT EXISTS (SELECT 1 FROM testQuotes t WHERE t.id=priceViews.id AND t.rev=priceViews.rev)')
+  run('DELETE FROM priceSends WHERE approved<?',Date.now()-7*86400000)
+ }
  const status=id=>id?get('SELECT id,rev,updated,move,refs FROM testQuotes WHERE id=?',id):undefined
  const list=k=>{
   if(!access(k)?.admin)return
   purge()
-  return db.prepare('SELECT id,rev,updated,move,refs FROM testQuotes ORDER BY updated DESC LIMIT 30').all()
+  return db.prepare('SELECT id,rev,updated,move,refs,(SELECT state FROM priceSends s WHERE s.id=t.id AND s.rev=t.rev) AS delivery FROM testQuotes t ORDER BY updated DESC LIMIT 30').all()
  }
  const update=(id,r,ready,auto)=>{
   purge()
@@ -60,13 +74,79 @@ export function pricing(c,{db,get,run,access}){
    return saved.changes?201:409
   }catch{return 502}finally{busy.delete(id)}
  }
+ async function approve(req,id,rev,key,send){
+  const fail=(n,error)=>send(n,{error})
+  let body
+  try{body=await payload(req)}catch{return fail(400,'Check the request.')}
+  const actor=access(key)
+  if(!actor?.admin||!owner||owner!=='__PRIVATE_OWNER_NUMBER__')return fail(403,'Owner access required.')
+  if(!body||body.confirm!==true||Object.keys(body).sort().join()!=='affordable,confirm,standard')return fail(400,'Confirm both private test prices.')
+  const row=status(id)
+  if(!row||row.rev!==rev)return fail(409,'Quote changed. Refresh Reviews.')
+  const p=JSON.parse(row.refs||'null')
+  if(!p?.engine||!p.standard?.total||!p.affordable?.total||p.standard.total!==body.standard||p.affordable.total!==body.affordable)return fail(409,'Check both prices again.')
+  const move=JSON.parse(row.move)
+  let files
+  try{
+   const fresh=estimate(move,p.inputs)
+   if(fresh.standard.total!==body.standard||fresh.affordable.total!==body.affordable)throw Error()
+   files=makePDFs(move,p)
+  }catch{return fail(409,'Check the pricing and generate a new quote.')}
+  const kinds=['Standard','Affordable']
+  for(const [i,kind] of kinds.entries()){
+   const seen=get('SELECT hash FROM priceViews WHERE id=? AND rev=? AND device=? AND kind=?',id,rev,key,kind.toLowerCase())
+   if(!seen||seen.hash!==digest(files[i]))return fail(409,'Open both current PDFs on this device before sending.')
+  }
+  if(!run("INSERT OR IGNORE INTO priceSends(id,rev,approved,actor,state) VALUES(?,?,?,?,'Sending')",id,rev,Date.now(),actor.op).changes)return fail(409,'Already submitted. Check delivery before any further action.')
+  const valid=()=>access(key)?.admin&&status(id)?.rev===rev
+  let attempted=false,accepted=0
+  try{
+   const uploads=[]
+   for(const [i,kind] of kinds.entries()){
+    if(!valid())throw Error()
+    const media=await services.upload(files[i],kind)
+    if(!media)throw Error()
+    uploads.push(media)
+   }
+   for(const [i,kind] of kinds.entries()){
+    if(!valid())throw Error()
+    attempted=true
+    const mid=await services.send(owner,uploads[i],kind)
+    if(!mid)throw Error()
+    accepted++
+    run('UPDATE priceSends SET '+kind.toLowerCase()+'=? WHERE id=? AND rev=?',mid,id,rev)
+   }
+   run("UPDATE priceSends SET state='Accepted by WhatsApp' WHERE id=? AND rev=?",id,rev)
+   return send(200,{message:'WhatsApp accepted both PDFs. Check your private chat for delivery.'})
+  }catch{
+   if(!attempted){
+    run('DELETE FROM priceSends WHERE id=? AND rev=?',id,rev)
+    return fail(502,'Nothing sent. Check access and the WhatsApp connection.')
+   }
+   const state=accepted?'Standard accepted. Check delivery':'Check delivery'
+   run('UPDATE priceSends SET state=? WHERE id=? AND rev=?',state,id,rev)
+   return fail(502,state+'. Check WhatsApp. Repeat sending blocked.')
+  }
+ }
  async function handle(req,res,path,key,send,bot){
   const current=()=>!!access(key)?.admin
   if(!current())return send(403,{})
+  if(path==='/control/pricing/calculate'){
+   try{
+    const {pickup,dropoff,inputs}=await payload(req)
+    if(!current())return send(403,{})
+    if(typeof pickup!=='string'||typeof dropoff!=='string'||pickup.length>420||dropoff.length>420)throw Error()
+    const price=estimate({pickup,dropoff},inputs)
+    if(price.source==='Planning estimate')price.source='Entered route'
+    price.warnings=price.warnings.filter(s=>!s.startsWith('AI route'))
+    return send(200,price)
+   }catch{return send(400,{error:'Check the route, quantities, floors and volume.'})}
+  }
   purge()
-  const m=path.match(/^\/control\/pricing\/([a-f0-9-]{36})\/(\d+)\/(standard|affordable|check)$/)
+  const m=path.match(/^\/control\/pricing\/([a-f0-9-]{36})\/(\d+)\/(standard|affordable|check|approve-send)$/)
   if(!m)return send(404,{})
   const [,id,version,action]=m,rev=Number(version)
+  if(action==='approve-send')return approve(req,id,rev,key,send)
   if(action==='check'){
    let raw=''
    for await(const chunk of req){raw+=chunk;if(raw.length>300)return send(400,{})}
@@ -79,7 +159,10 @@ export function pricing(c,{db,get,run,access}){
   const file=get('SELECT move,refs,'+action+' AS pdf FROM testQuotes WHERE id=? AND rev=?',id,rev)
   if(!file?.pdf)return send(404,{})
   const p=JSON.parse(file.refs||'null')
-  if(p?.engine)file.pdf=documents(JSON.parse(file.move),p)[action==='standard'?0:1]
+  if(p?.engine){
+   file.pdf=makePDFs(JSON.parse(file.move),p)[action==='standard'?0:1]
+   run('INSERT OR REPLACE INTO priceViews VALUES(?,?,?,?,?)',id,rev,key,action,digest(file.pdf))
+  }
   res.writeHead(200,{'Content-Type':'application/pdf','Cache-Control':'private, no-store','Content-Disposition':'attachment; filename="Test-'+action+'.pdf"'})
   res.end(Buffer.from(file.pdf))
  }

@@ -1,0 +1,96 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {DatabaseSync} from 'node:sqlite'
+import {Readable} from 'node:stream'
+import {randomUUID} from 'node:crypto'
+import {pricing} from './src/pricing.js'
+import {estimate,metrics} from './src/engine.js'
+import {owner} from './src/control.js'
+import {readFileSync} from 'node:fs'
+
+const move={pickup:'Example NR1 1AA',dropoff:'Example CB2 3AA',inventory:'Test inventory',dateISO:'2030-01-01',access:'Ground floor'}
+const inputs=Object.fromEntries(Object.entries(metrics.properties).map(([key,v])=>[key,v.type==='boolean'?false:0]))
+Object.assign(inputs,{miles:67,minutes:71,beds:2,wardrobes:2,boxes:7,largePack:4,bedTasks:1})
+const refs=estimate(move,inputs)
+const approval={standard:refs.standard.total,affordable:refs.affordable.total,confirm:true}
+function fixture(t,{failAt=0,uploadFails=false}={}){
+ const db=new DatabaseSync(':memory:')
+ t.after(()=>db.close())
+ const run=(s,...v)=>db.prepare(s).run(...v),get=(s,...v)=>db.prepare(s).get(...v)
+ const calls=[],id=randomUUID(),state={active:true,uploadFails}
+ const services={
+  async upload(bytes,kind){if(state.uploadFails)throw Error();return kind+'-media'},
+  async send(to,media,kind){calls.push([to,media,kind]);if(failAt===calls.length)throw Error();return kind+'-receipt'}
+ }
+ const makePDFs=()=>[Buffer.from('Standard'),Buffer.from('Affordable')]
+ const access=key=>state.active&&key==='owner'?{admin:true,op:'synthetic'}:{admin:false}
+ const queue=pricing({},{db,get,run,access,services,owner,makePDFs})
+ const save=()=>queue.update(id,move,true,{refs:JSON.stringify(refs),files:makePDFs()})
+ save()
+ const {rev}=queue.status(id)
+ const act=async(action,body={},key='owner')=>{
+  const req=Readable.from([JSON.stringify(body)])
+  const path='/control/pricing/'+(action==='calculate'?'':id+'/'+rev+'/')+action
+  const res={writeHead(){},end(bytes){return [200,bytes]}}
+  return queue.handle(req,res,path,key,(status,data)=>[status,data])
+ }
+ const preview=async()=>{await act('standard');await act('affordable')}
+ return {act,preview,calls,queue,state,save}
+}
+test('Manual calculator matches private estimates including extras, stairs and lifts',async t=>{
+ const {act}=fixture(t)
+ assert.deepEqual([refs.standard.total,refs.affordable.total,refs.standard.load,refs.t,refs.standard.unload],['398.00','328.80',78,71,39])
+ for(const extra of [{},{fromFloor:2,toFloor:1,fromLift:true},{extraStops:true},{otherM3:22},{needsReview:true}]){
+  const values={...inputs,...extra}
+  const [status,calc]=await act('calculate',{pickup:'',dropoff:'',inputs:values})
+  const p=estimate(move,values)
+  assert.equal(status,200)
+  for(const k of ['standard','affordable','stairs','removal','extras','volume','m','t'])assert.deepEqual(calc[k],p[k])
+ }
+ assert.equal((await act('calculate',{pickup:'',dropoff:'',inputs:{...inputs,boxes:-1}}))[0],400)
+ assert.equal((await act('calculate',{},'guest'))[0],403)
+})
+test('Only the owner can confirm the current pair after both previews, with no recipient override',async t=>{
+ const {act,preview,calls,queue}=fixture(t)
+ assert.equal((await act('approve-send',approval,'staff'))[0],403)
+ assert.equal((await act('approve-send',approval))[0],409)
+ await act('standard')
+ assert.equal((await act('approve-send',approval))[0],409)
+ await preview()
+ assert.equal((await act('approve-send',{...approval,recipient:'someone'}))[0],400)
+ assert.equal((await act('approve-send',{...approval,standard:'10.00'}))[0],409)
+ assert.equal((await act('approve-send',{...approval,confirm:false}))[0],400)
+ assert.equal(calls.length,0)
+ const results=await Promise.all([act('approve-send',approval),act('approve-send',approval)])
+ assert.deepEqual(results.map(r=>r[0]).sort(),[200,409])
+ assert.deepEqual(calls,[[owner,'Standard-media','Standard'],[owner,'Affordable-media','Affordable']])
+ assert.equal(queue.list('owner')[0].delivery,'Accepted by WhatsApp')
+})
+test('A replaced quote cannot send from a stale preview',async t=>{
+ const {act,preview,calls,save}=fixture(t)
+ await preview();save()
+ assert.equal((await act('approve-send',approval))[0],409)
+ assert.equal(calls.length,0)
+})
+test('A partial WhatsApp failure cannot send duplicates',async t=>{
+ const {act,preview,calls,queue}=fixture(t,{failAt:2})
+ await preview()
+ assert.equal((await act('approve-send',approval))[0],502)
+ assert.equal((await act('approve-send',approval))[0],409)
+ assert.equal(calls.length,2)
+ assert.match(queue.list('owner')[0].delivery,/Check delivery/)
+})
+test('Upload failure permits a retry only before any send attempt',async t=>{
+ const {act,preview,calls,state}=fixture(t,{uploadFails:true})
+ await preview()
+ assert.equal((await act('approve-send',approval))[0],502)
+ assert.equal(calls.length,0)
+ state.uploadFails=false
+ assert.equal((await act('approve-send',approval))[0],200)
+})
+test('Review panel scripts parse and include private pricing controls',()=>{
+ const page=readFileSync(new URL('./src/panel.html',import.meta.url),'utf8')
+ new Function(page.split('<script>')[1].split('</script>')[0])
+ assert.match(page,/Price calculator/)
+ assert.match(page,/Approve & send both via WhatsApp/)
+})

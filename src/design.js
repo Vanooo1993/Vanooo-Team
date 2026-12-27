@@ -36,14 +36,19 @@ export function design(kind,v,price,opts={}){
  begin()
  text(162,29,opts.test?'PRIVATE AI TEST':price?'QUOTATION':'Unpriced draft',15,true,purple)
  fit('Date',v['Move date'],162,46,280,2,11)
- if(opts.test)text(162,74,'For review only - do not send',9,false)
+ if(opts.test)text(162,74,opts.estimate?'Private estimate - test number only':'For review only - do not send',9,false)
  fit('Customer',opts.test?'AI Test':v.Customer,200,145+dy,115,2,9)
- if(price&&!opts.test)text(201,188+dy,'£'+price,14,true,purple)
+ if(price&&(!opts.test||opts.estimate))text(201,188+dy,'£'+price,price.length>8?12:14,true,purple)
+ if(opts.estimate&&!price)text(201,188+dy,'Review needed',10,true,purple)
+ if(opts.estimate){
+  box(18,204+dy,300,16)
+  if(opts.breakdown)text(22,216+dy,opts.breakdown,9,true,purple)
+ }
  if(opts.reference){box(19,204+dy,300,19);text(22,216+dy,opts.reference,10,true,purple)}
  const bg='.925 .914 .957'
  if(opts.volume){box(500,93,127,19,bg);text(507,107,'Approx. '+opts.volume+' m³',11,true,purple)}
  box(385,112,242,18,bg)
- text(394,124,opts.test?'Round trip and time to verify':'Round trip and time to verify',9,false)
+ text(394,124,opts.estimate?(opts.trip>0?'Trip approx. '+Math.round(opts.trip)+' min one way'+(opts.miles?' / '+Number(opts.miles.toFixed(1))+' mi':''):'Trip time to verify'):'Round trip and time to verify',9,false)
  fit('Collection',v.Collection,394,158,231,3,10)
  fit('Delivery',v.Delivery,394,226,231,3,10)
  box(27,471,365,36)
@@ -54,10 +59,10 @@ export function design(kind,v,price,opts={}){
   lines(notice,220,8.5).forEach((s,i)=>text(414,457+i*9.5,s,8.5,false))
  }
  if(opts.test){
-  fit('Extras',opts.extras||'No additional services requested.',22,231+dy,323,std?1:2,8)
+  fit('Extras',opts.extras||'No additional services requested.',22,(opts.breakdown?235:231)+dy,305,std?1:2,8)
   fit('Access',opts.access,18,788,615,1,9)
   if(opts.times)text(395,194,opts.times,9,false,purple)
-  if(opts.crew)fit('Crew',opts.crew,85,216+dy,316,1,8)
+  if(opts.crew)fit('Crew',opts.crew,opts.breakdown?18:85,opts.breakdown?225+dy:216+dy,300,1,8)
  }else{
   fit('Crew',v['Team and vehicle'],79,213+dy,270,2,8)
   fit('Services',v['Included services'],19,233+dy,330,std?1:2,8)
