@@ -15,6 +15,15 @@ export function triage(body,active=false){
  if(/\b(?:card details|chargeback|charged twice|double charged|payment dispute|incorrect amount|overcharged)\b/.test(s))return 'Urgent'
  return 'Enquiry'
 }
+// An opener can only join a recent call. Never turn a refusal, an urgent
+// request or a normal multi-word enquiry into a call confirmation.
+export function callOpener(body){
+ if(typeof body!=='string'||body.length>60)return false
+ const s=body.normalize('NFKC').trim().toLowerCase().replace(/[.!?,،؟…\s]+$/gu,'')
+ return /^(?:[\p{L}\p{M}]{1,40}|hi there|hello there|good morning|good afternoon|good evening|thank you|👋|👍)$/u.test(s)&&
+  !/^(?:no|nope|never|end|quit|unsubscribe|remove|cancel|stop|decline|wrong|optout|help|human|manager|team|agent|payment|paid|deposit|booking|book|refund|لا|توقف|الغاء|إلغاء)$/i.test(s)&&
+  ['Acknowledgement','Unclear','Enquiry'].includes(triage(s))
+}
 export function safeReply(text){
  if(!text||text.length>1100||/[£$€@<>]|https?:|www\.|\b(?:cash|bank|account number|sort code|payment link|guarantee|booked|reserved|confirmed booking|payment received|i have notified|we can do|we are available|i am habib|anyvan|ai test|notion|internal|API key|discount code|vat number)\b|(?:\d[ .()-]?){7,}|\b\d+(?:[.,]\d+)?\s*(?:pounds?|gbp)|تم الحجز|تم استلام/i.test(text))return ''
  return text.replace(/^(?:hi(?: there)?|hello|good (?:morning|afternoon|evening))[!, .]+/i,'').trim()
