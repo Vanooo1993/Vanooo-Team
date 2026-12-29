@@ -69,9 +69,11 @@ function approvedMoves(){
    }
    const verify=n=>{
     const row=sheet.getRange(n,1,1,14).getValues()[0]
+    // Apps Script can return a blank timezone even when Sheets reports Etc/GMT.
+    const zone=String(sheet.getParent().getSpreadsheetTimeZone()||'').trim()||'Etc/GMT'
     return [2,3,6,10,12,13].every(i=>String(row[i])===String(values[i]))&&[0,9].every(i=>{
      const date=row[i]
-     return date instanceof Date?Utilities.formatDate(date,sheet.getParent().getSpreadsheetTimeZone(),'yyyy-MM-dd')===job.row[i]:date===values[i]
+     return date instanceof Date?Utilities.formatDate(date,zone,'yyyy-MM-dd')===job.row[i]:date===values[i]
     })
    }
    if(sheetOnly)stage='Sheet check - invoice'
