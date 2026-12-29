@@ -1,3 +1,4 @@
+import {planningText} from './load-plan.js'
 import {randomUUID} from 'node:crypto'
 import {estimate,metrics} from './engine.js'
 import {request} from './check.js'
@@ -12,7 +13,7 @@ export function plan(x){
  const input=Object.fromEntries(metrics.required.map(k=>[k,x[k]??(metrics.properties[k].type==='boolean'?false:0)]))
  const p=estimate({pickup:'',dropoff:''},input)
  if(![x.round,x.drive,x.extra,x.staff,x.fees].every(n=>Number.isFinite(n)&&n>=0&&n<=10000)||!Number.isInteger(x.staff)||x.round<p.m||x.drive<p.t||!p.t||!p.m)throw Error()
- const van=p.volume<=7?'Transit candidate':p.volume<=20?'Luton candidate':'Multiple trips or vans • review'
+ const van=planningText(p)
  const tier=obj=>{
  const hours=(obj.load+obj.unload+x.drive+x.extra)/60
  const cost=x.round*.5+hours*x.staff*8+x.fees

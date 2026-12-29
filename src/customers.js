@@ -1,10 +1,12 @@
+import {planningText} from './load-plan.js'
 import {thanks} from './compose.js'
 import {period,bookingAnswer} from './timing.js'
 import {randomUUID} from 'node:crypto'
 import {amounts,requests} from './requests.js'
 import {bookingChat} from './booking-chat.js'
 import {bookingIntent} from './intent.js'
-import {photo,voiceNote,video} from './reception.js'
+import {inspectLoad,voiceNote} from './reception.js'
+import {describeLoad,mediaQuestion,visualSummary} from './visual-load.js'
 import {analyse} from './ai.js'
 import {readGuide} from './knowledge.js'
 import {context,compose} from './compose.js'
@@ -31,7 +33,7 @@ const advance=(obj,status)=>{
 // Only verified webhook senders create threads. No action accepts a phone
 // number, a destination, document bytes or WhatsApp message text from the UI.
 export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,sync,writer,confirm,signing,access,
- describe=photo,watch=video,transcribe=voiceNote,ai=analyse,guideReader=readGuide,transport=post,media=quotationServices(c),clock=Date.now}){
+ vision=inspectLoad,transcribe=voiceNote,ai=analyse,guideReader=readGuide,transport=post,media=quotationServices(c),clock=Date.now}){
  const one=(s,...a)=>db.prepare(s).get(...a)
  const mode=()=>one("SELECT enabled,changed FROM shared_cfg WHERE k='customer-inbound'")||{enabled:0,changed:0}
  const read=()=> (store.load().rows||[]).filter(r=>r.at>=clock()-week)
@@ -136,6 +138,7 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    return reply(fresh,thanks(false),ch)
   }
   const ctx=context({record:row.record,history:row.history.filter(h=>h.at>(row.restartAt||0)&&!h.pending&&h.ref!==row.latest).map(({body,sent})=>({body,sent}))},body,row.last/1000)
+  if(row.visual)ctx.visibleItems=describeLoad(row.visual)
   const response=await ai(ctx,c,true,true)
   if(!ch.current()||find(row.id)?.latest!==row.latest)return
   if(response.silent){update(row.id,r=>{r.flag='Check enquiry'});return}
@@ -151,6 +154,10 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
     const pcs=s=>s.toUpperCase().match(/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/g)?.map(k=>k.replace(/\s/g,''))||[]
     const mentioned=pcs(row.history.filter(m=>m.at>(row.restartAt||0)).map(m=>m.body).join(' '))
     if([quote.move.pickup,quote.move.dropoff].some(v=>pcs(v).length!==1||!mentioned.includes(pcs(v)[0])))throw Error('Check the original postcodes.')
+    if(row.visual){
+     if(row.visual.manual){hold(row,'Review the photographed load before quoting');return}
+     quote.p.visual=visualSummary(row.visual)
+    }
     if(c.market)quote.comparison=c.market(quote.p,quote.move)
     for(const kind of kinds)customerFile(quote,kind)
    }catch{hold(row,'Check route, access or quotation');return}
@@ -183,26 +190,29 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    }
    return
   }
+  // A photo is evidence for planning only. Use one set of observations per
+  // enquiry and never treat a photo, video, caption or audio as acceptance.
   let spoken=''
   const attachments=row.history.filter(m=>m.pending&&m.media)
-  if(attachments.length){
-   if(attachments.length>3){hold(row,'Check attachments');return}
-   for(const item of attachments){
-    if(!ch.current())return
-    const {type,id}=item.media
-    const result=type==='video'?await watch(id,c):type==='image'?await describe({image:{id}},c):await transcribe(id,c)
-    if(!ch.current())return
-    if(!result||result.length>1200||privateFields.test(result)||attention.includes(triage(result,true))||bookingIntent(result,true)){
-     hold(row,'Check attachment with customer');return
-    }
-    const note=(type==='video'?'Unconfirmed video. ':type==='image'?'Unconfirmed image. ':'Unconfirmed voice note. ')+result
-    if(type==='audio'&&row.history.filter(m=>m.pending).length===1&&/^\[audio\]\s*$/.test(body))spoken=result.trim()
-    body+='\n'+note
-    update(row.id,r=>{
-     const saved=r.history.find(m=>m.ref===item.ref)
-     if(saved){saved.body=(saved.body+' '+note).slice(0,1800);delete saved.media}
-    })
+  const visuals=attachments.filter(m=>m.media.type!=='audio')
+  const audio=attachments.filter(m=>m.media.type==='audio')
+  if(audio.length>3||visuals.length>6||visuals.filter(m=>m.media.type==='video').length>2){
+   hold(row,'Multiple attachments · review full inventory');return
+  }
+  for(const item of audio){
+   if(!ch.current())return
+   const result=await transcribe(item.media.id,c)
+   if(!ch.current())return
+   if(!result||result.length>1200||privateFields.test(result)||attention.includes(triage(result,true))||bookingIntent(result,true)){
+    hold(row,'Check attachment with customer');return
    }
+   const note='Unconfirmed voice note. '+result
+   if(row.history.filter(m=>m.pending).length===1&&/^\[audio\]\s*$/.test(body))spoken=result.trim()
+   body+='\n'+note
+   update(row.id,r=>{
+    const saved=r.history.find(m=>m.ref===item.ref)
+    if(saved){saved.body=(saved.body+' '+note).slice(0,1800);delete saved.media}
+   })
   }
   const matching=jobs(row)
   if(matching.length){
@@ -220,7 +230,45 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
     const a=await ai(context({record:row.record},spoken,row.last/1000),c,false,true)
     if(a.packageComparison&&safeReply(a.reply)&&ch.current())return reply(row,safeReply(a.reply),ch)
    }
-   hold(row,'Check attachment against agreed details');return
+   hold(row,'Check latest attachment against agreed details');return
+  }
+  if(row.visual&&!row.quote&&!row.proposed&&!row.bookings?.length&&
+    (/\b(?:new|different|separate|another|second) (?:move|job|enquiry|quote|quotation|removal)\b/i.test(body)||
+     (visuals.length&&row.visual.at&&clock()-row.visual.at>24*hour))){
+   hold(row,'Check whether these items belong to a separate move');return
+  }
+  if(visuals.length){
+   if(bookingIntent(body,true)||/\b(?:payment|invoice|deposit|paid|bank|receipt|damage|claim)\b/i.test(body)){
+    hold(row,'Check attachment with customer');return
+   }
+   let plan
+   try{plan=await vision(visuals.map(m=>m.media),c,row.visual,ch.current)}
+   catch{
+    if(!ch.current())return
+    if(!row.record&&!row.visual&&!row.history.some(m=>m.sent)&&!/\b(?:move|quote|furniture|removal|sofa|boxes)\b/i.test(body)){
+     hold(row,'Unreadable attachment · check WhatsApp');return
+    }
+    const what=visuals.some(m=>m.media.type==='video')?'video':'photo'
+    const text='I couldn’t check the '+what+'. Could you send a short list of the items or a clearer '+(what==='video'?'clip under two minutes':'photo')+'?'
+    update(row.id,r=>{r.flag='Waiting for clearer media'})
+    return reply(row,text,ch)
+   }
+   if(!ch.current())return
+   if(plan.kind==='unrelated'){hold(row,'Non-customer');return}
+   if(plan.kind==='sensitive'||plan.kind==='conflict'){hold(row,'Check visual details with customer');return}
+   if(plan.kind!=='inventory'||!plan.items?.length){
+    if(!row.record&&!row.visual&&!row.history.some(m=>m.sent)){hold(row,'Check unclear attachment');return}
+    return reply(row,'Could you send another view of the items or a short list with quantities?',ch)
+   }
+   const text=mediaQuestion(plan)
+   if(!safeReply(text)){hold(row,'Check the visible inventory');return}
+   const current=update(row.id,r=>{
+    r.visual={...plan,at:clock()}
+    r.flag=''
+    for(const saved of r.history)if(visuals.some(v=>v.ref===saved.ref))delete saved.media
+   })
+   if(plan.manual){hold(current,'Review large, specialist or unlisted items');return}
+   return reply(current,text,ch)
   }
   const active=ch.desk.list()[0]
   const paid=bookingIntent(body,true)?.paid||/^(paid|payment sent|deposit sent)[!. ]*$/i.test(body)
@@ -292,7 +340,15 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
     try{await process(row,body)}
     catch{if(find(id)?.latest===row.latest)hold(row,'Delivery or AI check needed')}
     finally{
-     if(find(id)?.working===row.latest)update(id,r=>{delete r.working})
+     if(find(id)?.working===row.latest)update(id,r=>{
+      delete r.working
+      // Another message may have arrived while we downloaded the first view.
+      // Rejoin any unprocessed attachments to that batch, never to a paused chat.
+      for(const m of r.history)if(m.media&&batch.some(a=>a.ref===m.ref)){
+       if(r.pending&&!r.hold&&!r.ackPending&&r.latest!==row.latest)m.pending=true
+       else delete m.media
+      }
+     })
     }
    }
   }finally{running.delete(id)}
@@ -312,7 +368,12 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    const caption=String(m[kind]?.caption||'').trim()
    const attachment=!raw&&['audio','image','video'].includes(kind)&&!row?.hold&&
     /^\d{1,32}$/.test(m[kind]?.id)&&caption.length<=500&&!privateFields.test(caption)&&!bookingIntent(caption,true)
-   const tag=raw?triage(raw,!!row?.record||!!row?.quote||row?.pending||!!row?.working):attachment?(caption&&attention.includes(triage(caption,true))?triage(caption,true):'Enquiry'):'Attachment for review'
+   const captionTag=caption&&triage(caption,true)
+   // A caption asking us to stop takes precedence even when the file is
+   // unsupported. A quick "thanks" must not discard an in-flight walkthrough.
+   let tag=raw?triage(raw,!!row?.visual||!!row?.record||!!row?.quote||row?.pending||!!row?.working):
+    attention.includes(captionTag)||captionTag==='Non-customer'?captionTag:attachment?'Enquiry':'Attachment for review'
+   if(tag==='Acknowledgement'&&(row?.pending||row?.working)&&row.history.some(h=>h.media))tag='Enquiry'
    if(!row&&tag==='Acknowledgement')return
    if(!row){
     if(rows.length>=500&&!attention.includes(tag))return
@@ -332,7 +393,7 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    row.rev++;row.at=clock();row.last=Math.max(row.last||0,stamp);row.latest=ref
    const body=raw&&!privateFields.test(raw)?raw.slice(0,1800):attachment?'['+kind+'] '+caption:'['+(raw?'Private information':kind)+']'
    row.history=[...row.history,{body,ref,at:stamp}].slice(-14)
-   if(attachment)row.history.at(-1).media={type:kind,id:m[kind].id}
+   if(attachment&&tag==='Enquiry')row.history.at(-1).media={type:kind,id:m[kind].id}
    if(row.ackPending){row.ackPending=false;row.hold=true;change(key,true,'Team requested')}
    if(attention.includes(tag)){
     if(tag==='Team requested'&&row.quote&&/change|cancel|postpone|reschedule/i.test(raw))row.quote.blocked=true
@@ -366,7 +427,7 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    }
    if(!row.history.at(-1).pending){
     row.pending=false
-    for(const h of row.history)h.pending=false
+    for(const h of row.history){h.pending=false;delete h.media}
    }
    write(rows)
    return row.pending&&allowed(row)?row.id:null
@@ -374,6 +435,9 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
   if(!id)return
   clearTimeout(timers.get(id))
   timers.set(id,setTimeout(()=>{timers.delete(id);drain(id).catch(()=>{})},1800).unref())
+ }
+ function canRestartVisual(r,user){
+  return !!(user?.admin&&r.visual&&r.hold&&!r.closed&&!r.optOut&&!r.quote&&!r.bookings?.length&&!r.working&&!r.pending&&!booked(r))
  }
  function list(actor){
   const cfg=mode()
@@ -391,6 +455,11 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    const waiting=r.pending||r.working||r.history.at(-1)?.pending
    const state=r.closed?'Closed':r.hold?'Needs team':confirmed?'Booked':request?.plan?'Deposit':request?'Booking request':delivered(q)?'Options delivered':q?.approved?'Check delivery':q?'Price review':waiting?'Processing':r.proposed?'Confirming details':r.flag||'Enquiry'
    const summary={id:r.id,rev:r.rev,staffPause,reminder:reminder(r),key:r.key,phone:r.phone,state,at:r.last,active,hold:r.hold,closed:r.closed,flag:r.flag,history:r.history.slice(-6).map(({at,body,sent,status})=>({at,body,sent,status})),name:r.record?.customerName||'',booking:!!request,retirable:!r.bookings?.some(b=>b.plan||b.reported)}
+   if(r.priorVisual&&actor.admin)summary.priorVisual=r.priorVisual.visual
+   if(r.visual){
+    summary.visual=visualSummary(r.visual)
+    if(canRestartVisual(r,actor))summary.canRestartVisual=true
+   }
    if(staffPause&&!r.hold){summary.hold=true;summary.flag='Chat paused · check WhatsApp'}
    if(stalled){
     summary.flag='Interrupted message · check WhatsApp'
@@ -408,7 +477,7 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    }
    if(q){
     const f=formFacts(q.move)
-    summary.quote={blocked:!!q.blocked,date:q.move.dateISO,route:q.move.pickup+' → '+q.move.dropoff,inventory:f.inventory,access:f.fromAccess+' → '+f.toAccess,crew:f.crew,extras:f.extras,approved:!!q.approved,
+    summary.quote={vehicle:planningText(q.p),blocked:!!q.blocked,date:q.move.dateISO,route:q.move.pickup+' → '+q.move.dropoff,inventory:f.inventory,access:f.fromAccess+' → '+f.toAccess,crew:f.crew,extras:f.extras,approved:!!q.approved,
      receipts:kinds.map(k=>q.docs?.[k]?.status||'Not sent')}
     if(actor.admin)Object.assign(summary.quote,{warnings:q.p.warnings,prices:[q.p.standard.total,q.p.affordable.total],comparison:q.comparison,miles:q.p.journey.totalMiles,volume:q.p.volume})
    }
@@ -442,11 +511,25 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
     })
     return send(200,{ok:true})
    }
+   if(x.action==='restartVisual'){
+    if(!user.admin||x.confirm!==true)return send(403,{})
+    checked(r.id,x,row=>{
+     if(!canRestartVisual(row,user))throw Error('Check the current chat and booking first.')
+     row.priorVisual={visual:visualSummary(row.visual),by:user.name,at:clock()}
+     row.restartAt=Math.max(clock(),row.last)
+     delete row.visual
+     delete row.record
+     delete row.proposed
+     row.flexible=false
+     row.flag='Separate enquiry · check the chat before releasing'
+    })
+    return send(200,{ok:true})
+   }
    if(x.action==='restartQuote'){
     if(!user.admin||x.confirm!==true||!r.quote||r.optOut||r.bookings.some(b=>b.plan||b.reported)||booked(r))return fail('Reconcile the current booking first.')
     checked(r.id,x,row=>{
      row.archivedQuotes=[...(row.archivedQuotes||[]),{quote:row.quote,bookings:row.bookings,by:user.name,at:clock()}]
-     row.bookings=[];row.restartAt=clock();delete row.quote;delete row.proposed;delete row.record
+     row.bookings=[];delete row.visual;row.restartAt=clock();delete row.quote;delete row.proposed;delete row.record
      row.flexible=false
      row.hold=true;row.flag='Prior quote retired · check the chat before releasing'
      change(row.key,true,'Quote retired')
@@ -469,7 +552,7 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
      if(on)row.acknowledged=0
      row.hold=!on;row.closed=x.action==='archive';row.flag=on?'':row.closed?'Closed':'Team handling'
      row.pending=false;row.ackPending=false;delete row.working
-     for(const m of row.history)m.pending=false
+     for(const m of row.history){m.pending=false;delete m.media}
     })
     return send(200,{ok:true})
    }

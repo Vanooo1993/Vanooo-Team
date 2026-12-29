@@ -1,3 +1,4 @@
+import {capacities} from './load-plan.js'
 import {confirmation,savedPDF} from './driver.js'
 import {randomUUID,createHash} from 'node:crypto'
 const dateOK=s=>/^20\d\d-\d\d-\d\d$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s
@@ -27,14 +28,15 @@ export function build(x,day,cal,booked,checking=false){
  j[k]=Math.round(Number(x[k])*100)
  }
  if(!j.total||!j.deposit||j.deposit>j.total||!checking&&(j.paid<j.deposit||j.paid>j.total))throw Error('Verify the agreed deposit and payments first.')
- const volume=Number(x.volume),capacity=j.van==='Transit'?10:20
+ const volume=Number(x.volume),capacity=capacities[j.van]
  if(!Number.isFinite(volume)||volume<=0||volume>capacity*2)throw Error('Check capacity. Split larger runs for review.')
  const trips=volume>capacity?2:1
+ if(trips===2&&!(Number(x.back)>0))throw Error(j.van+' allows '+capacity+' m³ per trip. '+(volume<=capacities.Luton?'Choose Luton or enter the return drive between two trips.':'Enter the return drive between two trips.'))
  const pickup=num('pickup',0,120),out=num('out',1,720),drive=num('drive',1,720),home=num('home',1,720),back=trips===2?num('back',1,720):0
  const extra=num('extra',0,600),stairs=num('stairs',0,10)
  let at=+j.start.slice(0,2)*60 + +j.start.slice(-2)
  const events=[],warnings=[]
- if(volume>7&&j.van==='Transit')warnings.push('Verify this Transit can carry the planned volume.')
+ if(trips===2)warnings.push('Two trips required. Check the return drive, team and price before approval.')
  const event=(kind,min,i,handling=0)=>{
  const a=time(at);at+=min
  if(at>=1440)throw Error('Overnight run. Split and review manually.')

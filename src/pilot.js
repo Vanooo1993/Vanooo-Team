@@ -1,6 +1,8 @@
+import {staffDelivery} from './test-delivery.js'
 import {thanks} from './compose.js'
 import {openings} from './availability.js'
-import {photo,video,voiceNote} from './reception.js'
+import {inspectLoad,voiceNote} from './reception.js'
+import {describeLoad,mediaQuestion} from './visual-load.js'
 import {context,compose,handoff} from './compose.js'
 import {draft} from './draft.js'
 import {memory} from './memory.js'
@@ -15,6 +17,7 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
  let sentTo='',state='waiting',sentId='',recent=[],answer='none'
  let selfSeen=false,sharedSeen=false,confirmations=Promise.resolve(),receipt='waiting',ackID='',ackFor=''
  const clock=c.clock||Date.now
+ const diagnostics=staffDelivery(clock)
  // Recover the last missed handoff, without sending a reply or booking anything.
  if(gate?.inbox?.bookings&&c.APP_SECRET)try{gate.inbox.bookings.recover(memory(dir,c).load())}catch{}
  const limited=()=>{
@@ -59,6 +62,7 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
    else {sharedSeen=true;if(c.WA_PILOT_TOKEN)confirm(owner,result)}
   })
  if(field!=='messages')continue
+ for(const s of v.statuses||[])if(s)diagnostics.receipt(s)
  for(const s of v.statuses||[])gate?.inbox?.confirmationReceipt?.(s.recipient_id,s.id,s.status)
  for(const s of v.statuses||[])if(ackID&&s.id===ackID&&s.recipient_id===ackFor){
   if(s.status==='failed')receipt='failed'
@@ -75,6 +79,11 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
   if(!v.group_id&&!m.group_id&&(!m.to||m.to==='__PRIVATE_BUSINESS_NUMBER__')&&!m.from_me&&m.from!==phone&&m.from!=='__PRIVATE_BUSINESS_NUMBER__')gate?.inbox?.customers?.receive(m)
   continue
  }
+ const staffTest=m.from!==owner&&gate?.role(m.from)==='staff'&&gate?.isTester?.(m.from)
+ if(staffTest&&typeof m.id==='string'&&m.id&&!m.group_id&&!v.group_id&&m.type!=='text'&&['image','audio','video','document','sticker'].includes(m.type)){
+  const stamp=Number(m.timestamp)
+  if(Number.isFinite(stamp)&&Math.abs(stamp-Date.now()/1000)<180)diagnostics.start(m.from,createHash('sha256').update(m.id).digest('hex'),stamp)?.('unsupported')
+ }
  const image=m.from===owner&&c.productionStorage&&['audio','video','image'].includes(m.type)&&m[m.type]?.id
  if((m.from!==owner&&!gate?.role(m.from)&&!gate?.isTester?.(m.from))||(!image&&(m.type!=='text'||typeof m.text?.body!=='string'))||!m.id||m.group_id||v.group_id||m.from===phone)continue
  const age=Date.now()/1000-Number(m.timestamp)
@@ -84,16 +93,24 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
  const reply=gate?.command(body,m)
  if(typeof reply==='string'){if(reply&&c.WA_PILOT_TOKEN)confirm(m.from,reply);continue}
  const to=m.from
+ if(staffTest&&!enabled&&typeof m.id==='string')diagnostics.start(to,createHash('sha256').update(m.id).digest('hex'),Number(m.timestamp))?.('disabled')
  if(!enabled||typeof to!=='string'||(to!==owner&&!gate?.isTester?.(to)))continue
  const mem=memory(dir,c,to===owner?'':createHash('sha256').update(to).digest('hex'))
  const ref=createHash('sha256').update(m.id).digest('hex')
- const mark=(status,mid)=>{if(to===owner)gate?.inbox?.mark(ref,status,mid)}
+ let observe
+ const mark=(status,mid)=>{
+  if(to===owner)gate?.inbox?.mark(ref,status,mid)
+  else if(staffTest){
+   observe??=diagnostics.start(to,ref,Number(m.timestamp))
+   observe?.(status,mid)
+  }
+ }
  if(limited()){state='rate-limited';mark(state);continue}
  const ticket=gate?.permit(m.timestamp,to)
  if(gate&&!ticket){state='held';answer='paused';mark('paused');continue}
  const allowed=()=>!gate||gate.valid(ticket,m.timestamp,to)
  try{writeFileSync(dir+'/vp-'+createHash('sha256').update(m.id).digest('hex'),'1',{flag:'wx',mode:0o600})}
- catch(err){if(err.code!=='EEXIST')state='storage-error';continue}
+ catch(err){if(err.code!=='EEXIST'){state='storage-error';mark('storage')};continue}
  mark('processing')
  recent.push(clock())
  queues.set(to,(queues.get(to)||Promise.resolve()).then(async()=>{
@@ -115,8 +132,23 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
  else{
  state='analysing'
  try{
- if(image)body+=' '+await (m.type==='audio'?voiceNote(image,c):m.type==='video'?video(image,c):photo(m,c))
+ if(saved.visual&&(Date.now()-saved.visual.at>2*3600000||/\b(?:new|different|separate|another) (?:move|job|enquiry|quote|quotation)\b/i.test(body)))delete saved.visual
+ if(image&&m.type!=='audio'){
+  const plan=await (c.inspectLoad||inspectLoad)([{type:m.type,id:image}],c,saved.visual,allowed)
+  const ctx=context(saved,body,Number(m.timestamp))
+  if(plan.kind==='inventory'){
+   text=mediaQuestion(plan)
+   saved.visual={...plan,at:Date.now()}
+   answer='inventory'
+  }else{
+   text='Please send a clear view of the items or a short list with quantities for the team to check.'
+   answer='review'
+  }
+  updated={...saved,history:[...ctx.history,{...ctx.incoming,sent:text}].slice(-18)}
+ }else{
+ if(image)body+=' '+await voiceNote(image,c)
  const ctx=context(saved,body,Number(m.timestamp))
+ if(saved.visual)ctx.visibleItems=describeLoad(saved.visual)
  const booking=to===owner&&!image&&allowed()&&gate?.inbox?.bookings?.capture({body,ref,job:saved.job})
  const response=await Promise.resolve(ai(ctx,c,to===owner&&!!gate?.inbox)).catch(err=>{
   if(!booking)throw err
@@ -132,8 +164,10 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
  answer=result.review?'review':'model'
  text=result.text
  updated={record:result.record,review:result.review,history:[...ctx.history,{...ctx.incoming,sent:text}].slice(-18)}
+ if(saved.visual)updated.visual=saved.visual
  if(image&&saved.job)updated.job=saved.job
  if(to===owner&&!image&&gate?.inbox&&allowed())try{updated.job=booking?saved.job:gate.inbox.pair(response,result,saved,to)}catch{answer='quote-review'}
+ }
  }catch(err){
  answer='fallback'
  text=handoff(/[ء-ي]/.test(body))
@@ -159,5 +193,5 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
  }).catch(err=>{state=(state==='sending'?'meta':'pilot')+'-'+safeError(err);mark(state)}))
  }}}
  }
- return {receive,reserveTest:()=>{if(limited())return false;recent.push(clock());return true},ready:enabled,status:()=>state,details:()=>({answer,commands:receipt,selfSeen,sharedSeen,limit:limited()?'reached':'ok'}),drain:()=>Promise.all([...queues.values(),confirmations])}
+ return {receive,staffDiagnostic:diagnostics.view,reserveTest:()=>{if(limited())return false;recent.push(clock());return true},ready:enabled,status:()=>state,details:()=>({answer,commands:receipt,selfSeen,sharedSeen,limit:limited()?'reached':'ok'}),drain:()=>Promise.all([...queues.values(),confirmations])}
 }

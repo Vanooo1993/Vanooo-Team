@@ -331,10 +331,11 @@ test('Per-task charges on both tiers preserve the original inventory and AnyVan 
  old.slidingDismantle=0
  assert.deepEqual(estimate(move,old).standard,refs.standard)
 })
+import {catalogue} from './src/catalogue.js'
 test('Catalogue covers all popular groups with unique labels and positive editable planning volumes',()=>{
  const panel=readFileSync(new URL('./src/panel.html',import.meta.url),'utf8')
- const source=panel.split('const catalogue=')[1].split('const stockKeys=')[0]
- const groups=Function('return '+source)()
+ assert.ok(panel.includes('const catalogue=/*team-stock*/{}'))
+ const groups=catalogue
  const items=Object.values(groups).flat()
  assert.ok(items.length>=300)
  assert.equal(new Set(items.map(([name])=>name)).size,items.length)

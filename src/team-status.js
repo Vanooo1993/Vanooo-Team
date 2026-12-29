@@ -1,3 +1,4 @@
+import {existsSync} from 'node:fs'
 import {knowledgeStatus} from './knowledge.js'
 
 export function serviceStatus(c,sync,writer,db,copies){
@@ -13,6 +14,10 @@ export function serviceStatus(c,sync,writer,db,copies){
   ['Google Calendar and Sheets',connected,connected?'Connected':'Check sync'],
   ['DocuSeal',signing,signing?'Configured':'Setup needed']
  ]
+ if(c.productionStorage){
+  const files=!!(c.TEAM_CORE&&c.TEAM_WASM&&existsSync(c.TEAM_CORE)&&existsSync(c.TEAM_WASM))
+  items.push(['Video decoder',files,files?'Installed · clips up to 2 minutes':'Unavailable · review clips manually'])
+ }
  if(backup)items.push(['Team database backup',!!backup.ok,backup.ok?'Checked':'Check backup'])
  return items
 }

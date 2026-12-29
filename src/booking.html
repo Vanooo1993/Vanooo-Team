@@ -14,14 +14,14 @@
 <label class="wide">Start from a customer<select id="customer22"><option value="">New booking</option></select></label>
 <label>Customer<input required name="name"></label><label>WhatsApp with country code<input required type="tel" name="phone"></label>
 <label>Date<input required type="date" name="day"></label><label>Base departure · UK<input required type="time" name="start" value="07:00"></label>
-<label>Van<select name="van"><option>Transit</option><option>Luton</option></select></label>
+<label>Van<select name="van"><option value="Transit">Transit · 7 m³</option><option value="Luton">Luton · 20 m³</option></select></label>
 <label>Driver<select name="driver"><option>__PRIVATE_LABEL_1__</option><option>__PRIVATE_LABEL_0__</option></select></label>
 <label>Movers<input required name="crew" type="number" min="0" max="9" value="2"></label>
 <label>Service<select name="tier"><option>Standard</option><option>Affordable</option></select></label>
 <label class="wide">Collection address and postcode<input name="from" required></label>
 <label class="wide">Delivery address and postcode<input name="to" required></label>
 <label class="wide">Confirmed inventory<textarea name="inventory" required maxlength="1100"></textarea></label>
-<label>Volume m³<input name="volume" required type="number" step=".01" min=".01"></label>
+<label>Volume m³<input name="volume" required type="number" step=".01" min=".01"></label><small id="vanFit" class="wide" role="status"></small>
 <label>Floors without lift per trip<input type="number" min="0" name="stairs" required value="0"></label>
 <label>Private Notion inventory link<input name="items" required type="url"></label>
 <label>DocuSeal link · leave blank to create after approval<input name="sign" type="url"></label>
@@ -50,7 +50,15 @@ let record,preview,customers=[]
 const q=id=>document.getElementById(id)
 function init(){
  const f=q('fast22'),e=f.elements,p=q('out22'),save=q('save22'),select=q('customer22')
- function reset(){save.hidden=true;preview=null;p.replaceChildren()}
+ function showFit(){
+  const volume=Number(e.volume.value),capacity=e.van.value==='Transit'?7:20
+  const label=q('vanFit')
+  label.textContent=!volume?'Plan up to 7 m³ in the Transit or 20 m³ in the Luton per trip.':
+   volume>40?'More than two Luton loads. Review the plan with the team.':
+   volume>capacity?(volume<=20?'Use a Luton for a single trip.':'Plan multiple trips or vans.')+(volume<=capacity*2?' For two trips enter the return drive between trips.':''):
+   e.van.value+' · '+Number((capacity-volume).toFixed(2))+' m³ remaining. Check dimensions and weight.'
+ }
+ function reset(){save.hidden=true;preview=null;p.replaceChildren();showFit()}
  let requestData=null,checking=false
  const intro=q('requestInfo')
  async function openRequest(){
@@ -76,6 +84,7 @@ function init(){
    for(const key of ['items','sign','depositDate','paid']){
     e[key].disabled=checking;e[key].closest('label').hidden=checking
    }
+   showFit()
    f.querySelector('button').textContent=checking?'Preview availability & deposit':'Preview verified payment and booking'
    save.textContent=checking?'Approve price, date & availability':'Verify payment and book in Team'
    intro.replaceChildren()
@@ -148,6 +157,7 @@ function init(){
  f.reset();reset();record=r
  if(r){select.value=r.id;e.name.value=r.name;e.phone.value=r.phone;e.day.value=r.date;e.items.value=r.inventory}
  }
+ showFit()
  f.oninput=reset
  e.total.onchange=()=>{if(!e.deposit.value)e.deposit.value=(Math.round(Number(e.total.value)*25)/100).toFixed(2)}
  f.onsubmit=async ev=>{

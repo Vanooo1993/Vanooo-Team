@@ -37,3 +37,19 @@ Wait for the chosen option, then check crew availability and the proposed window
 The inbox stores recent messages and working quotes encrypted in the private Team data directory for up to seven days after last contact. Confirmed jobs use the normal Team records. Keep customer data and private assets out of this repository. Follow-up alerts do not send reminders. Check all linked chats, customer preferences and the WhatsApp reply window first.
 
 For rollback, stop incoming replies in Chats, retain private storage and revert the release through the tested Team workflow. Reconcile pending messages, invoices and bookings individually. Never roll back production data to undo a code change.
+
+## Photo and video estimates
+
+With customer replies enabled, open Reviews and expand **Check estimated inventory** on an incoming enquiry. Check the counts, larger dimensions, access, weight and items out of sight with the customer. Video uses sampled frames and can miss items. The model identifies items and possible counts. The calculator catalogue supplies each item's volume. If quantities vary, plan space for the higher estimate. Copying to the calculator replaces its current entries after confirmation and starts with the lower counts. Review before pricing.
+
+Allow 7 m³ per Transit trip and 20 m³ per Luton trip. Treat the candidate as a starting point. Review larger loads, unlisted items, specialist handling or conflicting views with the team. A manual two-trip plan needs the journey back to the collection point. A booking still needs availability approval and payment verification.
+
+Ask for small batches of up to six files, including at most two clips, totalling at most 24 MB. Photos can be JPEG or PNG up to 5 MB each. Send MP4 or compatible 3GPP clips of up to 16 MB and two minutes each. Activity shows whether the decoder is installed. For unreadable files, request a clearer view or a list. Never treat a photo of a receipt as payment verification.
+
+If the same sender starts a different move before a quotation exists, take over the chat. The owner can use **Start separate enquiry** on a held visual estimate. The previous estimate stays separate for review. Check the chat and release only when ready for a fresh message. Ask for the new move details again if needed.
+
+## Staff test diagnostics
+
+In Chats, look for the staff test entry. The status shows the most recent test observed by this process within 24 hours. Restarting clears it. Accepted and sent do not confirm delivery. Check pauses and any Meta error code. A missing status cannot establish why a message did not arrive.
+
+WhatsApp Business Platform cannot deliver to +963 numbers. Staff can use the existing AI Test tab. If sign-in is unavailable, use **Can’t use WhatsApp? Request AI Test access**. The owner must independently verify the person before approving the displayed code. This grants test access only for 24 hours. Do not share approval codes or use real customer data in tests.

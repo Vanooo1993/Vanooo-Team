@@ -331,3 +331,36 @@ test('Move confirmation acknowledges review without disclosing dispatch checks',
  assert.match(r.text,/Our team will review the details and get back to you shortly/)
  assert.doesNotMatch(r.text,/crew|availability/)
 })
+
+import {build} from './src/booking.js'
+import {proposal} from './src/booking-chat.js'
+import {vehicleFor,spaceFor} from './src/load-plan.js'
+test('Transit and Luton limits agree at the boundary and manual bookings include both trips',t=>{
+ const {cal}=fixture(t)
+ const x={name:'Test Person',day:'2032-01-03',phone:'447700900000',from:'Example NR1 1AA',to:'Example CB1 2AB',inventory:'Boxes',out:10,home:10,drive:15,driver:'__PRIVATE_LABEL_1__',van:'Transit',crew:'2',tier:'Standard',invoice:'TEST',start:'07:00',pickup:15,extra:0,stairs:0,method:'Bank',total:200,deposit:50}
+ const check=(volume,van='Transit',back='')=>build({...x,volume,van,back},'2032-01-01',cal,[],true)
+ assert.equal(check(7).j.events.length,3)
+ assert.throws(()=>check(7.001),/Luton/)
+ assert.equal(check(8,'Transit',25).j.events.length,5)
+ assert.throws(()=>check(14.01,'Transit',25),/capacity/)
+ assert.equal(check(20,'Luton').j.events.length,3)
+ assert.throws(()=>check(20.01,'Luton'),/return drive/)
+ assert.equal(check(21,'Luton',20).j.events.length,5)
+ assert.throws(()=>check(40.1,'Luton',20),/capacity/)
+ assert.deepEqual([0,7,7.001,20,20.001].map(vehicleFor),['','Transit','Luton','Luton','Review multiple trips or vans'])
+})
+test('Automatic proposal uses the larger planning allowance without changing prices or adding the same items twice',t=>{
+ const {cal}=fixture(t)
+ const move={pickup:'Example NR1 1AA',dropoff:'Example CB1 2AB'}
+ const q={id:'test',rev:1,day:'2032-01-03',from:move.pickup,to:move.dropoff,inventory:'Sample',volume:6,standard:'320.00'}
+ const suggest=upper=>proposal(q,'Standard',{volume:q.volume,t:25,m:20,inputs:{toBase:20,toPickup:15},visual:{upper}},move,cal,[],Date.parse('2032-01-01'),'447700900000')
+ assert.equal(spaceFor({volume:7,visual:{upper:5}}),7)
+ assert.equal(suggest(7).van,'Transit')
+ const j=suggest(7.001)
+ assert.equal(j.van,'Luton')
+ assert.equal(j.volume,'7.01')
+ assert.equal(j.total,'320.00')
+ assert.throws(()=>suggest(20.01),/Moves/)
+ cal.busy=[['Luton','2032-01-03T00:00','2032-01-04T00:00']]
+ assert.throws(()=>suggest(8),/slot/)
+})

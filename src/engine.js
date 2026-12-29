@@ -1,3 +1,4 @@
+import {planningVolume,capacities} from './load-plan.js'
 import {formFacts} from './facts.js'
 import {render} from './quotation.js'
 // Private estimates, calibrated against December's Norwich study.
@@ -42,14 +43,15 @@ export function estimate(move,x){
  const warnings=['Verify the full route in Maps, crew, costs and availability.']
  if(!known)warnings.push('AI route estimate. Verify mileage and time.')
  if(x.extraStops||x.needsReview)warnings.push('Check access, stops and any unpriced services before use.')
- if(volume>20)warnings.push('Check additional trips or vans.')
+ const space=planningVolume(volume)
+ if(space>capacities.Luton)warnings.push('Check additional trips or vans.')
  const outside=m<8||m>183||t<18||t>265||volume>26.6
  if(outside)warnings.push('Outside the study range.')
  const {removal,stairs,provisional}=study(x,m,t,volume)
  if(provisional)warnings.push('Mixed inventory weights are provisional.')
- const ok=m>0&&t>0&&!x.extraStops&&!x.needsReview&&volume<=20
+ const ok=m>0&&t>0&&!x.extraStops&&!x.needsReview&&space<=capacities.Luton
  const tier=(fraction,load,unload)=>({total:ok?(removal*fraction+extras).toFixed(2):null,load:Math.round(load*volume+60*f),unload:Math.round(unload*volume+30*g)})
- return {engine:1,provisional,outside,checked:Date.now(),journey:journey(move,x,t,m),volume:+volume.toFixed(2),m,t,source:known?'Study route':'Planning estimate',stairs,removal:ok?removal:null,extras,warnings,standard:tier(1,12,6),affordable:tier(.8,9.6,5.4),inputs:x}
+ return {engine:1,space,provisional,outside,checked:Date.now(),journey:journey(move,x,t,m),volume:+volume.toFixed(2),m,t,source:known?'Study route':'Planning estimate',stairs,removal:ok?removal:null,extras,warnings,standard:tier(1,12,6),affordable:tier(.8,9.6,5.4),inputs:x}
 }
 // Shared study coefficients, with no depot, scheduling or service fees.
 function study(x,m,t,volume){

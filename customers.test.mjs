@@ -4,6 +4,12 @@ import fs from 'node:fs'
 import {syncBuiltinESMExports} from 'node:module'
 import {DatabaseSync} from 'node:sqlite'
 import {customers} from './src/customers.js'
+import {catalogue} from './src/catalogue.js'
+import {measure,identify,visualSummary,mediaQuestion} from './src/visual-load.js'
+const stockList=Object.values(catalogue).flat()
+const visible=(name,count=1,possibleCount=count)=>({id:stockList.findIndex(s=>s[0]===name),count,possibleCount})
+const observation=(items,extra={})=>({kind:'inventory',items,unlisted:false,overlap:false,uncertainSize:false,...extra})
+const planned=(items,extra={})=>({kind:'inventory',photos:1,clips:0,...measure(observation(items,extra))})
 import {triage,explicitChoice,safeReply} from './src/customer-intent.js'
 import {booking} from './src/booking.js'
 import {operations} from './src/ops.js'
@@ -59,7 +65,7 @@ function fixture(t,overrides={}){
  const reply=(x,u,send)=>{actions.push(x.action);return send(200,{hash:'synthetic'})}
  const desk=customers({db,c,store,scope:n=>n,permit,change,excluded:n=>[staff,owner].includes(n),tx,claim,own:()=>{},clock:()=>cfg.now,access,
   sync,confirm:booking(db,c,ops),signing:reply,writer:{action:reply},ai:async()=>structuredClone(answer),guideReader:async()=>guide,
-  media:{upload:async(file,kind)=>{uploads.push(file);return 'file-'+kind}},transport,...overrides})
+  vision:async()=>{throw Error('No mock visual input')},media:{upload:async(file,kind)=>{uploads.push(file);return 'file-'+kind}},transport,...overrides})
  const list=()=>desk.list(admin)
  const row=(n=sender)=>list().rows.find(r=>r.phone===n)
  const act=(x,k='admin')=>desk.action(x,k,(status,body)=>({status,...body}))
@@ -197,16 +203,16 @@ test('Urgent handover is acknowledged once, assigned and never reset by another 
 })
 test('First and later media are unconfirmed input, never payment',async t=>{
  const calls=[]
- const f=fixture(t,{describe:async()=>{calls.push('item');return 'A small table'},transcribe:async()=>{calls.push('voice');return 'I have paid'},ai:async ctx=>({...answer,quoteReady:false,reply:ctx.incoming.body.includes('table')?'Can you confirm the table?':'Which day would you prefer?'})})
+ const f=fixture(t,{vision:async()=>{calls.push('item');return planned([visible('Small table')])},transcribe:async()=>{calls.push('voice');return 'I have paid'},ai:async ctx=>({...answer,quoteReady:false,reply:ctx.incoming.body.includes('table')?'Can you confirm the table?':'Which day would you prefer?'})})
  await f.enable()
  await f.inbound('',other,{type:'image',image:{id:'23'}})
- assert.equal(f.sent.at(-1).text.body,'Can you confirm the table?')
+ assert.match(f.sent.at(-1).text.body,/Small table.*confirm/)
  assert.deepEqual(calls.splice(0),['item'])
  await f.inbound('I need a removal quote')
  await f.inbound('',sender,{type:'image',image:{id:'42'}})
  assert.deepEqual(calls,['item'])
  assert.equal(f.row().quote,undefined)
- assert.equal(f.sent.at(-1).text.body,'Can you confirm the table?')
+ assert.match(f.sent.at(-1).text.body,/Small table.*confirm/)
  await f.inbound('',sender,{type:'audio',audio:{id:'88'}})
  assert.equal(f.row().hold,true)
  assert.equal(f.list().bookings.length,0)
@@ -422,10 +428,11 @@ test('Both customer PDFs keep the reference in the header above the crew and pri
  }
 })
 test('Captioned video can start an enquiry but cannot approve or issue a quote',async t=>{
- const f=fixture(t,{watch:async id=>id==='88'?'possible desk':'',ai:async ctx=>({...answer,quoteReady:true,reply:ctx.incoming.body.includes('possible desk')&&ctx.incoming.body.includes('office')?'Is this desk included?':'Which day?'})})
+ const f=fixture(t,{vision:async files=>{assert.deepEqual(files,[{type:'video',id:'88'}]);return planned([visible('Office desk')])},ai:async ctx=>({...answer,quoteReady:true,reply:ctx.incoming.body.includes('possible desk')&&ctx.incoming.body.includes('office')?'Is this desk included?':'Which day?'})})
  await f.enable()
  await f.inbound('',sender,{type:'video',video:{id:'88',caption:'office'}})
- assert.equal(f.sent.at(-1).text.body,'Is this desk included?')
+ assert.match(f.sent.at(-1).text.body,/Office desk.*confirm/)
+ assert.match(f.row().history[0].body,/office/)
  assert.equal(f.row().quote,undefined)
  assert.equal(f.list().bookings.length,0)
 })
@@ -439,4 +446,377 @@ test('Spoken approval after delivery cannot change the booking or request funds'
  assert.equal(f.row().hold,true)
  assert.equal(f.list().bookings.length,0)
  assert.equal(f.sent.length,before)
+})
+
+import {staffDelivery} from './src/test-delivery.js'
+test('Staff tests keep only a short status per tester, distinguish restrictions and isolate receipts',()=>{
+ let time=100
+ const tracker=staffDelivery(()=>time)
+ const restricted='963000000000'
+ assert.match(tracker.view(restricted).hint,/\+963/)
+ assert.equal(tracker.view(staff).hint,'')
+ const first=tracker.start(restricted,'first',1)
+ first('accepted','fake-one')
+ tracker.start(staff,'second',2)('accepted','fake-two')
+ const fail={status:'failed',errors:[{code:130497,message:'private API text'}],recipient_id:restricted,id:'fake-one'}
+ tracker.receipt({...fail,id:'fake-two'})
+ assert.match(tracker.view(restricted).stage,/Accepted/)
+ tracker.receipt(fail)
+ assert.match(tracker.view(restricted).stage,/130497.*country restriction/)
+ assert.doesNotMatch(JSON.stringify(tracker.view(restricted)),/fake|private API text|963000/)
+ assert.match(tracker.view(staff).stage,/Accepted/)
+ tracker.receipt({recipient_id:staff,id:'fake-two',status:'read'})
+ tracker.receipt({...fail,id:'fake-two',recipient_id:staff})
+ assert.match(tracker.view(staff).stage,/Read/)
+ tracker.start(restricted,'third',3)('paused')
+ first('processing')
+ tracker.receipt(fail)
+ assert.match(tracker.view(restricted).stage,/paused/)
+ tracker.start(staff,'fourth',4)('meta-http-400-code-130497-sub-0')
+ assert.match(tracker.view(staff).stage,/130497/)
+ time+=86400001
+ assert.match(tracker.view(staff).stage,/No test seen/)
+})
+test('Staff diagnostics follow the incoming message and Meta receipt without logging the test',async t=>{
+ const dir=fs.mkdtempSync(join(tmpdir(),'test-delivery-'))
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+ let open=true,attempts=0
+ const gate={role:n=>n===staff?'staff':'',isTester:n=>n===staff,echo(){},command(){},own(){},
+  permit:()=>open?'permit':null,valid:()=>open,dispatch:(_ticket,_at,fn)=>fn()}
+ const config={APP_SECRET:randomUUID(),WA_PILOT_TOKEN:'synthetic',OPENAI_API_KEY:'synthetic'}
+ const bot=pilot(config,async()=>({record:{},reply:'What are you moving?'}),async()=>{attempts++;return {messages:[{id:'fake-status'}]}},dir,gate)
+ const emit=v=>bot.receive({object:'whatsapp_business_account',entry:[{id:account,changes:[{field:'messages',value:{metadata:{phone_number_id:phone},...v}}]}]})
+ const input={from:staff,type:'text',id:'unique',timestamp:Date.now()/1000,text:{body:'Test conversation'}}
+ emit({messages:[input]})
+ await bot.drain()
+ assert.match(bot.staffDiagnostic(staff).stage,/Accepted/)
+ emit({statuses:[{recipient_id:staff,id:'fake-status',status:'delivered'}]})
+ assert.match(bot.staffDiagnostic(staff).stage,/Delivered/)
+ assert.doesNotMatch(JSON.stringify(bot.details()),/unique|Test conversation|fake-status|diagnostic/i)
+ open=false
+ emit({messages:[{...input,id:'held'}]})
+ assert.match(bot.staffDiagnostic(staff).stage,/paused/)
+ assert.equal(attempts,1)
+})
+
+const mediaInput=(type,id='11',caption='')=>({type,[type]:{id,caption}})
+test('Visual catalogue handles mixed inventory, ranges, specialist items and invalid model responses',async()=>{
+ const basket=[visible('Double wardrobe',2),visible('Office chair',2),visible('3-seater sofa',2),visible('Medium box',8,12)]
+ const v=planned(basket,{uncertainSize:true,overlap:true})
+ assert.deepEqual([v.volume,v.upper,v.vehicle],[7,7.4,'Luton'])
+ assert.deepEqual(v.checks,['Check repeated views','Confirm sizes','Confirm quantities'])
+ assert.equal(planned([visible('Medium box',70)]).vehicle,'Transit')
+ assert.equal(planned([visible('Medium box',200)]).vehicle,'Luton')
+ assert.equal(planned([visible('Medium box',201)]).manual,true)
+ assert.equal(planned([visible('Grand piano')]).manual,true)
+ assert.equal(planned([visible('Small table')],{unlisted:true}).manual,true)
+ for(const invalid of [[],[visible('Unknown')],[visible('Small table',1.5)],[visible('Moving box',3,1)],[visible('Moving box',-1)],[visible('Moving box',501)],basket.concat(basket)])assert.throws(()=>measure(observation(invalid)))
+ const sample=async result=>identify([{type:'input_image',image_url:'sample'}],v,{visualRequest:async(c,p)=>{
+  assert.equal(p.text.format.strict,true)
+  assert.equal(p.input[0].content[1].image_url,'sample')
+  assert.equal(JSON.parse(p.input[0].content[0].text).previous.length,4)
+  return {text:JSON.stringify(result)}
+ }})
+ const another=await sample(observation(basket))
+ assert.equal(another.volume,7)
+ assert.ok(another.checks.includes('Confirm sizes'))
+ assert.match(mediaQuestion(v),/8–12 × Medium box/)
+ assert.equal(visualSummary(v).items.find(i=>i.name==='Medium box').upper,1.2)
+ assert.equal((await sample(observation(basket.slice(1)))).kind,'conflict')
+ assert.equal((await sample({kind:'sensitive',items:basket})).kind,'sensitive')
+ assert.doesNotMatch(mediaQuestion(v),/£|Transit|Luton|m³|price/)
+ assert.ok(visualSummary(v).items.some(s=>s.count===8&&s.possibleCount===12&&s.name==='Medium box'))
+})
+test('One combined estimate in Reviews for mixed photos and video, then customer confirmation before price review',async t=>{
+ const calls=[]
+ const plan={...planned([visible('3-seater sofa')]),clips:1,photos:2,digests:['private-digest']}
+ const f=fixture(t,{vision:async media=>{calls.push(media.map(m=>m.type));return plan},ai:async ctx=>{
+  assert.equal(ctx.visibleItems,'1 × 3-seater sofa')
+  return structuredClone(answer)
+ }})
+ await f.enable()
+ f.msg('',sender,mediaInput('image','10','Moving a sofa from NR1 1AA to CB1 2AB'))
+ f.msg('',sender,mediaInput('image','11'))
+ await f.inbound('',sender,mediaInput('video','12'))
+ assert.deepEqual(calls,[['image','image','video']])
+ assert.equal(f.sent.length,1)
+ assert.equal(f.row().state,'Enquiry')
+ assert.deepEqual(f.row().visual,visualSummary(plan))
+ assert.doesNotMatch(JSON.stringify(f.row()),/private-digest/)
+ assert.equal(f.row().quote,undefined)
+ assert.equal(f.store.load().rows[0].history.some(h=>h.media),false)
+ await f.inbound('Yes just the sofa')
+ assert.equal(f.row().state,'Confirming details')
+ assert.equal(f.row().quote,undefined)
+ await f.inbound('YES')
+ assert.equal(f.row().state,'Price review')
+ assert.equal(f.row().quote.volume,1.5)
+ assert.match(f.row().quote.vehicle,/Transit/)
+ assert.equal(f.sent.some(m=>m.type==='document'),false)
+ assert.equal(f.list().bookings.length,0)
+})
+test('Visual attachments cannot bypass pause, opt-out, consent or invoice review',async t=>{
+ let n=0
+ const f=fixture(t,{vision:async()=>{n++;return planned([visible('Office chair')])}})
+ await f.enable()
+ await f.inbound('STOP')
+ await f.inbound('',sender,mediaInput('image'))
+ assert.equal(n,0)
+ const g=fixture(t,{vision:async()=>{n++;return planned([visible('Office chair')])}})
+ await g.deliver()
+ const before=g.sent.length
+ await g.inbound('',sender,mediaInput('video'))
+ assert.equal(g.row().hold,true)
+ assert.equal(g.row().quote.blocked,true)
+ assert.equal(g.sent.length,before)
+ assert.equal(n,0)
+ const h=fixture(t,{vision:async()=>{n++;return {kind:'sensitive'}}})
+ await h.enable()
+ await h.inbound('',sender,mediaInput('image','12','I have paid'))
+ assert.equal(n,0)
+ await h.inbound('',other,mediaInput('image'))
+ assert.equal(n,1)
+ assert.equal(h.row(other).hold,true)
+ assert.equal(h.sent.length,0)
+})
+test('Oversize visual plans and unsafe outputs wait for staff without making any commitments',async t=>{
+ for(const plan of [planned([visible('Large box',130)]),planned([visible('Grand piano')]),{kind:'conflict'},{kind:'unrelated'}]){
+  const f=fixture(t,{vision:async()=>plan})
+  await f.enable()
+  await f.inbound('',sender,mediaInput('image'))
+  assert.equal(f.row().hold,true)
+  assert.equal(f.sent.length,0)
+  assert.equal(f.row().quote,undefined)
+  assert.equal(f.list().bookings.length,0)
+ }
+})
+test('An unreadable picture on an active enquiry asks for another view, not an invented volume',async t=>{
+ const f=fixture(t,{ai:async()=>({...answer,quoteReady:false,reply:'What is moving?'})})
+ await f.enable()
+ await f.inbound('Can I get a removal quotation?')
+ await f.inbound('',sender,mediaInput('image'))
+ assert.match(f.sent.at(-1).text.body,/clearer photo/)
+ assert.ok(f.store.load().rows[0].history.every(h=>!h.media))
+ assert.equal(f.row().visual,undefined)
+ assert.equal(f.row().quote,undefined)
+})
+test('A newer photo arriving while the previous one is analysed is included in one current response',async t=>{
+ const visits=[]
+ const f=fixture(t,{vision:async files=>{
+  visits.push(files.map(a=>a.id))
+  if(visits.length===1)f.msg('',sender,mediaInput('image','222'))
+  return planned([visible('Bedside table',files.length)])
+ }})
+ await f.enable()
+ await f.inbound('',sender,mediaInput('image','111'))
+ assert.deepEqual(visits,[['111'],['111','222']])
+ assert.equal(f.sent.length,1)
+ assert.equal(f.row().visual.volume,.18)
+})
+test('Takeover during video analysis prevents both a send and an inventory update',async t=>{
+ const f=fixture(t,{vision:async()=>{f.change(sender,true);return planned([visible('Office chair')])}})
+ await f.enable()
+ await f.inbound('',sender,mediaInput('video'))
+ assert.equal(f.sent.length,0)
+ assert.equal(f.row().visual,undefined)
+})
+
+test('Existing owner-paired AI Test works for a +963 staff account without WhatsApp delivery or wider access',async t=>{
+ const root=fs.mkdtempSync(join(tmpdir(),'staff-test-'))
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+ const member='963000000111'
+ const config={APP_SECRET:randomUUID(),productionStorage:true,team:{[member]:'Example'},VANOOO_DATA_ROOT:root,
+  practiceAI:async()=>({record:{},reply:'Which day do you need?'})}
+ const gate=controls(config)
+ let sent=0
+ const bot=pilot(config,undefined,async()=>{sent++},root,gate)
+ const request=async(path,token='',body='')=>{
+  const req=Readable.from([body])
+  req.method='POST'
+  req.headers={origin:'https://pristine-blueviolet-manatee-98.hostingersite.com','x-vanooo':'control',cookie:token}
+  let cookie='',status,result
+  const res={setHeader:(n,v)=>{if(n==='Set-Cookie')cookie=v.split(';')[0]},writeHead:s=>{status=s},end:value=>{result=JSON.parse(value)}}
+  await gate.handle(req,res,'/control/'+path,bot)
+  return {cookie,status,result}
+ }
+ const link=(body,from=owner)=>gate.command(body,{id:randomUUID(),timestamp:Date.now()/1000,from})
+ const session=await request('testpair')
+ const cmd='AI LINK TEST EXAMPLE '+session.result.code
+ link(cmd,member)
+ assert.equal((await request('status',session.cookie)).status,401)
+ assert.match(link(cmd),/24 hours/)
+ const state=await request('status',session.cookie)
+ assert.deepEqual(Object.keys(state.result).sort(),['actor','named','testOnly'])
+ assert.equal(state.result.testOnly,true)
+ assert.equal((await request('customer',session.cookie,'{}')).status,403)
+ assert.equal((await request('moves',session.cookie,'{"action":"list"}')).status,403)
+ const test=await request('test/send',session.cookie,'Can I move a chair?')
+ assert.equal(test.result.messages[0].sent,'Which day do you need?')
+ assert.equal(sent,0)
+ const admin=await request('pair')
+ link('AI LINK OWNER '+admin.result.code)
+ const status=await request('status',admin.cookie)
+ const info=status.result.chats.find(c=>c.tester)
+ assert.match(info.diagnostic.hint,/963/)
+ assert.doesNotMatch(JSON.stringify(info.diagnostic),/963000|Example|chair/)
+ assert.equal((await request('test/history',admin.cookie)).result.messages.length,0)
+ await request('logout',session.cookie)
+ assert.equal((await request('test/history',session.cookie)).status,401)
+})
+
+import {inspectLoad} from './src/reception.js'
+import {createHash} from 'node:crypto'
+test('Only verified media from the WhatsApp media host reaches the structured image request and identical photos count once',async t=>{
+ const bytes=Buffer.from('89504e470d0a1a0a','hex')
+ const hash=createHash('sha256').update(bytes).digest('base64')
+ let info={url:'https://lookaside.fbsbx.com/example',mime_type:'image/png',file_size:bytes.length,sha256:hash}
+ let calls=0,downloads=0
+ const seen=[]
+ t.mock.method(globalThis,'fetch',async(url,opts)=>{
+  assert.equal(opts.redirect,'error')
+  url=String(url)
+  if(url.startsWith('https://graph.facebook.com/'))return Response.json(info)
+  assert.equal(url,'https://lookaside.fbsbx.com/example')
+  downloads++
+  return new Response(bytes)
+ })
+ const c={WA_PILOT_TOKEN:'synthetic',visualRequest:async(_,p)=>{
+  calls++
+  seen.push(p.input[0].content.filter(x=>x.type==='input_image').length)
+  assert.ok(!JSON.stringify(p).includes('lookaside'))
+  return {text:JSON.stringify(observation([visible('Moving box',3)]))}
+ }}
+ const file={type:'image',id:'99'}
+ const plan=await inspectLoad([file,{...file,id:'100'}],c)
+ assert.equal(plan.photos,1)
+ assert.deepEqual(seen,[1])
+ assert.equal((await inspectLoad([file],c,plan)).volume,.5)
+ assert.equal(calls,1)
+ assert.equal(downloads,3)
+ const original=info
+ for(const changed of [{url:'https://other.invalid/private'}, {mime_type:'application/pdf'}, {file_size:6000000}]){
+  info={...original,...changed}
+  await assert.rejects(inspectLoad([file],c))
+ }
+ assert.equal(downloads,3)
+ for(const changed of [{file_size:100},{sha256:'bad'},{mime_type:'image/jpeg'}]){
+  info={...original,...changed}
+  await assert.rejects(inspectLoad([file],c))
+ }
+ assert.equal(calls,1)
+ assert.equal(downloads,6)
+})
+test('A confirmed inventory from a photo follows the deposit review path with a suitable van',async t=>{
+ const plan=planned([visible('Double wardrobe',6)])
+ const f=fixture(t,{vision:async()=>plan,ai:async()=>({...structuredClone(answer),record:{...move,inventory:'6 double wardrobes'},metrics:{...metric,sofas:0,wardrobes:6}})})
+ await f.enable()
+ await f.inbound('',sender,mediaInput('image','1','Please quote for moving NR1 1AA to CB1 2AB'))
+ assert.equal(f.row().visual.vehicle,'Luton')
+ assert.equal(f.row().quote,undefined)
+ await f.inbound('Yes, all six wardrobes. No other items.')
+ await f.inbound('Correct')
+ assert.equal(f.row().quote.volume,7.5)
+ assert.match(f.row().quote.vehicle,/Luton/)
+ const preview=await f.doIt('preview')
+ assert.equal(preview.status,200)
+ assert.equal((await f.doIt('dispatch',{confirm:true,readBoth:true,recipient:sender,proof:preview.proof})).status,200)
+ for(const mid of ['mock-4','mock-5'])f.desk.receipt(sender,mid,'delivered')
+ await f.inbound('Please proceed with Standard')
+ const r=f.list().bookings[0],q=r.choices[0]
+ const next=await f.doIt('quickPreview',{requestId:r.id,requestRev:r.rev,tier:r.tier,quoteId:q.id,quoteRev:q.rev},'staff')
+ assert.equal(next.status,200,next.message)
+ assert.match(next.summary,/Luton/)
+ assert.match(next.summary,/7.5 m³ planned/)
+ assert.equal(f.db.prepare('SELECT count(*) n FROM trips').get().n,0)
+})
+
+test('A separate enquiry cannot silently inherit the previous visual inventory or bypass staff takeover',async t=>{
+ const previous=[]
+ const f=fixture(t,{vision:async(media,c,prior)=>{
+  previous.push(prior)
+  return planned([visible(previous.length===1?'Double wardrobe':'Office chair')])
+ }})
+ await f.enable()
+ await f.inbound('',sender,mediaInput('image','7','Moving a wardrobe'))
+ assert.equal((await f.doIt('restartVisual',{confirm:true})).status,409)
+ await f.inbound('',sender,mediaInput('image','8','A separate move for a chair'))
+ assert.equal(f.row().hold,true)
+ assert.equal(f.row().canRestartVisual,true)
+ assert.equal(previous.length,1)
+ assert.equal((await f.doIt('restartVisual',{confirm:true},'staff')).status,403)
+ assert.equal((await f.doIt('restartVisual')).status,403)
+ const rev=f.row().rev
+ assert.equal((await f.doIt('restartVisual',{confirm:true})).status,200)
+ assert.equal((await f.doIt('restartVisual',{confirm:true,rev})).status,409)
+ assert.equal(f.row().visual,undefined)
+ assert.equal(f.row().priorVisual.items[0].name,'Double wardrobe')
+ assert.equal(f.row().hold,true)
+ assert.equal(f.sent.length,1)
+ assert.equal((await f.doIt('release',{confirm:true})).status,200)
+ await f.inbound('',sender,mediaInput('image','9','Moving a chair'))
+ assert.deepEqual(previous,[undefined,undefined])
+ assert.equal(f.row().visual.items[0].name,'Office chair')
+ assert.equal(f.sent.length,2)
+})
+
+test('The served calculator contains the same unique stock as visual planning and compiles without unresolved placeholders',async t=>{
+ const root=fs.mkdtempSync(join(tmpdir(),'stock-panel-'))
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+ const gate=controls({APP_SECRET:randomUUID()},root)
+ let html=''
+ await gate.handle({method:'GET'},{writeHead:s=>assert.equal(s,200),end:b=>{html=b}},'/control',{})
+ assert.equal(html.includes('/*team-stock*/'),false)
+ const stock=Object.values(catalogue).flat()
+ assert.ok(stock.length>=378)
+ assert.equal(new Set(stock.map(i=>i[0])).size,stock.length)
+ assert.ok(html.includes('const catalogue='+JSON.stringify(catalogue)))
+ const scripts=[...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)]
+ assert.ok(scripts.length)
+ for(const s of scripts)new Function(s[1])
+})
+
+test('Late thanks keeps a walkthrough together, while captions can stop it even on unsupported files',async t=>{
+ let calls=0
+ const f=fixture(t,{vision:async files=>{
+  calls++
+  assert.equal(files.length,1)
+  if(calls===1)f.msg('Thank you')
+  return planned([visible('Double wardrobe')])
+ }})
+ await f.enable()
+ await f.inbound('',sender,mediaInput('video'))
+ assert.equal(calls,2)
+ assert.equal(f.sent.length,1)
+ assert.equal(f.row().visual.volume,1.25)
+ await f.inbound('',sender,mediaInput('document','33','STOP'))
+ assert.equal(f.row().optOut,true)
+ assert.equal((await f.doIt('release',{confirm:true})).status,409)
+ await f.inbound('',other,mediaInput('image','34','Wrong number'))
+ assert.equal(f.row(other).hold,true)
+ assert.equal(calls,2)
+ assert.equal(f.sent.length,1)
+})
+
+test('A staff country error is shown in Chats without retrying, creating customer activity or exposing the reply',async t=>{
+ const dir=fs.mkdtempSync(join(tmpdir(),'restricted-delivery-'))
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+ const member='963000000123'
+ const gate={role:n=>n===member?'staff':'',isTester:n=>n===member,echo(){},command(){},own(){},
+  permit:()=>true,valid:()=>true,dispatch:(_ticket,_at,fn)=>fn(),inbox:{customers:{receive:()=>assert.fail('Not a customer')}}}
+ let sends=0
+ const bot=pilot({APP_SECRET:randomUUID(),WA_PILOT_TOKEN:'synthetic',OPENAI_API_KEY:'synthetic'},
+  async()=>({record:{},reply:'Example private text'}),async()=>{sends++;throw Error('http-400-code-130497-sub-0')},dir,gate)
+ const input={from:member,type:'text',id:'original-test',timestamp:Date.now()/1000,text:{body:'Test conversation'}}
+ const emit=m=>bot.receive({object:'whatsapp_business_account',entry:[{id:account,changes:[{field:'messages',value:{metadata:{phone_number_id:phone},messages:[m]}}]}]})
+ emit(input)
+ emit(input)
+ await bot.drain()
+ assert.equal(sends,1)
+ const d=bot.staffDiagnostic(member)
+ assert.match(d.stage,/failed.*130497.*country restriction/)
+ assert.match(d.hint,/AI Test/)
+ assert.doesNotMatch(JSON.stringify(d),/original-test|963000|private text|conversation/)
+ emit({...input,id:'new-clip',type:'video'})
+ assert.match(bot.staffDiagnostic(member).stage,/send a text/)
+ assert.equal(sends,1)
 })
