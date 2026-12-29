@@ -59,5 +59,5 @@ export function approvals(db,c,sync){
  return send(200,{id:r.id,job})
  }catch{return send(400,{})}
  }
- return {receive,action,status}
+ return {receive,action,status,connected}
 }

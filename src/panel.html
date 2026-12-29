@@ -181,6 +181,17 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 #editMessage{color:#9d2447}
 .sendProgress{background:#f4f0ff;padding:12px;border-radius:12px;margin:10px 0}
 .quoteActions .viewed{background:#e7f6ee;color:#15583c}
+#activityDesk h3{font-size:17px;margin:22px 0 10px}
+.activityStats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:14px 0}
+.activityStats div{padding:10px;border-radius:14px;background:#f1edfb;display:flex;flex-direction:column;gap:4px}
+.activityStats strong{font-size:24px;line-height:1.1;color:var(--brand)}
+.activityStats small{font-weight:600;color:var(--brand);overflow-wrap:anywhere;font-size:12px}
+.activityLine{border-left:4px solid var(--purple);padding:10px 12px;margin:9px 0;background:#f8f7fc;border-radius:4px 12px 12px 4px;overflow-wrap:anywhere}
+.activityLine small{display:block;margin-top:4px}
+.serviceLine{display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid var(--line);font-size:14px;padding:11px 0}
+.serviceLine strong{font-size:12px;padding:5px 9px;border-radius:12px;text-align:right}
+.serviceOk{background:#e6f7f0;color:#116044}
+.serviceCheck{background:#fff0d7;color:#814209}
 #customerInbox:empty{display:none}
 #customerInbox:not(:empty){margin:12px 0 20px;padding-bottom:14px;border-bottom:1px solid var(--line)}
 #customerInbox .customerCard{border-left:4px solid var(--purple)}
@@ -282,6 +293,7 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <article data-screen="chats"><div class="row"><h2>Conversations</h2><select id="filter" aria-label="Chat state"><option value="">All chats</option><option value="1">Paused</option><option value="0">Unpaused</option></select></div>
 <p>Search new WhatsApp names or last four digits. For older chats, enter the full number and tap Find.</p>
 <div class="row"><input type="search" id="q" placeholder="Name or number" aria-label="Name or number"><button id="find">Find</button></div><p id="count"></p><div id="list"></div></article>
+<article data-screen="activity" id="activityDesk"></article>
 <article data-screen="activity"><h2>Chat changes</h2><small>Alerts update while this screen is open.</small><p id="events"></p></article>
 <article data-screen="team"><h2>Team and instructions</h2><p id="team"></p><p>AI Test is a private simulation. If WhatsApp sign-in fails, staff can request test access on the sign-in screen. __PRIVATE_LABEL_1__ can verify the person and send AI LINK TEST __PRIVATE_LABEL_7__ followed by their current request code to the company WhatsApp from his personal number. Replace __PRIVATE_LABEL_7__ with the exact staff name shown above.</p><p>Before using Business Suite, pause the chat and wait for confirmation. WhatsApp manual replies pause GPT only when Meta reports them. Already submitted messages cannot be recalled.</p><p>From your own WhatsApp send AI OFF, AI ON or AI STATUS followed by the full number or an owner-assigned name to Vanooo. AI LIST shows pauses. AI OFF ALL stops all GPT replies. Only __PRIVATE_LABEL_1__ can send AI ON ALL or AI REVOKE ALL. The latter signs out every device.</p></article></div>
 <dialog id="priceEditor" aria-labelledby="priceHeading">
@@ -623,6 +635,56 @@ $('submitReview').onclick=async()=>{
  await action('new',new Blob([JSON.stringify({recipient,title,total1,total2,size:s.size})+'\n',s,a]))
  $('submitReview').disabled=false
 }
+let lastActivity=''
+function showActivity(d){
+ const root=$('activityDesk')
+ const rows=d?.customer?.rows||[]
+ const jobs=[...(d?.bookings||[]),...(d?.customer?.bookings||[])]
+ const cards=rows.filter(r=>!r.closed&&(!r.booking||r.flag==='Urgent')&&(r.hold||r.reminder||r.state==='Price review'||r.state==='Check delivery'||r.flag&&r.flag!=='Non-customer')).sort((a,b)=>Number(b.flag==='Urgent')-Number(a.flag==='Urgent'))
+ const notices=d?.bookingNotices||[]
+ const stamp=JSON.stringify([d?.services,jobs,cards,notices,d?.customer?.enabled,d?.all?.paused])
+ if(stamp===lastActivity)return
+ lastActivity=stamp
+ root.replaceChildren()
+ if(!d)return
+ const note=(tag,text,cls)=>customerNode(root,tag,text,cls)
+ note('h2','Team activity')
+ note('p',d.all.paused?'Global stop is active':d.customer?.enabled?'Customer replies are on':'Customer replies are off')
+ const metrics=note('div','','activityStats')
+ for(const [name,n] of [['Needs attention',cards.length],['Booking requests',jobs.length],['Upcoming confirmations',notices.length]]){
+  const box=customerNode(metrics,'div')
+  customerNode(box,'strong',String(n))
+  customerNode(box,'small',name)
+ }
+ const show=(label,text)=>{
+  const line=note('div','','activityLine')
+  customerNode(line,'strong',label)
+  customerNode(line,'small',text)
+ }
+ for(const r of cards.slice(0,6)){
+  const text=r.reminder?r.reminder+'h follow-up due':r.flag||r.state
+  show(text,'WhatsApp •'+r.phone.slice(-4)+' · '+clock(r.at)+(r.assigned?' · '+r.assigned:''))
+ }
+ for(const b of jobs.slice(0,6)){
+  const text=b.conflict?'Check service choice':b.reported?'Check payment record':b.plan?'Awaiting deposit':b.quick?'Waiting for billing details':'Check availability'
+  const date=b.plan?.day||b.quick?.day||b.choices?.[0]?.day
+  show(text,[b.recipient?'Customer •'+b.recipient.slice(-4):'Private WhatsApp',date,b.tier,b.delivery].filter(Boolean).join(' · '))
+ }
+ if(cards.length||jobs.length)customerButton(root,'Go to Reviews',()=>{location.hash='reviews';view();window.scrollTo(0,0)},'primary')
+ if(notices.length){
+  note('h3','Confirmed moves')
+  for(const msg of notices)note('p',msg,'activityLine')
+ }
+ if(!d.services)return
+ note('h3','Service checks')
+ for(const [title,ok,label] of d.services){
+  const line=note('div','','serviceLine')
+  customerNode(line,'span',title)
+  customerNode(line,'strong',label,ok?'serviceOk':'serviceCheck')
+ }
+ note('small','Configured means setup is saved. The booking card shows the actual result of each confirmation and Google handoff.')
+}
+
 let customerSignature='',customerUrls=[],customerFilter='Open'
 function clearCustomers(){
  for(const url of customerUrls)URL.revokeObjectURL(url)
@@ -772,7 +834,7 @@ function showCustomers(info){
    await customerApi({action,id:r.id,rev:r.rev,confirm:true});await request()
   }
   if(r.quote&&info.admin&&!r.optOut&&r.retirable&&(r.quote.blocked||r.hold||r.closed))customerButton(actions,'Retire prior quote',()=>doIt('restartQuote','Keep the old version for review, disable acceptance and pause the chat until you check the new scope for'))
-  if(r.hold&&!r.assigned)customerButton(actions,'I’m handling this',async()=>{await customerApi({action:'acknowledge',id:r.id,rev:r.rev});await request()},'primary')
+  if(r.hold&&!r.assigned&&r.flag!=='Chat paused · check WhatsApp')customerButton(actions,'I’m handling this',async()=>{await customerApi({action:'acknowledge',id:r.id,rev:r.rev});await request()},'primary')
   if(r.optOut)customerNode(actions,'small','Customer opted out. Automated messages are blocked.')
   else if(r.hold||r.closed)customerButton(actions,'Release to AI',()=>doIt('release','Resume automation only on the next incoming message from'))
   else customerButton(actions,'Take over',()=>doIt('hold','Pause automation and take over'))
@@ -1664,7 +1726,7 @@ function forgetTest(){
  if(totalEditor.open)totalEditor.close()
  calculator.reset();$('priceTool').open=false;$('priceTool').hidden=true
  testEpoch++;testUser='';testBusy=false;testActive=false;clearTimeout(testTimer)
- clearCustomers();$('bookingRequests').replaceChildren();bookingSignature='';$('testQuote').replaceChildren();$('privateQuotes').replaceChildren();priceSignature=''
+ showActivity(null);clearCustomers();$('bookingRequests').replaceChildren();bookingSignature='';$('testQuote').replaceChildren();$('privateQuotes').replaceChildren();priceSignature=''
  $('testText').value=$('testInfo').textContent='';$('testLog').replaceChildren()
 }
 function updateTest(){
@@ -1836,6 +1898,7 @@ async function request(path='status',body,tab){
  data=d;online=true;view()
  if(d.testOnly){$('updated').textContent=d.actor+' · Test access only';return}
  showReviews(d)
+ showActivity(d)
  $('priceTool').hidden=!Array.isArray(d.pricing)
  const signature=JSON.stringify([d.quoteReady,d.pricing||[]])
  if(signature!==priceSignature&&(!d.pricing||!document.activeElement?.closest('#privateQuotes .comparison input'))){priceSignature=signature;showTestQuotes($('privateQuotes'),d.pricing||[])}
