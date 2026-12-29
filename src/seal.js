@@ -4,7 +4,7 @@ const host='https://docuseal.vanooo.co.uk'
 const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex')
 const fields=['name','day','from','to','inventory','tier','crew','invoice','total','deposit','paid','balance','phone','arrival','method','fromPostcode','toPostcode']
 export function sealValues(tpl,map,j){
- const data={...j,phone:'+'+j.phone,balance:(j.total-j.paid)/100,total:j.total/100,paid:j.paid/100,deposit:j.deposit/100,fromPostcode:postcode(j.from),toPostcode:postcode(j.to)}
+ const data={...j,day:j.day?.split('-').reverse().join('/'),phone:'+'+j.phone,balance:(j.total-j.paid)/100,total:j.total/100,paid:j.paid/100,deposit:j.deposit/100,fromPostcode:postcode(j.from),toPostcode:postcode(j.to)}
  const values={}
  for(const f of tpl.fields){
   if(!['text','phone','number'].includes(f.type)||!f.name)continue

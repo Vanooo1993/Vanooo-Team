@@ -151,8 +151,10 @@ function draw(d){
   }
  })
  add(c,'small',j.confirmation||'Check WhatsApp before sending')
- wa(c,j,'Review confirmation',j.message)
- if(j.external)add(c,'p','Google · '+j.external.state+' · Approved by '+j.external.actor+' · '+new Date(j.external.at).toLocaleString('en-GB')+'. Check both destinations before any manual changes.')
+ button(c,'Preview full confirmation',()=>alert(j.preview))
+ wa(c,j,'Open WhatsApp draft',j.preview)
+ if(j.external?.state==='Processing'&&Date.now()-j.external.at>900000)add(c,'p','Google hasn’t reported back. Check Calendar and the booking sheet before making changes.')
+ else if(j.external)add(c,'p','Google · '+j.external.state+' · Approved by '+j.external.actor+' · '+new Date(j.external.at).toLocaleString('en-GB')+'. Check both destinations before any manual changes.')
  else button(c,'Review Calendar & sheet',async()=>{
  const {job,hash,connected}=await act('writerPreview')
  const v=job.van==='Transit'?'Vanooo':'Dr. Vanooo'

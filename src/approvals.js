@@ -22,7 +22,7 @@ export function approvals(db,c,sync){
   const key=encodeURIComponent(j.requestId||id)
   const details=[esc(location),anchor(j.sign,'Job Confirmation Form – Customer signature'),
    esc(j.name+' · +'+j.phone),esc('£'+(j.total/100).toFixed(2)+' · £'+((j.total-j.paid)/100).toFixed(2)+' remaining'+(j.method==='Unspecified'?'':' · '+j.method)),
-   anchor(movesURL+'#inventory-'+key,'Inventory checklist'),!j.requestId&&j.items&&anchor(j.items,'Original inventory'),
+   e.kind==='Collection'&&anchor(movesURL+'#inventory-'+key,'Inventory checklist'),e.kind==='Collection'&&!j.requestId&&j.items&&anchor(j.items,'Original inventory'),
    j.quoteId&&anchor(movesURL+'#quote-'+key,j.tier+' quotation PDF'),
    anchor(movesURL+'#review','Show Google review QR code after delivery'),anchor(reviewURL,'Share Google review link')]
   return {...e,location,description:details.filter(Boolean).join('<br><br>')}
