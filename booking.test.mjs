@@ -111,6 +111,25 @@ test('Staff approval checks availability. Only verified payment creates a single
  assert.match(output.job.events[1].description,/Google review/)
  assert.ok(output.job.events[0].location.includes(output.job.events[0].address))
  assert.equal(output.connected,false)
+ // Same private conversation, new quote. A price edit or date change
+ // alone must not unlock a duplicate booking.
+ assert.equal(desk.restore('test',7),false)
+ db.exec("UPDATE testQuotes SET rev=8,move=json_set(move,'$.dateISO','2032-01-05')")
+ assert.equal(desk.restore('test',8),false)
+ db.exec("UPDATE testQuotes SET move=json_set(move,'$.inventory','Two desks','$.dateISO','2032-01-03')")
+ assert.equal(desk.restore('test',8),false)
+ db.exec("UPDATE testQuotes SET move=json_set(move,'$.dateISO','2032-01-05')")
+ assert.equal(desk.restore('test',8),true)
+ const next=desk.list()[0]
+ const second={...x,requestId:next.id,requestRev:next.rev,quoteRev:8,day:'2032-01-05',inventory:'Two desks',invoice:'TEST02'}
+ db.exec("UPDATE priceSends SET rev=8")
+ const secondPreview=call('requestPreview',second)
+ assert.equal(secondPreview[0],200,secondPreview[1].message)
+ const issued=call('requestApprove',{...second,checked:true,signature:secondPreview[1].signature})
+ assert.equal(issued[0],200,issued[1].message)
+ const paid=call('preview22',{...v,...second,requestRev:issued[1].rev})
+ assert.equal(paid[0],200,paid[1].message)
+ assert.equal(db.prepare('SELECT count(*) n FROM trips').get().n,1)
 })
 test('Recovery queues a missed request once, without approving the move',t=>{
  const {desk}=fixture(t)

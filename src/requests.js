@@ -70,6 +70,15 @@ export function requests({db,store,tx,owner,source,now=Date.now}){
   capture({body:m.body,at:saved.t,job:saved.job,ref:hash('recovered:'+saved.t),recover:true})
  }
  const completed=id=>db.prepare("SELECT id FROM trips WHERE json_extract(details,'$.requestId')=?").get(id)
+ // A private conversation can reuse its quote ID for a later move.
+ // Only distinguish a completed job when revision, date and load all
+ // differ. Keep missing legacy data and possible reschedules blocked.
+ const bookedMove=(id,rev,day,inventory)=>{
+  const items=s=>String(s||'').toLowerCase().replace(/[\s,;]+/g,' ').trim()
+  return db.prepare("SELECT day,json_extract(details,'$.quoteRev') rev,json_extract(details,'$.inventory') inventory FROM trips WHERE json_extract(details,'$.quoteId')=?").all(id).some(old=>
+   !old.rev||!rev||String(old.rev)===String(rev)||!old.day||!day||old.day===day||
+   !items(old.inventory)||!items(inventory)||items(old.inventory)===items(inventory))
+ }
  const pending=()=>read().filter(r=>active(r)&&!completed(r.id))
  function list(){
   const rows=pending()
@@ -113,7 +122,7 @@ export function requests({db,store,tx,owner,source,now=Date.now}){
   if(fields.some(k=>String(form[k]??'')!==String(x[k]??'')))throw Error('The approved move changed. Review the booking request again.')
   if(j.day===dayAt(now()/1000)&&j.start<=new Date(now()).toLocaleTimeString('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'}))throw Error('Departure has passed. Check the date and payment.')
   if(j.paid<j.deposit||j.phone!==owner)throw Error('Verify the payment and recipient.')
-  if(db.prepare("SELECT id FROM trips WHERE json_extract(details,'$.quoteId')=?").get(r.quoteId))throw Error('Quotation already booked.')
+  if(bookedMove(r.quoteId,r.quoteRev,j.day,j.inventory))throw Error('Quotation already booked.')
   j.requestId=r.id;j.quoteId=r.quoteId;j.quoteRev=r.quoteRev;j.checkedBy=r.by;j.checkedAt=r.checkedAt
   j.access=r.access;j.extras=r.extras
  }
@@ -125,7 +134,9 @@ export function requests({db,store,tx,owner,source,now=Date.now}){
   if([['from',j.from],['to',j.to]].some(([k,v])=>!pc(v)||pc(form[k])!==pc(v)||v.replace(/\s/g,'').length<=pc(v).length))throw Error('Complete both addresses with the quoted postcodes.')
   if(!Number(j.crew)||!j.invoice||j.day===dayAt(now()/1000)&&j.start<=new Date(now()).toLocaleTimeString('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'}))throw Error('Check crew, invoice and departure.')
   const rows=read()
-  if(rows.some(a=>a.plan&&(a.quoteId===q.id||a.plan.invoice.toLowerCase()===j.invoice.toLowerCase()))||db.prepare("SELECT id FROM trips WHERE json_extract(details,'$.quoteId')=?").get(q.id))throw Error('This quote or invoice already has a booking in progress.')
+  if(rows.some(a=>a.plan&&a.plan.invoice.toLowerCase()===j.invoice.toLowerCase()))throw Error('This invoice already has a booking in progress.')
+  if(rows.some(a=>a.plan&&a.quoteId===q.id&&!completed(a.id)))throw Error('Finish the open booking for this quotation first.')
+  if(bookedMove(q.id,q.rev,j.day,j.inventory))throw Error('A booking already exists for this quotation or move. Check Moves before issuing another invoice.')
   if(previewOnly)return
   const plan=Object.fromEntries(fields.map(k=>[k,String(x[k]??'')]))
   const row=rows.find(a=>a.id===r.id)
@@ -158,7 +169,7 @@ export function requests({db,store,tx,owner,source,now=Date.now}){
  }
  function restore(id,rev){
   const q=options().find(a=>a.id===id&&a.rev===rev)
-  if(!q||pending().some(r=>r.quoteId===id&&(r.plan||r.quoteRev===rev))||db.prepare("SELECT id FROM trips WHERE json_extract(details,'$.quoteId')=?").get(id))return false
+  if(!q||pending().some(r=>r.quoteId===id&&(r.plan||r.quoteRev===rev))||bookedMove(id,rev,q.day,q.inventory))return false
   return !!capture({body:'Please review the request to proceed with this quotation (added by owner).',job:id,ref:hash('manual:'+id+rev)})
  }
  function receipt(mid,status,code){
