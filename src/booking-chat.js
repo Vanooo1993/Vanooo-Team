@@ -1,3 +1,4 @@
+import {period,updateDue} from './timing.js'
 import {createHash} from 'node:crypto'
 import {dayAt} from './dates.js'
 import {build} from './booking.js'
@@ -24,7 +25,7 @@ const labels={name:'full billing name',from:'full collection address',to:'full d
 function missing(d){return Object.keys(labels).filter(k=>!d[k])}
 function prompt(d){
  const fields=missing(d)
- const prefix=d.tier+' · '+d.day+' · £'+d.total+' total · £'+d.deposit+' deposit · £'+d.balance+' remaining'+(d.window?' · Collection '+d.window+' UK time':'')
+ const prefix=d.tier+' · '+d.day+' · £'+d.total+' total · £'+d.deposit+' deposit · £'+d.balance+' remaining'+(d.window?' · '+(period(d.window)||'TBC')+' collection · same-day delivery':'')
  if(!fields.length)return prefix+'\nBill to: '+d.name+'\nFrom: '+d.from+'\nTo: '+d.to+'\n'+d.inventory+'\nPlease reply YES to confirm these details and receive your deposit invoice, or CORRECT to update them. Your date is not yet reserved.'
  return prefix+'\nPlease send '+fields.map(k=>labels[k]+(k==='name'?'':' including '+postcode(d[k+'Quote']))).join(', ')+' in this order, one per line. We’ll check the details with you before sending the invoice.'
 }
@@ -67,6 +68,8 @@ export function proposal(q,tier,p,move,cal,jobs,now=Date.now(),owner='__PRIVATE_
    try{
     // Only for availability. The invoice and booking require verified addresses.
     const {j}=build({...plan,name:'Availability',from:postcode(q.from),to:postcode(q.to)},today,cal,jobs,true)
+    const preferred=/^(morning|afternoon)$/i.test(q.window?.trim())?q.window.trim().toLowerCase():''
+    if(preferred&&period(j.window)!==preferred)continue
     if(j.end<='18:00')return {...plan,end:j.end,window:j.window}
    }catch{}
   }
@@ -105,7 +108,7 @@ export function bookingChat(db,c,confirm,signing){
   const jobs=db.prepare('SELECT details FROM trips WHERE day=?').all(q.day).map(a=>JSON.parse(a.details))
   const plan=proposal(q,x.tier,p,JSON.parse(row.move),c.sync.view(),jobs,Date.now(),owner)
   const proof=digest([identity(r),plan])
-  return {plan,proof,summary:[q.inventory,q.access,q.extras,q.window,plan.driver+' · '+plan.van+' · '+plan.crew+' movers · '+plan.start+'–'+plan.end,
+  return {plan,proof,summary:[q.inventory,q.access,q.extras,q.window,plan.driver+' · '+plan.van+' · '+plan.crew+' movers · '+plan.start+'–'+plan.end,'Internal collection window · '+plan.window,
    (c.customerChannel?'Customer WhatsApp +'+owner:'Private WhatsApp ending '+owner.slice(-4)),prompt(plan),'Balance £'+plan.balance].filter(Boolean).join('\n')}
  }
  async function issue(r,current){
@@ -204,7 +207,7 @@ export function bookingChat(db,c,confirm,signing){
   return db.prepare("SELECT id,details FROM trips WHERE day>=? AND json_extract(details,'$.requestId') IS NOT NULL ORDER BY day").all(today()).map(({id,details})=>{
    const j=JSON.parse(details)
    const tomorrow=dayAt(Date.now()/1000,1)
-   const hint=j.day===today()?'Today · verify driver ETA and 30-minute notices':j.day===tomorrow?'Tomorrow · confirm collection window this afternoon':''
+   const hint=j.day===today()?'Today · verify driver ETA and 30-minute notices':j.day===tomorrow?(updateDue(j)?'Tomorrow · check chat and send the three-hour window once in Moves':'Tomorrow · send the three-hour window this afternoon or evening'):''
    return [j.day,j.invoice,'Confirmed in Team',hint,j.window,j.confirmation||'Check WhatsApp',c.writer?.status(id)?.state||'Check DocuSeal and Google in Moves'].filter(Boolean).join(' · ')
   })
  }

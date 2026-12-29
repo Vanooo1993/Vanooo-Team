@@ -203,7 +203,9 @@ test('Direct Reviews checks the private quote, collects details, requires verifi
  assert.equal((await call('quickVerify',funds)).s,409)
  assert.deepEqual(actions,['sealPreview','sealApprove','writerPreview','writerApprove'])
  assert.equal(sent.length,2)
- assert.match(sent[1],/07:30–10:30/)
+ assert.match(sent[0],/morning collection · same-day delivery/)
+ assert.match(sent[1],/Collection: morning/)
+ assert.doesNotMatch(sent.join(' '),/07:30|10:30/)
  assert.match(chat.notices()[0],/Confirmed in Team/)
  assert.equal(desk.list().length,0)
  assert.equal(details({fromQuote:'NR1 1AA'},'NR1 1AA').from,undefined)
@@ -220,7 +222,7 @@ test('Move pack preserves addresses, postcode fields, counts and agreed terms',(
  assert.equal(sealValues({fields:[{name:'Date',type:'text'}]},{Date:'day'},job).Date,'03/02/2032')
  assert.deepEqual(checks(job.inventory),['1 sofa','chairs · 1 of 2','chairs · 2 of 2','3 seater sofa'])
  const msg=confirmation(job,'2032-02-02')
- for(const part of ['09:30–12:30','30 minutes','£195.00','Ground → First','A team of movers','20 metres','Move Details'])assert.ok(msg.includes(part))
+ for(const part of ['Collection: morning','three-hour collection window','30 minutes','£195.00','Ground → First','A team of movers','20 metres','Move Details'])assert.ok(msg.includes(part))
  assert.doesNotMatch(msg,/cash|undefined/)
  assert.doesNotMatch(confirmation({...job,extras:'Pack desk',paid:26000},job.day),/Not including|to be paid|day before/)
 })
@@ -292,4 +294,33 @@ test('Only the admin can recover a stalled sheet and recovery cannot queue calen
  assert.equal((await call('sheet')).ok,false)
  await call('report','Google saved')
  assert.equal(action(true),409);assert.equal(writer.status('id').state,'Google saved')
+})
+
+import {period,windowMessage,bookingAnswer} from './src/timing.js'
+import {compose} from './src/compose.js'
+import {openings} from './src/availability.js'
+test('Only the separate day-before update shares a three-hour window, from noon UK in summer and winter',()=>{
+ for(const [day,noon] of [['2032-01-10','2032-01-09T12:00:00Z'],['2032-07-10','2032-07-09T11:00:00Z']]){
+  const job={day,window:'12:00–15:00',total:10000,paid:2500,crew:2,from:'Origin',to:'Destination',inventory:'Desk'}
+  const at=Date.parse(noon)
+  assert.match(bookingAnswer(job,at-1),/afternoon/)
+  assert.doesNotMatch(bookingAnswer(job,at-1),/12:00|15:00/)
+  assert.equal(windowMessage(job,at-1),'')
+  assert.match(windowMessage(job,at),/12:00–15:00 UK time/)
+  assert.match(bookingAnswer(job,at+7*3600000),/12:00–15:00/)
+  assert.equal(windowMessage(job,at+86400000),'')
+  assert.equal(windowMessage({...job,window:'12:00–14:30'},at),'')
+  assert.doesNotMatch(confirmation(job,day),/12:00|15:00|evening before/)
+ }
+ assert.equal(period('11:30–14:30'),'morning')
+ assert.equal(period('12:00–15:00'),'afternoon')
+})
+test('Availability and AI replies do not promise clock times',()=>{
+ const ctx={incoming:{receivedUK:'2032-02-01',relativeMoveDate:'2032-02-03',body:'Are you available?'},history:[]}
+ const result=compose({record:{},reply:'We can collect between 9 and 12.'},ctx)
+ assert.doesNotMatch(result.text,/between 9 and 12/)
+ const busy=['Transit','Luton'].map(v=>[v,'2032-02-03T07:00','2032-02-03T13:00'])
+ const reply=openings(()=>({fresh:true,start:'2032-02-01',end:'2032-02-05',busy}),ctx,result).text
+ assert.match(reply,/afternoon/)
+ assert.doesNotMatch(reply,/13:00|16:00/)
 })

@@ -389,7 +389,7 @@ test('Operational status returns labels only and distinguishes setup from live s
  assert.equal(items.find(r=>r[0]==='DocuSeal')[2],'Configured')
  assert.ok(!JSON.stringify(items).includes('never expose'))
 })
-test('A verified collection window is returned only for a uniquely matched customer booking',async t=>{
+test('An early timing question gets the period only for a uniquely matched booking',async t=>{
  const f=fixture(t)
  await f.enable()
  await f.inbound('I need a removal quote NR1 1AA to CB1 2AB')
@@ -399,7 +399,8 @@ test('A verified collection window is returned only for a uniquely matched custo
  const add=id=>f.db.prepare("INSERT INTO trips VALUES(?,?,?,0,'{}')").run(id,date,JSON.stringify({requestId:'synthetic',invoice:'demo',phone:sender,window:'07:00–10:00',day:date}))
  add('first')
  await f.inbound('When is my move?')
- assert.match(f.sent.at(-1).text.body,/07:00–10:00/)
+ assert.match(f.sent.at(-1).text.body,/morning.*same day/)
+ assert.doesNotMatch(f.sent.at(-1).text.body,/07:00|10:00/)
  add('other')
  await f.inbound('When is my move?')
  assert.equal(f.row().hold,true)

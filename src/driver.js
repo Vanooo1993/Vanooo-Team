@@ -1,3 +1,4 @@
+import {period,timingNote} from './timing.js'
 export const reviewURL='https://g.page/r/CZMjwJpdzx-xEBE/review'
 export const movesURL='https://pristine-blueviolet-manatee-98.hostingersite.com/control/moves'
 export function postcode(address){
@@ -26,11 +27,11 @@ export function confirmation(j,day){
  const extras=j.extras||j.message?.match(/^Additional services · (.+)$/m)?.[1]
  const method={Cash:' cash',Bank:' by bank transfer',Card:' by card'}[j.method]||''
  const team=['Driver only — you’ll load and unload','1 mover'][Number(j.crew)]||'A team of movers'
- const timing=day<j.day?'We’ll confirm your expected arrival window during the late afternoon on the day before your move. ':''
+ const collection=period(j.window)
  const driver=j.driver==='__PRIVATE_LABEL_1__'&&/^44\d{10}$/.test('__PRIVATE_OWNER_NUMBER__')?'Driver Number: +__PRIVATE_OWNER_NUMBER__\nDriver Name: '+j.driver.slice(0,4):''
  return ['Just to confirm the details of your upcoming move with us:', '📦 Move Details:',
  'Date: '+new Date(j.day).toLocaleDateString('en-GB',{timeZone:'UTC',dateStyle:'long'}),
- 'Arrival Time: '+j.window+'. '+timing+'We’ll also let you know 30 minutes before we arrive.',
+ 'Collection: '+(collection||'period to be confirmed')+'. '+timingNote(j,day)+' We’ll also let you know 30 minutes before we arrive.',
  'Delivery Time: Same day','Collection Address: '+full(j.from),'Delivery Address: '+full(j.to),
  access&&'From/To Floors: '+access,'Items to Move: '+j.inventory,
  '🚚 Team & Vehicles:\nNumber of Vans: 1\nNumber of Movers: '+team,driver,

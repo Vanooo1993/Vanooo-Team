@@ -10,7 +10,7 @@ export async function analyse(context,c,testing=false,customer=false){
  const guide=await readGuide(c)
  const comparison=packageAnswer(context,guide)
  if(comparison)return grounded(comparison,guide)
- const result=await request(c,{instructions:(testing?(customer?customerIntake:instructions+intake):'')+(customer?liveRules+rules.replace('private WhatsApp test assistant','WhatsApp removals assistant'):rules)+guide,input:JSON.stringify(context),max_output_tokens:3400,text:{format:{type:'json_schema',name:'vanooo',strict:true,schema:obj({...(testing?{metrics,quoteReady:{type:'boolean'}}:{}),silent:{type:'boolean'},evidence:{type:'array',items:{type:'string'}},reply:{type:'string'},review:{type:'boolean'},record:testing?quoteRecord:record})}}})
+ const result=await request(c,{instructions:'For every customer, keep clock times internal. At enquiry or booking, discuss morning or afternoon collection only, with same-day delivery. Do not repeat precise times as promises. The team sends a separate three-hour collection window the afternoon or evening before the move. Never infer a slot. Record a requested time as a preference only. '+(testing?(customer?customerIntake:instructions+intake):'')+(customer?liveRules+rules.replace('private WhatsApp test assistant','WhatsApp removals assistant'):rules)+guide,input:JSON.stringify(context),max_output_tokens:3400,text:{format:{type:'json_schema',name:'vanooo',strict:true,schema:obj({...(testing?{metrics,quoteReady:{type:'boolean'}}:{}),silent:{type:'boolean'},evidence:{type:'array',items:{type:'string'}},reply:{type:'string'},review:{type:'boolean'},record:testing?quoteRecord:record})}}})
  const a=JSON.parse(result.text)
  for(const k of fields)a.record[k]=a.record[k].slice(0,k==='inventory'?1800:420)
  if(testing){

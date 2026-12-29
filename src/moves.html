@@ -152,7 +152,12 @@ function draw(d){
  })
  add(c,'small',j.confirmation||'Check WhatsApp before sending')
  button(c,'Preview full confirmation',()=>alert(j.preview))
- wa(c,j,'Open WhatsApp draft',j.preview)
+ wa(c,j,'Booking confirmation draft',j.preview)
+ if(j.windowDraft){
+  add(c,'p','Tomorrow’s collection · '+j.window+' UK time')
+  add(c,'small','Check the latest route, crew and chat. Send this once if the customer hasn’t already received the window.')
+  wa(c,j,'Three-hour window draft',j.windowDraft)
+ }
  if(j.canRepair&&j.external&&(j.external.state.startsWith('Sheet check - ')||j.external.state==='Events created · check sheet'||j.external.state==='Processing'&&Date.now()-j.external.at>900000)){
   button(c,'Reconcile booking sheet',async()=>{
    if(!confirm('Check '+j.invoice+' against existing calendar events and fill a missing row only? No new events or messages.'))return
