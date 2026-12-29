@@ -1,3 +1,5 @@
+import {requests} from './requests.js'
+import {memory} from './memory.js'
 import {approvals} from './approvals.js'
 import {schedule} from './availability.js'
 import {reception} from './reception.js'
@@ -108,6 +110,7 @@ export function controls(c,root=tmpdir()){
  const queue=pricing(c,{db,get,run,access:review.access,owner,services:c.quoteServices||quotationServices(c)})
  const inbox=reception(db,queue)
  inbox.schedule=schedule(db,sync)
+ if(c.APP_SECRET)inbox.bookings=requests({db,tx,owner,store:memory(dir,c,'booking-requests')})
  const trips=moves(db,review.access,{...c,sync,writer,inbox,botStatus:()=>liveBot?.status(),reserve:()=>liveBot?.reserveTest(),backup:()=>({...copies?.status(),persistent})})
  if(persistent)copies=snapshots(db,dir)
  const chatTest=practice({...c,schedule:inbox.schedule},k=>tester(k)||review.access(k),queue)
@@ -170,6 +173,11 @@ export function controls(c,root=tmpdir()){
   })
   if(ok)cookie(token,trustedSeconds)
  }
+ const restore=path.match(/^\/control\/booking-review\/([a-f0-9-]{36})\/(\d+)$/)
+ if(restore){
+  if(!review.access(key)?.admin||!inbox.bookings)return send(403,{})
+  return send(inbox.bookings.restore(restore[1],Number(restore[2]))?201:409,{})
+ }
  if(path.startsWith('/control/pricing/'))return queue.handle(req,res,path,key,send,bot)
  if(path.startsWith('/control/reviews/'))return review.handle(req,res,path,key,send)
  const actor=get('SELECT name FROM bindings WHERE k=?',key)?.name||(ownerBrowser(key)?'__PRIVATE_LABEL_1__':'Previously paired device')
@@ -195,7 +203,11 @@ export function controls(c,root=tmpdir()){
  const testers=new Set(Object.keys(c.team||{}).filter(isTester).map(scope))
  for(const guest of guests)if(isGuest(guest))testers.add(scope(guest))
  for(const chat of chats)chat.tester=testers.has(chat.k)
- send(200,{...status(),pricing:queue.list(key),reviews:review.list(key),quoteReady:!c.quoteToken||!!c.quoteToken(),named:!!review.access(key),actor,staff:staff(),chats,found,shared:sharedEnabled(),canRestart:ownerBrowser(key),events:db.prepare('SELECT id,at,action FROM events ORDER BY id DESC LIMIT 6').all(),delivery:bot.status(),answer:bot.details().answer})
+ let bookings=[]
+ if(review.access(key)&&inbox.bookings){
+  try{bookings=inbox.bookings.list()}catch{bookings=null}
+ }
+ send(200,{...status(),bookings,pricing:queue.list(key),reviews:review.list(key),quoteReady:!c.quoteToken||!!c.quoteToken(),named:!!review.access(key),actor,staff:staff(),chats,found,shared:sharedEnabled(),canRestart:ownerBrowser(key),events:db.prepare('SELECT id,at,action FROM events ORDER BY id DESC LIMIT 6').all(),delivery:bot.status(),answer:bot.details().answer})
  }
  const testStatus=()=>{
   const staff=Object.keys(c.team||{}).filter(n=>isTester(n)&&n!==owner)
