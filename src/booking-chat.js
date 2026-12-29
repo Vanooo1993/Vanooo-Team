@@ -35,9 +35,12 @@ export function details(d,body){
  const next={...d}
  const lines=body.split(/[\n;]+/).map(clean).filter(Boolean)
  for(const raw of lines){
-  const line=raw.replace(/^(?:(?:full )?(?:billing )?name|my name is|collection(?: address)?|pickup|delivery(?: address)?|from|to)\s*[:\-]?\s+/i,'')
+  const line=raw.replace(/^(?:collection(?: address)?|pickup|delivery(?: address)?|from|to)\s*[:\-]?\s+/i,'')
   if(!postcode(line)){
-   if(!next.name&&fullName(line)&&!/^(?:no|not|wrong|change|it is|i am|please|do |my |i |we |can |is |the |i’m|that |sorry|wait|hi |hey )/i.test(line)&&!/(?:please|proceed|book|yes|thank|help|confirm|cancel|change|what|can you|hello|paid|affordable|standard)\b/i.test(line))next.name=line
+   // Remove the entire introduction before checking the name, including
+   // "is" so it can never become part of the invoice.
+   const name=line.replace(/^(?:(?:hi|hello|yes)[,!]? )?(?:my )?(?:full )?(?:billing )?name(?: is|['’]s)?(?: *[:\-] *| +)/i,'').replace(/[.!]+$/,'').trim()
+   if(!next.name&&fullName(name)&&!/^(?:no|not|wrong|change|it is|i am|please|do|my|i|we|can|is|the|i’m|that|sorry|wait|hi|hey|name|full name|billing name|full billing name)\b/i.test(name)&&!/(?:please|proceed|book|yes|thank|help|confirm|cancel|change|what|can you|hello|paid|affordable|standard)\b/i.test(name))next.name=name
    continue
   }
   if(!next.from&&address(line,d.fromQuote))next.from=address(line,d.fromQuote)

@@ -181,8 +181,15 @@ test('Direct Reviews checks the private quote, collects details, requires verifi
  assert.equal(desk.list()[0].quick.delivery,'delivered')
  const inbound=s=>chat.incoming(s,()=>true,'mock-in')
  assert.match(await inbound('YES'),/full billing name/)
- assert.match(await inbound('Example Person\n5 Test Lane NR1 1AA\n4 Test Road ZZ1 1ZZ'),/full delivery address/)
- assert.match(await inbound('4 Test Road CB1 2AB'),/reply YES/)
+ const remaining=await inbound('My full name is Jamie Example')
+ assert.doesNotMatch(remaining,/full billing name/i)
+ assert.match(remaining,/full collection address/)
+ assert.equal(desk.list()[0].quick.name,'Jamie Example')
+ assert.match(await inbound('5 Test Lane NR1 1AA\n4 Test Road ZZ1 1ZZ'),/full delivery address/)
+ const summary=await inbound('4 Test Road CB1 2AB')
+ assert.match(summary,/Bill to: Jamie Example\n/)
+ assert.match(summary,/reply YES/)
+ assert.equal(desk.list()[0].plan,undefined)
  assert.match(await inbound('YES'),/check the invoice status/)
  const r=desk.list()[0]
  assert.ok(r.plan)
@@ -363,4 +370,15 @@ test('Automatic proposal uses the larger planning allowance without changing pri
  assert.throws(()=>suggest(20.01),/Moves/)
  cal.busy=[['Luton','2032-01-03T00:00','2032-01-04T00:00']]
  assert.throws(()=>suggest(8),/slot/)
+})
+
+test('Invoice replies accept conversational billing names without overwriting known details',()=>{
+ const pending={name:'',from:'Collection',to:'Delivery'}
+ for(const text of ['Jamie Example','My full name is Jamie Example.','my name is Jamie Example','Full billing name: Jamie Example','My full billing name is Jamie Example','Yes, my full name is Jamie Example!',"My name’s Jamie Example",'Name:Jamie Example']){
+  assert.deepEqual(details(pending,text),{...pending,name:'Jamie Example'})
+ }
+ for(const text of ['My full name is','My full name is Happy','My full name is not available','My full name is Jamie Example?','Please send the invoice','My full name is Jamie Example please book']){
+  assert.deepEqual(details(pending,text),pending)
+ }
+ assert.equal(details({...pending,name:'Example Person'},'My full name is Jamie Example').name,'Example Person')
 })
