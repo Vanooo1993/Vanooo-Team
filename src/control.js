@@ -287,7 +287,8 @@ export function controls(c,root=tmpdir()){
   try{calls={...inbox.recorder.status(),rows:inbox.calls.list()}}catch{calls={unavailable:true}}
  }
  const services=viewer?.admin?serviceStatus(c,sync,writer,db,copies):undefined
- send(200,{...status(),services,calls,customer,bookings,bookingNotices,pricing:queue.list(key),reviews:review.list(key),quoteReady:!c.quoteToken||!!c.quoteToken(),named:!!viewer,actor,staff:staff(),chats,found,shared:sharedEnabled(),canRestart:ownerBrowser(key),events:db.prepare('SELECT id,at,action FROM events ORDER BY id DESC LIMIT 6').all(),delivery:bot.status(),answer:bot.details().answer})
+ const jobRates=viewer?.admin?{fuel:0.50,wage:8,whole:[20],extra:[10,15,20]}:undefined
+ send(200,{...status(),jobRates,services,calls,customer,bookings,bookingNotices,pricing:queue.list(key),reviews:review.list(key),quoteReady:!c.quoteToken||!!c.quoteToken(),named:!!viewer,actor,staff:staff(),chats,found,shared:sharedEnabled(),canRestart:ownerBrowser(key),events:db.prepare('SELECT id,at,action FROM events ORDER BY id DESC LIMIT 6').all(),delivery:bot.status(),answer:bot.details().answer})
  }
  const testStatus=()=>{
   const staff=Object.keys(c.team||{}).filter(n=>isTester(n)&&n!==owner)
