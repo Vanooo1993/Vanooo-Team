@@ -111,7 +111,7 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
  answer=result.review?'review':'model'
  text=result.text
  updated={record:result.record,review:result.review,history:[...ctx.history,{...ctx.incoming,sent:text}].slice(-18)}
- if(to===owner&&gate?.inbox&&allowed())try{updated.job=gate.inbox.pair(response,result,saved)}catch{answer='quote-review'}
+ if(to===owner&&gate?.inbox&&allowed())try{updated.job=gate.inbox.pair(response,result,saved,to)}catch{answer='quote-review'}
  }catch(err){
  answer='fallback'
  text=handoff(/[ء-ي]/.test(body))
