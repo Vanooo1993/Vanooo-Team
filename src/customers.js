@@ -678,5 +678,5 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    if(start)await drain(item.id)
   }
  }
- return {list,mode,handle,action,receive,drain,receipt,windowTicket,hasConversation,resumeCalls}
+ return {list,mode,handle,action,receive,drain,receipt,windowTicket,hasConversation,resumeCalls,hasThread:n=>read().some(r=>r.phone===n)}
 }

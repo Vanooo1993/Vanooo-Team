@@ -105,20 +105,19 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,speech=tran
     rows.some(x=>x.phone===r.phone&&x.id!==id&&clock()-x.at<day))return
    if(!verified){r.delivery='Waiting for approved WhatsApp template · nothing sent';return}
    r.delivery='Checking WhatsApp delivery · do not resend'
-   return {to:r.phone,code:r.code}
+   return {to:r.phone}
   })
   if(!target)return
   let mid
   try{
    const res=await transport('https://graph.facebook.com/v27.0/__PRIVATE_PHONE_ID__/messages',verified.token,
-    {messaging_product:'whatsapp',to:target.to,type:'template',template:{name:'vanooo_quote_after_call',language:{code:verified.language},
-     components:[{type:'body',parameters:[{type:'text',text:target.code}]}]}})
+    {messaging_product:'whatsapp',to:target.to,type:'template',template:{name:'vanooo_quote_after_call',language:{code:verified.language}}})
    mid=res.messages?.[0]?.id
    if(mid)own(mid)
   }catch{}
   change(rows=>{
    const r=rows.find(x=>x.id===id)
-   if(!r||r.stage==='Closed')return
+   if(!r||r.stage!=='Check details')return
    if(mid){r.mid=hash(mid);r.delivery='Invitation accepted by WhatsApp · awaiting delivery'}
    else r.delivery='Delivery unknown · check WhatsApp before further contact'
   })
@@ -128,7 +127,7 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,speech=tran
   if(!read().some(r=>r.phone===to&&r.mid===hash(mid)))return
   change(rows=>{
    const r=rows.find(x=>x.phone===to&&x.mid===hash(mid))
-   if(!r||r.stage==='Closed'||r.receipt==='read'||r.receipt==='delivered'&&status!=='read')return
+   if(!r||r.stage!=='Check details'||r.receipt==='read'||r.receipt==='delivered'&&status!=='read')return
    r.receipt=status
    r.delivery=status==='failed'?'Invitation failed · check recipient and SMS permission':'Invitation '+status+' on WhatsApp'
   })
@@ -151,10 +150,11 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,speech=tran
   const rows=read(),matches=rows.filter(r=>r.phone===phone&&r.stage!=='Closed')
   if(matches.length!==1)return
   const r=matches[0]
-  if(keyword&&(!r.automatic||r.delivery||!r.code||stamp-r.at>3600000||clock()-stamp>1800000))return
+  if(keyword&&(!r.automatic||r.smsAt||!r.code||(!r.mid&&stamp-r.at>3600000)||clock()-stamp>1800000))return
   if(!r.draft||(!keyword&&r.code!==token)||r.stage!=='Check details'||stamp<r.at||clock()-r.at>=day)return
   delete r.code
   r.stage='Continued on WhatsApp'
+  delete r.delivery
   store.save({rows})
   return {day:r.day,facts:r.facts,draft:r.draft}
  }

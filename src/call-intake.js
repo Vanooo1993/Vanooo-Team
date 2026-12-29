@@ -82,18 +82,18 @@ export async function extractCall(c,transcript,at){
 }
 
 // A call is never an inbound WhatsApp message. Open a fresh conversation
-// only with the exact approved utility template and a single invitation code.
+// only with the exact approved utility template for a requested follow-up.
 export const templateName='vanooo_quote_after_call'
-export const templateText='Thank you for calling Vanooo Removals about your quotation. To check the move details and continue on WhatsApp, please reply MOVE {{1}}. If you didn’t request this, ignore this message.'
+export const templateText='Thank you for calling Vanooo Removals about your quotation. Please reply to this message so we can check your move details.'
 export async function verifiedTemplate(c,fetcher=fetch){
  const token=c.replyToken?.()||c.WA_PILOT_TOKEN
  if(!token)return
  const url='https://graph.facebook.com/v27.0/__PRIVATE_ACCOUNT_ID__/message_templates?name='+templateName+'&fields=name,status,category,language,components'
  const res=await fetcher(url,{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(10000)})
- if(!res.ok)return
+ if(!res.ok)throw Error('Unable to verify template')
  const body=await res.json()
  const normalize=s=>String(s||'').replace(/’/g,"'").replace(/\s+/g,' ').trim()
- const template=body.data?.find(t=>t.name===templateName&&t.status==='APPROVED'&&t.category==='UTILITY'&&['en_GB','en_US','en'].includes(t.language)&&
+ const template=body.data?.find(t=>t.name===templateName&&t.status==='APPROVED'&&t.category==='UTILITY'&&t.language==='en'&&
   t.components?.length===1&&t.components[0].type==='BODY'&&normalize(t.components[0].text)===normalize(templateText))
  if(!template)return
  return {token,language:template.language}
