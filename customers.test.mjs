@@ -900,7 +900,7 @@ test('Inbound MOVE may precede the recording, with no duplicate, stale or opted-
 import {callDesk as phoneDesk,callReceiver as phoneReceiver} from './src/call-desk.js'
 import {transcribe as speechToText} from './src/voice.js'
 import {Readable as AudioStream} from 'node:stream'
-test('Recorder to transcription, missing detail, simulated inbound MOVE and one WhatsApp response through the customer inbox',async t=>{
+test('Recorder to transcription, missing detail, simulated inbound greeting and one WhatsApp response through the customer inbox',async t=>{
  const memory=()=>{let state={};return {load:()=>structuredClone(state),save:s=>{state=structuredClone(s)}}}
  const clock=()=>f.cfg.now,tx=fn=>fn()
  let heard=0
@@ -927,7 +927,7 @@ test('Recorder to transcription, missing detail, simulated inbound MOVE and one 
   return receiver.receive(req,(status,data)=>({status,data}),'/control/incoming-recording'+suffix)
  }
  const paired=await post(key,'/pair')
- await f.inbound('MOVE')
+ await f.inbound('Hello!')
  assert.equal(f.sent.length,0)
  assert.equal((await post(paired.data.token)).status,201)
  assert.equal((await post(paired.data.token)).status,200)

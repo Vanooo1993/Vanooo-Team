@@ -14,7 +14,7 @@ import {quotationServices} from './quotation.js'
 import {post} from './meta.js'
 import {formFacts} from './facts.js'
 import {dayAt} from './dates.js'
-import {triage,safeReply,explicitChoice} from './customer-intent.js'
+import {triage,safeReply,explicitChoice,callOpener} from './customer-intent.js'
 import {hash,prepareQuote,customerFile,adjusted,envelopes,delivered,forBooking,kinds} from './customer-quote.js'
 
 const hour=3600000,week=168*hour
@@ -369,7 +369,7 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    if(!claim('customer-in:'+ref))return
    const rows=read()
    let row=rows.find(r=>r.key===key)
-   const keyword=/^MOVE$/i.test(raw)&&!row&&rows.length<500&&!booked({phone})&&permit(stamp/1000,phone)&&c.callActive?.(phone,stamp)
+   const keyword=callOpener(raw)&&!row&&rows.length<500&&!booked({phone})&&permit(stamp/1000,phone)&&c.callActive?.(phone,stamp)
    const invitation=/^MOVE [A-F0-9]{12}$/i.test(raw)
    const enquiry=(keyword||invitation)&&!row&&rows.length<500&&permit(stamp/1000,phone)&&c.callDesk?.match(phone,raw,stamp)
    if(invitation&&!enquiry)return
@@ -656,10 +656,14 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
     const row=find(item.id)
     if(!row?.waitCall)return
     if(!waiting(row)||clock()-row.last>1800000||!c.callActive?.(row.phone,row.last)){
-     patch(row.id,r=>{delete r.waitCall;r.hold=true;r.flag='Check the call and WhatsApp'})
+     patch(row.id,r=>{
+      delete r.waitCall
+      if(/^move$/i.test(r.history[0]?.body||'')){r.hold=true;r.flag='Check the call and WhatsApp'}
+      else r.flag='No matching call · check WhatsApp'
+     })
      return
     }
-    const enquiry=c.callDesk.match(row.phone,'MOVE',row.last)
+    const enquiry=c.callDesk.match(row.phone,row.history[0].body,row.last)
     if(!enquiry)return
     patch(row.id,r=>{
      delete r.waitCall

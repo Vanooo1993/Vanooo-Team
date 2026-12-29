@@ -127,7 +127,7 @@ test('Only a real reply with the right mobile and invitation links a call once',
  assert.ok(code)
  assert.equal(a.desk.match('447700900124','MOVE '+code,now),undefined)
  assert.equal(a.desk.match('447700900123','MOVE '+code,now-500),undefined)
- assert.equal(a.desk.match('447700900123','yes',now),undefined)
+ assert.equal(a.desk.match('447700900123','MOVE 000000000000',now),undefined)
  assert.equal(a.desk.match('447700900123','MOVE '+code,now).facts.inventory,'one sofa')
  assert.equal(a.desk.match('447700900123','MOVE '+code,now),undefined)
 })
@@ -209,5 +209,15 @@ test('SMS reservation is one-time, channel-specific, fresh and never from a manu
   }
   assert.equal(desk.finishSms(id),mode==='ok')
   assert.equal(desk.finishSms(id),false)
+ }
+})
+test('An ordinary word or greeting links only a fresh call with the same sender',async()=>{
+ for(const word of ['Hi','Hello!', 'yes', 'Sofa', 'مرحبا','Good afternoon','👋','quote','MOVE']){
+  const a=setup()
+  await a.add()
+  for(const bad of ['no','STOP!','cancel','refund','I need a quote for my sofa','help','urgent','wrong number','لا','password','123456'])assert.equal(a.desk.match('447700900123',bad,now),undefined,bad)
+  assert.equal(a.desk.match('447700900111',word,now),undefined)
+  assert.equal(a.desk.match('447700900123',word,now)?.facts.inventory,'one sofa',word)
+  assert.equal(a.desk.match('447700900123',word,now),undefined)
  }
 })

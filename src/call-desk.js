@@ -1,5 +1,6 @@
 import {readFileSync} from 'node:fs'
 import {createHash,randomUUID,randomBytes,timingSafeEqual} from 'node:crypto'
+import {callOpener} from './customer-intent.js'
 import {number} from './commands.js'
 import {audioFormat,transcribe} from './voice.js'
 import {post} from './meta.js'
@@ -48,7 +49,7 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,speech=tran
   const rows=read()
   return rows.filter(r=>r.stage!=='Closed').map(row=>{
   const {id,at,phone,stage,facts,missing,draft,code,received,channel,delivery}=row
-  return {smsEligible:smsEligible(rows,row),smsReserved:!!row.smsAt&&!row.smsDone,
+  return {automatic:!!row.automatic,smsEligible:smsEligible(rows,row),smsReserved:!!row.smsAt&&!row.smsDone,
   id,at,phone,channel,delivery,stage:stage==='Analysing'&&clock()-received>240000?'Check recording':stage,facts,missing,draft,
   code:clock()-at<day&&stage==='Check details'?code:undefined
   }
@@ -142,10 +143,10 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,speech=tran
   })
  }
  // Called inside the normal WhatsApp inbound transaction. Require both a
- // real message from the same number and the exact short-lived invitation.
+ // recent automatic call or an exact invitation code, always from its original number.
  function match(phone,body,stamp){
   const token=/^MOVE ([A-F0-9]{12})$/i.exec(body)?.[1]?.toUpperCase()
-  const keyword=/^MOVE$/i.test(body)
+  const keyword=callOpener(body)
   if((!keyword&&!token)||excluded(phone)||blocked(phone))return
   const rows=read(),matches=rows.filter(r=>r.phone===phone&&r.stage!=='Closed')
   if(matches.length!==1)return

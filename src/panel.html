@@ -1287,7 +1287,7 @@ function showCalls(info){
  list.replaceChildren()
  const rows=info.rows||[]
  $('callsSummary').textContent='Phone enquiries · '+rows.length
- $('callSource').textContent=info.unavailable?'Call review unavailable.':(info.ready?(info.completed?(Date.now()-info.completed>900000?'Drive scan overdue. Last completed ':'Drive scan completed ')+clock(info.completed)+'.':info.last?'Drive connected. Waiting for a completed scan.':'Waiting for the first Drive check.'):'Automatic recording input is not connected.')+(info.unmatched?' '+info.unmatched+' recent recordings need a number or a file check.':'')+' For a new enquiry, ask the caller to send MOVE to our WhatsApp from the same number during the call or within one hour of its start. With Drive and customer replies enabled, Team waits up to 30 minutes for the recording. Check unmatched calls here.'
+ $('callSource').textContent=info.unavailable?'Call review unavailable.':(info.ready?(info.completed?(Date.now()-info.completed>900000?'Drive scan overdue. Last completed ':'Drive scan completed ')+clock(info.completed)+'.':info.last?'Drive connected. Waiting for a completed scan.':'Waiting for the first Drive check.'):'Automatic recording input is not connected.')+(info.unmatched?' '+info.unmatched+' recent recordings need a number or a file check.':'')+' For a new enquiry, ask the caller to send a word such as “Hi” to our WhatsApp from the same number during the call or within one hour of its start. With Drive and customer replies enabled, Team waits up to 30 minutes for the recording. Check unmatched calls here.'
  for(const r of rows){
   const card=customerNode(list,'section','','estimateCard')
   customerNode(card,'small',clock(r.at)+' · '+r.stage)
@@ -1312,7 +1312,8 @@ function showCalls(info){
    })
    if(r.smsEligible)smsAction('Reserve SMS follow-up','reserve-sms')
    if(r.smsReserved)smsAction('Mark SMS submitted','finish-sms')
-   if(r.code&&!r.delivery)copy('Copy WhatsApp invitation','Thank you for calling Vanooo Removals. To continue your quotation on WhatsApp, open https://wa.me/__PRIVATE_BUSINESS_NUMBER__?text=MOVE%20'+r.code+' and send the prepared message today.')
+   if(r.automatic&&r.code&&!r.delivery&&Date.now()-r.at<3600000)copy('Copy WhatsApp invitation','Thank you for calling Vanooo Removals. To continue your quotation, please send us a quick hello from this number at https://wa.me/__PRIVATE_BUSINESS_NUMBER__?text=Hi')
+   else if(r.code&&!r.delivery)copy('Copy WhatsApp invitation','Thank you for calling Vanooo Removals. To continue your quotation on WhatsApp, open https://wa.me/__PRIVATE_BUSINESS_NUMBER__?text=MOVE%20'+r.code+' and send the prepared message today.')
   }else if(r.stage!=='Analysing')customerNode(card,'small','Review the original call and existing messages before taking action.')
   customerButton(card,'Close entry',async()=>{
    if(!confirm('Close this entry and remove its draft from Reviews?'))return
