@@ -226,6 +226,14 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 #loadResult p{margin:6px 0}
 #loadResult .jobWarn{color:#8b3617;font-weight:600}
 @media(max-width:410px){#loadForm .jobGrid{grid-template-columns:1fr}}
+#promoDesk{padding:0;border:0;box-shadow:none;background:transparent}
+#promoDesk:has(#promoTool[hidden]){display:none}
+#promoTool summary{color:var(--brand);font-size:18px;font-weight:700}
+#promoTool label{display:block;font-weight:600;margin:14px 0 6px;font-size:14px;min-width:0}
+#promoTool :is(input,select){width:100%;display:block;margin-top:5px;border:1px solid var(--line);border-radius:10px;font-weight:400;min-height:44px;padding:10px;color:var(--ink);background:white;font-size:16px}
+#promoTool input[readonly]{background:#f7f5fb}
+.promoGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:0 12px}
+#promoNote{font-weight:600;color:var(--brand)}
 </style>
 <nav><header><img alt="" src="/control/icon-180.png"><div>Vanooo Team</div><button id="how" aria-haspopup="dialog">Install app</button><button hidden id="logout">Sign out</button></header></nav>
 <main><small id="release">Vanooo Team · v14</small><h1 id="title">Vanooo Team</h1><small id="updated">Connecting…</small><p id="error" role="alert"></p><div id="alert" role="status"></div>
@@ -373,6 +381,25 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 </form></details>
 </article>
 <article data-screen="activity" id="activityDesk"></article>
+<article data-screen="activity" hidden id="promoDesk">
+<details id="promoTool" hidden>
+<summary>Campaign links</summary>
+<p>Choose where you will post. Copy one link for your advert or bio. No message is sent.</p>
+<div class="promoGrid">
+<label>Channel<select id="promoChannel"></select></label>
+<label>Service<select id="promoService"><option value="house">House move</option><option value="piano">Piano move</option></select></label>
+</div>
+<label>Campaign name<input type="text" id="promoCode" maxlength="45" autocapitalize="none" spellcheck="false" autocomplete="off"></label>
+<small>Use a public name like norwich_local. Keep customer information out of links.</small>
+<label>Website quote form<input readonly id="promo-form"></label>
+<button type="button" id="copy-form">Copy website link</button>
+<label>WhatsApp enquiry<input readonly id="promo-chat"></label>
+<button type="button" id="copy-chat">Copy WhatsApp link</button>
+<p id="promoNote" role="status"></p>
+<small>Website links carry analytics tags. WhatsApp links fill in a message. A source hint appears in Reviews only while a matching message is in the recent conversation. Customers can edit the text.</small>
+</details>
+</article>
+
 <article data-screen="activity"><h2>Chat changes</h2><small>Alerts update while this screen is open.</small><p id="events"></p></article>
 <article data-screen="team"><h2>Team and instructions</h2><p id="team"></p><p>AI Test is a private simulation. If WhatsApp sign-in fails, staff can request test access on the sign-in screen. __PRIVATE_LABEL_1__ can verify the person and send AI LINK TEST __PRIVATE_LABEL_7__ followed by their current request code to the company WhatsApp from his personal number. Replace __PRIVATE_LABEL_7__ with the exact staff name shown above.</p><p>Before using Business Suite, pause the chat and wait for confirmation. WhatsApp manual replies pause GPT only when Meta reports them. Already submitted messages cannot be recalled.</p><p>From your own WhatsApp send AI OFF, AI ON or AI STATUS followed by the full number or an owner-assigned name to Vanooo. AI LIST shows pauses. AI OFF ALL stops all GPT replies. Only __PRIVATE_LABEL_1__ can send AI ON ALL or AI REVOKE ALL. The latter signs out every device.</p></article></div>
 <dialog id="priceEditor" aria-labelledby="priceHeading">
@@ -716,6 +743,64 @@ $('submitReview').onclick=async()=>{
  await action('new',new Blob([JSON.stringify({recipient,title,total1,total2,size:s.size})+'\n',s,a]))
  $('submitReview').disabled=false
 }
+// Channel hints are derived from visible inbound text. They never grant
+// access, change pricing, or assert that a campaign led to a booking.
+const promoChannels=['Facebook','Instagram','TikTok','Nextdoor','LinkedIn','Gumtree','FreeAds','Leaflet']
+function campaignLinks(channel,service,campaign){
+ if(!promoChannels.includes(channel)||!['house','piano'].includes(service)||!/^[a-z][a-z0-9_]{0,44}$/.test(campaign)||/\d{6}/.test(campaign))return null
+ const medium=channel==='Leaflet'?'print':['FreeAds','Gumtree'].includes(channel)?'classified':'social'
+ const form=new URL('https://vanooo.co.uk/'+service+'-removals-norwich')
+ form.search=new URLSearchParams({utm_source:channel.toLowerCase(),utm_medium:medium,utm_campaign:campaign,utm_content:service})
+ form.hash='vn-estimate'
+ const message='Hi Vanooo, I found you on '+channel+' and would like a '+service+' removal quote. ('+campaign+')'
+ return {form:form.href,chat:'https://wa.me/__PRIVATE_BUSINESS_NUMBER__?text='+encodeURIComponent(message)}
+}
+function campaignHint(history){
+ for(const row of [...(history||[])].reverse()){
+  const body=String(row.body||'').trim()
+  const ad=body.match(/^Hi Vanooo, I found you on ([A-Za-z]+) and would like a (house|piano) removal quote\. \(([a-z][a-z0-9_]{0,44})\)$/)
+  if(ad&&promoChannels.includes(ad[1])&&!/\d{6}/.test(ad[3]))return ad[1]+' · '+ad[2]+' · '+ad[3]
+  const site=body.match(/^Hi Vanooo, .{1,240} \((Google Ads|Website) · (House|Piano) removal\)$/)
+  if(site)return site[1]+' · '+site[2].toLowerCase()
+ }
+ return ''
+}
+function setupCampaign(){
+ const channel=$('promoChannel'),service=$('promoService'),code=$('promoCode'),note=$('promoNote')
+ for(const name of promoChannels)channel.add(new Option(name,name))
+ function render(){
+  const links=campaignLinks(channel.value,service.value,code.value)
+  note.textContent=links?'':'Use a short name starting with a lowercase letter. Use only lowercase letters, numbers and underscores. Avoid long numbers.'
+  for(const key of ['form','chat']){
+   $('promo-'+key).value=links?.[key]||''
+   $('copy-'+key).disabled=!links
+  }
+ }
+ for(const input of [channel,service,code])input.oninput=render
+ for(const key of ['form','chat'])$('copy-'+key).onclick=async()=>{
+  const field=$('promo-'+key),url=field.value
+  if(!url)return
+  try{
+   await navigator.clipboard.writeText(url)
+   if(field.value===url)note.textContent=key==='chat'?'WhatsApp link copied.':'Website link copied.'
+  }catch{
+   field.focus();field.select()
+   note.textContent='Link selected. Use Copy on your device.'
+  }
+ }
+ return admin=>{
+  $('promoTool').hidden=!admin
+  $('promoTool').open=false
+  channel.selectedIndex=0;service.selectedIndex=0;code.value='norwich_local'
+  if(admin)render()
+  else{
+   $('promo-form').value=$('promo-chat').value=''
+   note.textContent=''
+  }
+ }
+}
+const resetCampaign=setupCampaign()
+
 // Only projections. No customer state, bids, storage or transport.
 function jobProjection(x,targets){
  const {hours,miles,workers,other,fuel,wage,amount,fee}=x
@@ -729,9 +814,10 @@ function jobProjection(x,targets){
  return {road,labour,cost,floors,net,profit,perHour:down(profit/hours),meets:amount>=floors[0].price}
 }
 let jobSetup=null
-function showJobTool(cfg,force=false){
+function showJobTool(cfg,force=false,keepCampaign=false){
  const tool=$('loadTool'),form=$('loadForm')
  if(!force&&JSON.stringify(jobSetup)===JSON.stringify(cfg))return
+ if(!keepCampaign)resetCampaign(!!cfg)
  jobSetup=cfg
  tool.open=false;tool.hidden=!cfg
  form.reset();$('loadResult').replaceChildren()
@@ -772,14 +858,14 @@ $('loadForm').oninput=e=>{
  const f=e.currentTarget.elements
  if(e.target===f.kind){
   const nextKind=f.kind.value
-  showJobTool(jobSetup,true)
+  showJobTool(jobSetup,true,true)
   $('loadTool').open=true
   f.kind.value=nextKind
  }
  if(e.target===f.basis){f.amount.value='';f.fee.value=''}
  drawJob()
 }
-$('loadClear').onclick=()=>{showJobTool(jobSetup,true);$('loadTool').open=true}
+$('loadClear').onclick=()=>{showJobTool(jobSetup,true,true);$('loadTool').open=true}
 
 // One queue for Activity, the Reviews badge and the WhatsApp action filter.
 // A linked booking already has its own task. Keep exceptions visible.
@@ -1014,6 +1100,8 @@ function showCustomers(info){
   customerNode(card,'small',clock(r.at)+' · '+(r.active?'Reply window open':'Replies held'))
   customerNode(card,'h3',(r.name?r.name+' · ':'')+'+'+r.phone)
   customerNode(card,'strong',[r.state,r.flag!==r.state?r.flag:''].filter(Boolean).join(' · '),needed(r)?'held':'')
+  const origin=info.admin&&campaignHint(r.history)
+  if(origin)customerNode(card,'small','Source in recent message · '+origin)
   if(r.visual)loadCard(card,r.visual)
   if(r.priorVisual){
    const prior=customerNode(card,'details')
