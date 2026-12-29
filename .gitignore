@@ -30,3 +30,6 @@
 !/booking.test.mjs
 
 !/customers.test.mjs
+
+!/calls.test.mjs
+!/src/recordings.gs

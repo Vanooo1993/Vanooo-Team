@@ -1,0 +1,195 @@
+import {readFileSync} from 'node:fs'
+import {createHash,randomUUID,randomBytes,timingSafeEqual} from 'node:crypto'
+import {number} from './commands.js'
+import {audioFormat,transcribe} from './voice.js'
+import {post} from './meta.js'
+import {extractCall,verifiedTemplate} from './call-intake.js'
+
+const day=86400000
+const hash=b=>createHash('sha256').update(b).digest('hex')
+export const maxCallBytes=24000000
+const types=['audio/mp4','audio/mpeg','audio/wav','audio/webm','audio/ogg']
+
+// The contact is supplied by the call source. A transcript cannot set a
+// recipient or open a WhatsApp service window. No call is a payment receipt.
+export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,speech=transcribe,extract=extractCall,allow=()=>false,own=()=>{},template=verifiedTemplate,transport=post}){
+ const read=()=> (store.load().rows||[]).filter(r=>clock()-r.at<7*day)
+ const change=fn=>tx(()=>{
+  const rows=read(),value=fn(rows)
+  store.save({rows})
+  return value
+ })
+ const list=()=>read().filter(r=>r.stage!=='Closed').map(({id,at,phone,stage,facts,missing,draft,code,received,channel,delivery})=>({
+  id,at,phone,channel,delivery,stage:stage==='Analysing'&&clock()-received>240000?'Check recording':stage,facts,missing,draft,
+  code:clock()-at<day&&stage==='Check details'?code:undefined
+ }))
+ const busy=new Set()
+ async function ingest({audio,caller,at,permitted,sourceId},current){
+  if(!current()||permitted!==true)throw Error('permission')
+  const phone=caller===null&&sourceId?'':number(String(caller||''))
+  if((!phone&&!(caller===null&&sourceId))||phone&&excluded(phone)||!Number.isSafeInteger(at)||at>clock()+60000||at<=clock()-7*day)throw Error('details')
+  if(!Buffer.isBuffer(audio)||audio.length<250||audio.length>maxCallBytes||!types.includes(audioFormat(audio)))throw Error('audio')
+  const fingerprint=hash(audio)
+  const ref=sourceId?hash(sourceId):fingerprint
+  if(busy.size>=2)throw Error('busy')
+  const id=randomUUID()
+  const result=change(rows=>{
+   const prev=rows.find(r=>r.fingerprint===fingerprint||r.ref===ref)
+   if(prev){
+    if(prev.phone!==phone||prev.fingerprint!==fingerprint)throw Error('conflict')
+    return {id:prev.id,duplicate:true}
+   }
+   if(rows.length>=150||rows.filter(r=>clock()-r.received<3600000).length>=20)throw Error('busy')
+   const held=!!phone&&(blocked(phone)||rows.some(r=>r.phone===phone&&r.stage!=='Closed'))
+   rows.unshift({id,at,phone,received:clock(),fingerprint,ref,stage:held?'Check existing conversation':'Analysing'})
+   return {id,held}
+  })
+  if(result.duplicate||result.held)return result
+  busy.add(id)
+  let summary
+  try{
+   const transcript=await speech(c.OPENAI_API_KEY,audio,audioFormat(audio))
+   if(!current()||phone&&blocked(phone))throw Error()
+   summary=await extract(c,transcript,at)
+  }catch{summary={stage:'Check recording'}}
+  finally{busy.delete(id)}
+  change(rows=>{
+   const row=rows.find(r=>r.id===id)
+   if(!row||row.stage!=='Analysing')return
+   if(!current()||phone&&blocked(phone)){row.stage='Check existing conversation';return}
+   Object.assign(row,summary)
+   if(summary.draft&&phone)row.code=randomBytes(6).toString('hex').toUpperCase()
+  })
+  if(sourceId&&phone&&summary.channel==='WhatsApp'&&summary.draft&&current()&&allow(phone,at))await invite(id,current)
+  return result
+ }
+ async function invite(id,current){
+  let verified
+  try{verified=await template(c)}catch{}
+  const target=change(rows=>{
+   const r=rows.find(x=>x.id===id)
+   if(!r?.phone||r.delivery||!r.code||r.channel!=='WhatsApp'||r.stage!=='Check details'||!current()||
+    excluded(r.phone)||blocked(r.phone)||!allow(r.phone,r.at)||clock()-r.at>3600000||
+    rows.some(x=>x.phone===r.phone&&x.id!==id&&clock()-x.at<day))return
+   if(!verified){r.delivery='Waiting for approved WhatsApp template · nothing sent';return}
+   r.delivery='Checking WhatsApp delivery · do not resend'
+   return {to:r.phone,code:r.code}
+  })
+  if(!target)return
+  let mid
+  try{
+   const res=await transport('https://graph.facebook.com/v27.0/__PRIVATE_PHONE_ID__/messages',verified.token,
+    {messaging_product:'whatsapp',to:target.to,type:'template',template:{name:'vanooo_quote_after_call',language:{code:verified.language},
+     components:[{type:'body',parameters:[{type:'text',text:target.code}]}]}})
+   mid=res.messages?.[0]?.id
+   if(mid)own(mid)
+  }catch{}
+  change(rows=>{
+   const r=rows.find(x=>x.id===id)
+   if(!r||r.stage==='Closed')return
+   if(mid){r.mid=hash(mid);r.delivery='Invitation accepted by WhatsApp · awaiting delivery'}
+   else r.delivery='Delivery unknown · check WhatsApp before further contact'
+  })
+ }
+ function receipt(to,mid,status){
+  if(typeof mid!=='string'||!mid||!['failed','delivered','read'].includes(status))return
+  if(!read().some(r=>r.phone===to&&r.mid===hash(mid)))return
+  change(rows=>{
+   const r=rows.find(x=>x.phone===to&&x.mid===hash(mid))
+   if(!r||r.stage==='Closed'||r.receipt==='read'||r.receipt==='delivered'&&status!=='read')return
+   r.receipt=status
+   r.delivery=status==='failed'?'Invitation failed · check recipient and SMS permission':'Invitation '+status+' on WhatsApp'
+  })
+ }
+ function close(id){
+  return change(rows=>{
+   const row=rows.find(r=>r.id===id)
+   if(!row)return false
+   row.stage='Closed'
+   delete row.facts;delete row.draft;delete row.missing
+   return true
+  })
+ }
+ // Called inside the normal WhatsApp inbound transaction. Require both a
+ // real message from the same number and the exact short-lived invitation.
+ function match(phone,body,stamp){
+  const token=/^MOVE ([A-F0-9]{12})$/i.exec(body)?.[1]?.toUpperCase()
+  if(!token||excluded(phone)||blocked(phone))return
+  const rows=read(),matches=rows.filter(r=>r.phone===phone&&r.stage!=='Closed')
+  if(matches.length!==1)return
+  const r=matches[0]
+  if(!r.draft||r.code!==token||r.stage!=='Check details'||stamp<r.at||clock()-r.at>=day)return
+  delete r.code
+  r.stage='Continued on WhatsApp'
+  store.save({rows})
+  return {day:r.day,facts:r.facts,draft:r.draft}
+ }
+ return {ingest,list,close,match,receipt}
+}
+
+export async function callBytes(req){
+ const chunks=[]
+ let length=0
+ if(Number(req.headers['content-length'])>maxCallBytes)throw Error('audio')
+ for await(const chunk of req){
+  length+=chunk.length
+  if(length>maxCallBytes)throw Error('audio')
+  chunks.push(chunk)
+ }
+ return Buffer.concat(chunks)
+}
+
+// A trusted company-line recorder can push a completed inbound recording.
+// The separate credential is disabled until a source has been provisioned.
+export function callReceiver(c,desk,config,tx,clock=Date.now){
+ const equal=(a,b)=>!!a&&!!b&&timingSafeEqual(Buffer.from(hash(a),'hex'),Buffer.from(hash(b),'hex'))
+ const status=()=>{
+  const {since,last,unmatched,key}=config.load()
+  return {ready:!!key,since,last,unmatched}
+ }
+ function setup(folder,account,from){
+  if(typeof folder!=='string'||typeof account!=='string'||!/^[a-zA-Z0-9_-]{16,80}$/.test(folder)||!/^[a-zA-Z0-9-]{1,40}$/.test(account)||!c.OPENAI_API_KEY)throw Error('setup')
+  const token=randomBytes(32).toString('hex')
+  const template=readFileSync(new URL('./recordings.gs',import.meta.url),'utf8')
+  tx(()=>{
+   const configData=config.load()
+   if(configData.key)throw Error('connected')
+   const since=Number.isSafeInteger(from)&&from<=clock()&&from>=clock()-86400000?from:clock()
+   config.save({pair:hash(token),expires:clock()+1800000,since})
+  })
+  return template.replace('PAIR_CODE_HERE',token).replace('FOLDER_ID_HERE',folder).replace('SOURCE_HERE',account)
+ }
+ const disconnect=()=>tx(()=>config.save({}))
+ async function receive(req,send,path){
+  const headers=req.headers
+  if(req.method!=='POST'||headers.origin||!/^Bearer [a-f0-9]{64}$/.test(headers.authorization||''))return send(403,{})
+  const incoming=hash(headers.authorization.slice(7))
+  if(path==='/control/incoming-recording/pair')return tx(()=>{
+   const {pair,expires,since}=config.load()
+   if(!equal(pair,incoming)||!(expires>clock()))return send(403,{})
+   const token=randomBytes(32).toString('hex')
+   config.save({key:hash(token),since})
+   return send(200,{token,since})
+  })
+  const authorized=()=>equal(config.load().key,incoming)
+  if(!authorized())return send(403,{})
+  if(path==='/control/incoming-recording/ping')return tx(()=>{
+   const state=config.load()
+   if(!equal(state.key,incoming))return send(403,{})
+   state.last=clock()
+   const count=Number(headers['x-call-unmatched'])
+   if(Number.isSafeInteger(count)&&count>=0&&count<10000)state.unmatched=count
+   config.save(state)
+   return send(200,{ok:true})
+  })
+  if(path!=='/control/incoming-recording'||headers['x-call-line']!=='__PRIVATE_BUSINESS_NUMBER__'||headers['x-call-direction']!=='inbound'||
+    headers['x-call-processing']!=='permitted'||!/^[-A-Za-z0-9._:]{1,128}$/.test(headers['x-call-id']||''))return send(400,{})
+  const at=Number(headers['x-call-at'])
+  if(!Number.isSafeInteger(at)||at<config.load().since||at>clock()+60000||clock()-at>86400000)return send(400,{})
+  try{
+   const result=await desk.ingest({audio:await callBytes(req),caller:headers['x-caller']==='withheld'?null:headers['x-caller'],sourceId:headers['x-call-id'],at,permitted:true},authorized)
+   return send(result.duplicate?200:201,{received:true})
+  }catch(e){return send(e.message==='busy'?429:400,{})}
+ }
+ return {setup,status,disconnect,receive}
+}

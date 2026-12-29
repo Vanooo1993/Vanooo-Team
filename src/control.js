@@ -1,4 +1,5 @@
 import {serviceStatus,confirmationReceipt} from './team-status.js'
+import {callDesk,callReceiver,callBytes} from './call-desk.js'
 import {customers} from './customers.js'
 import {requests} from './requests.js'
 import {memory} from './memory.js'
@@ -130,14 +131,24 @@ export function controls(c,root=tmpdir()){
  const trips=moves(db,review.access,{...c,sync,writer,inbox,botStatus:()=>liveBot?.status(),reserve:()=>liveBot?.reserveTest(),backup:()=>({...copies?.status(),persistent})})
  if(persistent&&c.APP_SECRET){
   copies=snapshots(db,dir)
-  inbox.customers=customers({db,c:{...c,market:queue.compare},store:memory(dir,c,'customer-inbox'),tx,scope,permit,change,claim,own:inbox.own,
+  const excluded=n=>n===phone||n==='__PRIVATE_BUSINESS_NUMBER__'||!!role(n)||isTester(n)||Object.hasOwn(c.team||{},n)
+  const blocked=n=>!!get('SELECT paused FROM gates WHERE k=?',scope(n))?.paused||inbox.customers.hasConversation(n)
+  const allow=(n,at)=>{
+   const mode=inbox.customers.mode(),all=status().all
+   const chat=get('SELECT * FROM gates WHERE k=?',scope(n))
+   return !!(mode.enabled&&at>=mode.changed&&all&&!all.paused&&at>=all.changed&&(!chat||!chat.paused&&at>=chat.changed))
+  }
+  inbox.calls=callDesk({c,store:memory(dir,c,'call-enquiries'),tx,excluded,blocked,allow,own:inbox.own})
+  inbox.recorder=callReceiver(c,inbox.calls,memory(dir,c,'recording-input'),tx)
+  inbox.customers=customers({db,c:{...c,callDesk:inbox.calls,market:queue.compare},store:memory(dir,c,'customer-inbox'),tx,scope,permit,change,claim,own:inbox.own,
    sync,writer,access:review.access,...inbox.bookingTools,
-   excluded:n=>n===phone||n==='__PRIVATE_BUSINESS_NUMBER__'||!!role(n)||isTester(n)||Object.hasOwn(c.team||{},n)})
+   excluded})
  }
  const chatTest=practice({...c,schedule:inbox.schedule},k=>tester(k)||review.access(k),queue)
  async function handle(req,res,path,bot){
  const secure="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; img-src 'self' data:; media-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
  const send=(n,data,html=false)=>{res.writeHead(n,{'Content-Type':html?'text/html; charset=utf-8':'application/json','Content-Security-Policy':secure,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex'});res.end(html?data:JSON.stringify(data))}
+ if(path.startsWith('/control/incoming-recording')&&inbox.recorder)return inbox.recorder.receive(req,send,path)
  if(path==='/control/approved-moves')return writer.receive(req,send)
  if(path==='/control/calendar-in')return sync.receive(req,send)
  if(path==='/control/moves'||path==='/control/track'){
@@ -194,6 +205,35 @@ export function controls(c,root=tmpdir()){
   })
   if(ok)cookie(token,trustedSeconds)
  }
+ if(path.startsWith('/control/calls/')){
+  if(!review.access(key)?.admin||!inbox.calls)return send(403,{})
+  const close=path.match(/^\/control\/calls\/close\/([a-f0-9-]{36})$/)
+  if(close)return send(inbox.calls.close(close[1])?200:409,{})
+  if(path==='/control/calls/setup'||path==='/control/calls/disconnect'){
+   let data=''
+   for await(const chunk of req){data+=chunk;if(data.length>500)return send(400,{})}
+   if(!review.access(key)?.admin)return send(403,{})
+   try{
+    const x=JSON.parse(data)
+    if(x.confirm!==true)return send(400,{})
+    if(path.endsWith('/disconnect')){inbox.recorder.disconnect();return send(200,{ok:true})}
+    return send(200,{script:inbox.recorder.setup(x.folder,x.account,x.from)})
+   }catch{return send(400,{message:'Check the folder, account prefix and connection status.'})}
+  }
+  if(path==='/control/calls/import'){
+   const current=()=>!!review.access(key)?.admin
+   if(req.headers['x-call-processing']!=='permitted')return send(400,{message:'Confirm permission before processing.'})
+   try{
+    const result=await inbox.calls.ingest({audio:await callBytes(req),caller:req.headers['x-caller'],at:Number(req.headers['x-call-at']),permitted:true},current)
+    if(!current())return send(403,{})
+    return send(200,{duplicate:!!result.duplicate})
+   }catch(e){
+    const errors={details:'Check the caller number and date. Use a customer call from the last seven days.',audio:'Use WAV, MP3, M4A, OGG or WebM up to 24 MB.',busy:'Call processing is busy. Try later.',conflict:'This recording is already linked to another number.'}
+    return send(400,{message:errors[e.message]||'Check access and the recording.'})
+   }
+  }
+  return send(404,{})
+ }
  if(path==='/control/customer'&&inbox.customers)return inbox.customers.handle(req,key,send)
  const restore=path.match(/^\/control\/booking-review\/([a-f0-9-]{36})\/(\d+)$/)
  if(restore){
@@ -239,8 +279,12 @@ export function controls(c,root=tmpdir()){
  if(inbox.customers&&viewer){
   try{customer=inbox.customers.list(viewer)}catch{customer={unavailable:true}}
  }
+ let calls
+ if(viewer?.admin&&inbox.calls){
+  try{calls={...inbox.recorder.status(),rows:inbox.calls.list()}}catch{calls={unavailable:true}}
+ }
  const services=viewer?.admin?serviceStatus(c,sync,writer,db,copies):undefined
- send(200,{...status(),services,customer,bookings,bookingNotices,pricing:queue.list(key),reviews:review.list(key),quoteReady:!c.quoteToken||!!c.quoteToken(),named:!!viewer,actor,staff:staff(),chats,found,shared:sharedEnabled(),canRestart:ownerBrowser(key),events:db.prepare('SELECT id,at,action FROM events ORDER BY id DESC LIMIT 6').all(),delivery:bot.status(),answer:bot.details().answer})
+ send(200,{...status(),services,calls,customer,bookings,bookingNotices,pricing:queue.list(key),reviews:review.list(key),quoteReady:!c.quoteToken||!!c.quoteToken(),named:!!viewer,actor,staff:staff(),chats,found,shared:sharedEnabled(),canRestart:ownerBrowser(key),events:db.prepare('SELECT id,at,action FROM events ORDER BY id DESC LIMIT 6').all(),delivery:bot.status(),answer:bot.details().answer})
  }
  const testStatus=()=>{
   const staff=Object.keys(c.team||{}).filter(n=>isTester(n)&&n!==owner)

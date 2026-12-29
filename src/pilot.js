@@ -62,7 +62,10 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
    else {sharedSeen=true;if(c.WA_PILOT_TOKEN)confirm(owner,result)}
   })
  if(field!=='messages')continue
- for(const s of v.statuses||[])if(s)diagnostics.receipt(s)
+ for(const s of v.statuses||[])if(s){
+  diagnostics.receipt(s)
+  if(['delivered','read','failed'].includes(s.status))try{gate?.inbox?.calls?.receipt(s.recipient_id,s.id,s.status)}catch{}
+ }
  for(const s of v.statuses||[])gate?.inbox?.confirmationReceipt?.(s.recipient_id,s.id,s.status)
  for(const s of v.statuses||[])if(ackID&&s.id===ackID&&s.recipient_id===ackFor){
   if(s.status==='failed')receipt='failed'

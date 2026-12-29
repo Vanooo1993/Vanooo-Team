@@ -138,6 +138,7 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    return reply(fresh,thanks(false),ch)
   }
   const ctx=context({record:row.record,history:row.history.filter(h=>h.at>(row.restartAt||0)&&!h.pending&&h.ref!==row.latest).map(({body,sent})=>({body,sent}))},body,row.last/1000)
+  if(row.phoneEnquiry)ctx.phoneEnquiry={day:row.phoneEnquiry.day,facts:row.phoneEnquiry.facts}
   if(row.visual)ctx.visibleItems=describeLoad(row.visual)
   const response=await ai(ctx,c,true,true)
   if(!ch.current()||find(row.id)?.latest!==row.latest)return
@@ -152,7 +153,7 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    try{
     quote=prepareQuote(result.record,response.metrics,randomUUID(),clock(),row.phone)
     const pcs=s=>s.toUpperCase().match(/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/g)?.map(k=>k.replace(/\s/g,''))||[]
-    const mentioned=pcs(row.history.filter(m=>m.at>(row.restartAt||0)).map(m=>m.body).join(' '))
+    const mentioned=pcs([...row.history.filter(m=>m.at>(row.restartAt||0)).map(m=>m.body),...Object.values(row.phoneEnquiry?.facts||{})].join(' '))
     if([quote.move.pickup,quote.move.dropoff].some(v=>pcs(v).length!==1||!mentioned.includes(pcs(v)[0])))throw Error('Check the original postcodes.')
     if(row.visual){
      if(row.visual.manual){hold(row,'Review the photographed load before quoting');return}
@@ -224,6 +225,9 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
     return reply(row,bookingAnswer(j,clock()),ch)
    }
    hold(row,'Existing booking');return
+  }
+  if(row.phoneEnquiry?.first===row.latest&&!attachments.length){
+   return reply(row,row.phoneEnquiry.draft,ch)
   }
   if(attachments.length&&(row.quote||row.proposed||row.bookings?.length)){
    if(spoken&&delivered(row.quote)&&!row.quote.blocked&&!row.bookings?.length&&/^(?:what(?:’s|'s| is) (?:the )?difference between (?:the )?standard and affordable(?: options)?)[?.! ]*$/i.test(spoken)){
@@ -365,19 +369,23 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    if(!claim('customer-in:'+ref))return
    const rows=read()
    let row=rows.find(r=>r.key===key)
+   const invitation=/^MOVE [A-F0-9]{12}$/i.test(raw)
+   const enquiry=invitation&&!row&&rows.length<500&&permit(stamp/1000,phone)&&c.callDesk?.match(phone,raw,stamp)
+   if(invitation&&!enquiry)return
    const caption=String(m[kind]?.caption||'').trim()
    const attachment=!raw&&['audio','image','video'].includes(kind)&&!row?.hold&&
     /^\d{1,32}$/.test(m[kind]?.id)&&caption.length<=500&&!privateFields.test(caption)&&!bookingIntent(caption,true)
    const captionTag=caption&&triage(caption,true)
    // A caption asking us to stop takes precedence even when the file is
    // unsupported. A quick "thanks" must not discard an in-flight walkthrough.
-   let tag=raw?triage(raw,!!row?.visual||!!row?.record||!!row?.quote||row?.pending||!!row?.working):
+   let tag=enquiry?'Enquiry':raw?triage(raw,!!row?.phoneEnquiry||!!row?.visual||!!row?.record||!!row?.quote||row?.pending||!!row?.working):
     attention.includes(captionTag)||captionTag==='Non-customer'?captionTag:attachment?'Enquiry':'Attachment for review'
    if(tag==='Acknowledgement'&&(row?.pending||row?.working)&&row.history.some(h=>h.media))tag='Enquiry'
    if(!row&&tag==='Acknowledgement')return
    if(!row){
     if(rows.length>=500&&!attention.includes(tag))return
     row={phone,key,id:randomUUID(),rev:0,history:[],bookings:[],at:clock()}
+    if(enquiry)row.phoneEnquiry={...enquiry,first:ref}
     rows.unshift(row)
    }
    if(row.last>stamp&&!attention.includes(tag)){
@@ -391,7 +399,7 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    row.rate.count++
    const burst=row.history.filter(m=>m.at>=clock()-60000).length
    row.rev++;row.at=clock();row.last=Math.max(row.last||0,stamp);row.latest=ref
-   const body=raw&&!privateFields.test(raw)?raw.slice(0,1800):attachment?'['+kind+'] '+caption:'['+(raw?'Private information':kind)+']'
+   const body=enquiry?'Please continue my phone quotation on WhatsApp.':raw&&!privateFields.test(raw)?raw.slice(0,1800):attachment?'['+kind+'] '+caption:'['+(raw?'Private information':kind)+']'
    row.history=[...row.history,{body,ref,at:stamp}].slice(-14)
    if(attachment&&tag==='Enquiry')row.history.at(-1).media={type:kind,id:m[kind].id}
    if(row.ackPending){row.ackPending=false;row.hold=true;change(key,true,'Team requested')}
@@ -518,6 +526,7 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
      row.priorVisual={visual:visualSummary(row.visual),by:user.name,at:clock()}
      row.restartAt=Math.max(clock(),row.last)
      delete row.visual
+     delete row.phoneEnquiry
      delete row.record
      delete row.proposed
      row.flexible=false
@@ -529,7 +538,7 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
     if(!user.admin||x.confirm!==true||!r.quote||r.optOut||r.bookings.some(b=>b.plan||b.reported)||booked(r))return fail('Reconcile the current booking first.')
     checked(r.id,x,row=>{
      row.archivedQuotes=[...(row.archivedQuotes||[]),{quote:row.quote,bookings:row.bookings,by:user.name,at:clock()}]
-     row.bookings=[];delete row.visual;row.restartAt=clock();delete row.quote;delete row.proposed;delete row.record
+     row.bookings=[];delete row.visual;delete row.phoneEnquiry;row.restartAt=clock();delete row.quote;delete row.proposed;delete row.record
      row.flexible=false
      row.hold=true;row.flag='Prior quote retired · check the chat before releasing'
      change(row.key,true,'Quote retired')
@@ -633,5 +642,6 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
   const ticket=allowed(r)
   return ticket&&[ticket,r.latest,r.rev]
  }
- return {list,mode,handle,action,receive,drain,receipt,windowTicket}
+ const hasConversation=phone=>read().some(r=>r.phone===phone)||booked({phone})
+ return {list,mode,handle,action,receive,drain,receipt,windowTicket,hasConversation}
 }

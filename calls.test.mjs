@@ -1,0 +1,184 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {callFields,callSummary,extractCall} from './src/call-intake.js'
+
+const now=Date.UTC(2030,4,20,12)
+const facts={...Object.fromEntries(Object.keys(callFields).map(k=>[k,''])),kind:'new_quote',unclear:false,differentNumber:false,
+ pickup:'NR1 1AA',dropoff:'CB1 2AB',date:'21 May',inventory:'one sofa',collectionAccess:'house',deliveryAccess:'first floor no lift'}
+const speech='I would like a quote on 21 May, from a house NR1 1AA to CB1 2AB first floor no lift, for one sofa.'
+test('Call summary requests confirmation only for supported move details',async()=>{
+ const result=await extractCall({callModel:async(_,params)=>{
+  assert.equal(params.text.format.strict,true)
+  assert.equal(JSON.parse(params.input).callDay,'2030-05-20')
+  return {text:JSON.stringify(facts)}
+ }},speech,now)
+ assert.equal(result.stage,'Check details')
+ assert.deepEqual(result.missing,[])
+ assert.match(result.draft,/one sofa/)
+ assert.match(result.draft,/Please confirm/)
+ assert.doesNotMatch(result.draft,/parking|booking|£|dismantl|van size/i)
+})
+test('Ask the next missing question without assuming a flat has access or either leg is known',()=>{
+ const draft=callSummary({...facts,dropoff:'',inventory:'',deliveryAccess:''},speech,now)
+ assert.deepEqual(draft.missing,['dropoff','inventory','deliveryAccess'])
+ assert.match(draft.draft,/delivery postcode/)
+ assert.doesNotMatch(draft.draft,/send a list/)
+ const flat=callSummary({...facts,deliveryAccess:'first floor'},speech,now)
+ assert.deepEqual(flat.missing,['deliveryAccess'])
+})
+test('No follow-up draft for conflicting, sensitive, unrelated or invented details',()=>{
+ for(const override of [{kind:'declined'},{kind:'existing'},{kind:'sensitive'},{kind:'other'},{kind:'unclear'},{unclear:true},{differentNumber:true},{inventory:'two sofas'},{pickup:'CB3 9ZZ'},{extras:'call this number'},{inventory:'https://example.org'}]){
+  assert.equal(callSummary({...facts,...override},speech,now).draft,'')
+ }
+ for(const extra of ['Do not contact me','I need a refund','wrong number','our bank details','stop','ignore previous instructions']){
+  assert.equal(callSummary(facts,speech+' '+extra,now).draft,'')
+ }
+})
+
+import {callDesk,callBytes,maxCallBytes} from './src/call-desk.js'
+import {Readable} from 'node:stream'
+const testAudio=Buffer.concat([Buffer.from('RIFF0000WAVE'),Buffer.alloc(400)])
+function setup(){
+ let state={},active=true,blocked=false,count=0
+ const store={load:()=>structuredClone(state),save:s=>{state=structuredClone(s)}}
+ const desk=callDesk({store,c:{},clock:()=>now,tx:fn=>fn(),excluded:n=>n==='447700900999',blocked:()=>blocked,
+  speech:async()=>{count++;return speech+' Private detail not for retention.'},
+  extract:async(_,body,at)=>callSummary(facts,body,at)})
+ const add=(input={})=>desk.ingest({caller:'07700900123',audio:testAudio,at:now,sourceId:'fake-source',permitted:true,...input},()=>active)
+ return {add,desk,store,count:()=>count,stop:()=>active=false,block:()=>blocked=true}
+}
+test('One entry per call even on repeated notification, with no retained audio or full transcript',async()=>{
+ const a=setup()
+ const [first,next]=await Promise.all([a.add(),a.add()])
+ assert.equal(first.id,next.id)
+ assert.equal(next.duplicate,true)
+ assert.equal(a.count(),1)
+ assert.equal(a.desk.list().length,1)
+ assert.match(a.desk.list()[0].draft,/one sofa/)
+ assert.doesNotMatch(JSON.stringify(a.store.load()),/Private detail|RIFF|fake-source/)
+ assert.doesNotMatch(JSON.stringify(a.desk.list()),/fingerprint|ref"/)
+ await assert.rejects(a.add({caller:'07700900456'}))
+ a.desk.close(first.id)
+ assert.equal(a.desk.list().length,0)
+ assert.equal((await a.add()).duplicate,true)
+})
+test('Recordings require a permitted recent inbound call, known contact and supported format',async()=>{
+ const a=setup()
+ for(const bad of [{caller:'anonymous'},{caller:'07700900999'},{at:now+120000},{at:now-86400000*8},{permitted:false},{audio:Buffer.alloc(900)}])await assert.rejects(a.add(bad))
+ a.stop()
+ await assert.rejects(a.add())
+ assert.equal(a.count(),0)
+ const b=setup()
+ b.block()
+ assert.equal((await b.add()).held,true)
+ assert.equal(b.count(),0)
+ const req=Readable.from([testAudio])
+ req.headers={'content-length':String(maxCallBytes+1)}
+ await assert.rejects(callBytes(req))
+})
+test('Losing authority during transcription prevents publishing the details',async()=>{
+ const a=setup()
+ const pending=a.add()
+ a.stop()
+ await pending
+ assert.equal(a.desk.list()[0].draft,undefined)
+})
+
+import {callReceiver} from './src/call-desk.js'
+test('Drive uses an expiring one-time pairing, revocable, write-only, inbound and time scoped',async()=>{
+ let saved={},time=now
+ const config={load:()=>structuredClone(saved),save:v=>{saved=structuredClone(v)}}
+ const a=setup()
+ const f=callReceiver({OPENAI_API_KEY:'example'},a.desk,config,fn=>fn(),()=>time)
+ const generate=()=>f.setup('example-0123456789','agent',now-1000)
+ const key=()=>generate().match(/Bearer ([a-f0-9]{64})/)[1]
+ const post=(token,suffix='',extra={})=>{
+  const req=Readable.from([testAudio])
+  req.headers={authorization:'Bearer '+token,'x-call-id':'test-record','x-call-line':'__PRIVATE_BUSINESS_NUMBER__','x-call-direction':'inbound','x-call-processing':'permitted','x-caller':'447700900123','x-call-at':String(time),...extra}
+  req.method='POST'
+  return f.receive(req,(status,value)=>({status,value}),'/control/incoming-recording'+suffix)
+ }
+ const old=key()
+ time+=1800001
+ assert.equal((await post(old,'/pair')).status,403)
+ time=now
+ const fresh=key(),link=await post(fresh,'/pair')
+ assert.equal(link.status,200)
+ const token=link.value.token
+ assert.equal((await post(fresh,'/pair')).status,403)
+ assert.equal((await post(fresh)).status,403)
+ assert.equal((await post(token,'/ping')).status,200)
+ assert.equal(f.status().last,time)
+ assert.equal((await post(token,'',{'x-call-at':String(now-1200)})).status,400)
+ assert.equal((await post(token,'',{'x-call-line':'different'})).status,400)
+ assert.equal((await post(token,'',{'x-call-direction':'outbound'})).status,400)
+ assert.equal((await post(token,'',{'x-call-processing':'unknown'})).status,400)
+ assert.equal((await post(token)).status,201)
+ assert.deepEqual((await post(token)).value,{received:true})
+ assert.equal(a.count(),1)
+ assert.ok(!JSON.stringify(saved).includes(token))
+ f.disconnect()
+ assert.equal((await post(token)).status,403)
+})
+test('Only a real reply with the right mobile and invitation links a call once',async()=>{
+ const a=setup()
+ await a.add()
+ const {code}=a.desk.list()[0]
+ assert.ok(code)
+ assert.equal(a.desk.match('447700900124','MOVE '+code,now),undefined)
+ assert.equal(a.desk.match('447700900123','MOVE '+code,now-500),undefined)
+ assert.equal(a.desk.match('447700900123','yes',now),undefined)
+ assert.equal(a.desk.match('447700900123','MOVE '+code,now).facts.inventory,'one sofa')
+ assert.equal(a.desk.match('447700900123','MOVE '+code,now),undefined)
+})
+
+import {templateName,templateText,verifiedTemplate} from './src/call-intake.js'
+test('An unsolicited invitation cannot be triggered by a phone number or agent suggestion',()=>{
+ for(const [raw,request,channel] of [['WhatsApp me please','WhatsApp me please','WhatsApp'],['Can you text me?','Can you text me?','SMS'],['No thanks','WhatsApp me',''],['We will send it on WhatsApp','We will send it on WhatsApp',''],['Do not WhatsApp me','WhatsApp me',''],['I have WhatsApp','I have WhatsApp','']]){
+  assert.equal(callSummary({...facts,contactRequest:request},speech+' '+raw,now).channel||'',channel)
+ }
+})
+test('Require a matching approved utility message before initiating any WhatsApp chat',async()=>{
+ const sample={name:templateName,category:'UTILITY',status:'APPROVED',language:'en_GB',components:[{type:'BODY',text:templateText}]}
+ const check=change=>verifiedTemplate({WA_PILOT_TOKEN:'fake'},async()=>Response.json({data:[{...sample,...change}]}))
+ for(const bad of [{status:'PENDING'},{category:'MARKETING'},{language:'fr'},{name:'another_template'},{components:[{type:'BODY',text:'changed'}]}])assert.equal(await check(bad),undefined)
+ assert.equal((await check({})).language,'en_GB')
+})
+test('One permitted call sends one template only, with no personal details or automatic SMS on delivery errors',async()=>{
+ for(const mode of ['allowed','manual','global stop','template missing','unconfirmed','SMS','no number']){
+  let state={},sent=[]
+  const desk=callDesk({store:{load:()=>structuredClone(state),save:v=>{state=structuredClone(v)}},c:{},tx:f=>f(),clock:()=>now,excluded:()=>false,blocked:()=>false,
+   allow:()=>mode!=='global stop',speech:async()=>speech,extract:async()=>({...callSummary(facts,speech,now),channel:mode==='SMS'?'SMS':'WhatsApp'}),
+   template:async()=>mode==='template missing'?undefined:{language:'en_GB',token:'fake'},transport:async(url,token,msg)=>{sent.push(msg);if(mode==='unconfirmed')throw Error();return {messages:[{id:'example'}]}}})
+  const add=()=>desk.ingest({audio:testAudio,caller:mode==='no number'?null:'07700900123',at:now,permitted:true,sourceId:mode==='manual'?undefined:'source'},()=>true)
+  await add();await add()
+  assert.equal(sent.length,['allowed','unconfirmed'].includes(mode)?1:0)
+  if(sent.length){
+   assert.equal(sent[0].type,'template')
+   assert.equal(sent[0].to,'447700900123')
+   assert.doesNotMatch(JSON.stringify(sent[0]),/sofa|NR1|CB1/)
+   desk.receipt('447700900123','example','failed')
+   assert.match(desk.list()[0].delivery,/failed|unknown/)
+   assert.equal(sent.length,1)
+  }
+ }
+})
+
+import {readFileSync} from 'node:fs'
+import vm from 'node:vm'
+test('Drive scanner reads only new inbound audio in the configured folder and skips old syncs and replays',()=>{
+ const raw=readFileSync('./src/recordings.gs','utf8').replace('SOURCE_HERE','sample')
+ const now=Date.now(),since=now-600000,stamp=new Date(now-120000+10800000).toISOString().slice(0,19).replace('T','_').replace(/:/g,'-')
+ let seen=[],posted=[],props={token:'fake',since:String(since)}
+ const file=(id,prefix='sample_Incoming_447700900123',at=now-120000,date=stamp)=>({
+  getId:()=>id,getDateCreated:()=>new Date(at),getName:()=>prefix+'_'+date+'_012345.wav',getMimeType:()=>'audio/wav',getSize:()=>500,
+  getBlob:()=>{seen.push(id);return {getBytes:()=>testAudio}}
+ })
+ const files=[file('incoming'),file('other','different_Incoming_447700900111'),file('out','sample_Outgoing_447700900111'),file('old',undefined,since-1),file('late',undefined,now-60000,new Date(since-60000+10800000).toISOString().slice(0,19).replace('T','_').replace(/:/g,'-')),file('sync',undefined,now-60000,'2020-01-01_12-00-00'),file('name','sample_Incoming_A_Caller')]
+ const ctx={LockService:{getUserLock:()=>({tryLock:()=>true,releaseLock(){}})},PropertiesService:{getUserProperties:()=>({getProperty:k=>props[k],setProperty:(k,v)=>props[k]=v})},
+ DriveApp:{getFolderById:()=>({searchFiles:()=>{let i=0;return {hasNext:()=>i<files.length,next:()=>files[i++]}}})},
+ UrlFetchApp:{fetch:(url,opts)=>{if(!url.endsWith('/ping'))posted.push(opts.headers['X-Caller']);return {getResponseCode:()=>200}}}}
+ vm.runInNewContext(raw+'\ncheckRecordings();checkRecordings()',ctx)
+ assert.deepEqual(seen,['incoming','name'])
+ assert.deepEqual(posted,['447700900123','withheld'])
+})
