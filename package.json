@@ -9,5 +9,5 @@
     "test": "node --test navigation.test.mjs release.test.mjs delivery.test.mjs pricing.test.mjs",
     "start": "node server.js"
   },
-  "dependencies": {"express": "5.3.0"}
+  "dependencies": {"@ffmpeg/core": "0.12.10", "express": "5.3.0"}
 }

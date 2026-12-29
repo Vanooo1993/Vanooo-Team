@@ -1842,7 +1842,10 @@ function toggle(b,g){
 function render(){
  if(!data)return
  const q=$('q').value.toLowerCase().trim(),filter=$('filter').value
- const rows=[{...data.chat,name:'Personal test',tail:'__PRIVATE_LABEL_10__'},...data.chats].filter(g=>(!filter||filter===String(g.paused))&&(found?g.k===found:!q||[g.name,g.label,g.tail].some(x=>x&&x.toLowerCase().includes(q))))
+ const rows=[{...data.chat,name:'Personal test',tail:'__PRIVATE_LABEL_10__'},...data.chats.map(g=>{
+  const stage=data.customer?.rows?.find(r=>r.key===g.k)?.state
+  return stage?{...g,label:[g.label,stage].filter(Boolean).join(' · ')}:g
+ })].filter(g=>(!filter||filter===String(g.paused))&&(found?g.k===found:!q||[g.name,g.label,g.tail].some(x=>x&&x.toLowerCase().includes(q))))
  const stamp=JSON.stringify([rows,online,data.all.paused,data.customer?.enabled])
  if(stamp===prev)return
  prev=stamp
@@ -1897,6 +1900,7 @@ async function request(path='status',body,tab){
  if(data&&data.actor!==d.actor)forgetTest()
  data=d;online=true;view()
  if(d.testOnly){$('updated').textContent=d.actor+' · Test access only';return}
+ if(/^#(?:review|(?:inventory|quote)-[a-f0-9-]{36})$/.test(location.hash)){location.replace('/control/moves'+location.hash);return}
  showReviews(d)
  showActivity(d)
  $('priceTool').hidden=!Array.isArray(d.pricing)

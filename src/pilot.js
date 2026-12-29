@@ -1,5 +1,5 @@
 import {openings} from './availability.js'
-import {photo} from './reception.js'
+import {photo,video,voiceNote} from './reception.js'
 import {context,compose,handoff} from './compose.js'
 import {draft} from './draft.js'
 import {memory} from './memory.js'
@@ -74,11 +74,11 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
   if(!v.group_id&&!m.group_id&&(!m.to||m.to==='__PRIVATE_BUSINESS_NUMBER__')&&!m.from_me&&m.from!==phone&&m.from!=='__PRIVATE_BUSINESS_NUMBER__')gate?.inbox?.customers?.receive(m)
   continue
  }
- const image=m.from===owner&&c.productionStorage&&m.type==='image'&&m.image?.id
+ const image=m.from===owner&&c.productionStorage&&['audio','video','image'].includes(m.type)&&m[m.type]?.id
  if((m.from!==owner&&!gate?.role(m.from)&&!gate?.isTester?.(m.from))||(!image&&(m.type!=='text'||typeof m.text?.body!=='string'))||!m.id||m.group_id||v.group_id||m.from===phone)continue
  const age=Date.now()/1000-Number(m.timestamp)
  if(!Number.isFinite(age)||age>180||age< -30)continue
- let body=image?'Photo '+String(m.image.caption||'').slice(0,500):m.text.body.trim().slice(0,1800)
+ let body=image?'Unconfirmed '+m.type+' '+String(m[m.type].caption||'').slice(0,500):m.text.body.trim().slice(0,1800)
  if(!body)continue
  const reply=gate?.command(body,m)
  if(typeof reply==='string'){if(reply&&c.WA_PILOT_TOKEN)confirm(m.from,reply);continue}
@@ -114,7 +114,7 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
  else{
  state='analysing'
  try{
- if(image)body+=' '+await photo(m,c)
+ if(image)body+=' '+await (m.type==='audio'?voiceNote(image,c):m.type==='video'?video(image,c):photo(m,c))
  const ctx=context(saved,body,Number(m.timestamp))
  const booking=to===owner&&!image&&allowed()&&gate?.inbox?.bookings?.capture({body,ref,job:saved.job})
  const response=await Promise.resolve(ai(ctx,c,to===owner&&!!gate?.inbox)).catch(err=>{
@@ -131,7 +131,7 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
  answer=result.review?'review':'model'
  text=result.text
  updated={record:result.record,review:result.review,history:[...ctx.history,{...ctx.incoming,sent:text}].slice(-18)}
- if(to===owner&&gate?.inbox&&allowed())try{updated.job=booking?saved.job:gate.inbox.pair(response,result,saved,to)}catch{answer='quote-review'}
+ if(to===owner&&!image&&gate?.inbox&&allowed())try{updated.job=booking?saved.job:gate.inbox.pair(response,result,saved,to)}catch{answer='quote-review'}
  }catch(err){
  answer='fallback'
  text=handoff(/[ء-ي]/.test(body))
