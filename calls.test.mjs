@@ -182,3 +182,12 @@ test('Drive scanner reads only new inbound audio in the configured folder and sk
  assert.deepEqual(seen,['incoming','name'])
  assert.deepEqual(posted,['447700900123','withheld'])
 })
+test('Plain MOVE only matches a fresh automatic recording from that sender',async()=>{
+ for(const opts of [{},{sourceId:null},{at:now-3600001}]){
+  const a=setup()
+  await a.add(opts)
+  assert.equal(a.desk.match('447700900124','MOVE',now),undefined)
+  assert.equal(!!a.desk.match('447700900123','move',now),!Object.keys(opts).length)
+  assert.equal(a.desk.match('447700900123','MOVE',now),undefined)
+ }
+})

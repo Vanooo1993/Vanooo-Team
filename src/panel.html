@@ -1064,7 +1064,7 @@ function showCalls(info){
  list.replaceChildren()
  const rows=info.rows||[]
  $('callsSummary').textContent='Phone enquiries · '+rows.length
- $('callSource').textContent=info.unavailable?'Call review unavailable.':(info.ready?(info.last?'Drive last checked '+clock(info.last)+'.':'Waiting for the first Drive check.'):'Automatic recording input is not connected.')+(info.unmatched?' '+info.unmatched+' recent recordings need a number or a file check.':'')+' Only clear WhatsApp requests can receive an approved invitation. Check the delivery status before following up.'
+ $('callSource').textContent=info.unavailable?'Call review unavailable.':(info.ready?(info.last?'Drive last checked '+clock(info.last)+'.':'Waiting for the first Drive check.'):'Automatic recording input is not connected.')+(info.unmatched?' '+info.unmatched+' recent recordings need a number or a file check.':'')+' For a new enquiry, ask the caller to send MOVE to our WhatsApp from the same number during the call or within one hour of its start. With Drive and customer replies enabled, Team waits up to 30 minutes for the recording. Check unmatched calls here.'
  for(const r of rows){
   const card=customerNode(list,'section','','estimateCard')
   customerNode(card,'small',clock(r.at)+' · '+r.stage)
