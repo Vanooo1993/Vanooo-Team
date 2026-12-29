@@ -13,22 +13,36 @@ const inputs=Object.fromEntries(Object.entries(metrics.properties).map(([key,v])
 Object.assign(inputs,{miles:67,minutes:71,beds:2,wardrobes:2,boxes:7,largePack:4,bedTasks:1})
 const refs=estimate(move,inputs)
 const approval={standard:refs.standard.total,affordable:refs.affordable.total,confirm:true}
+const guide=[
+ '## 4. Send approved quotations',
+ '### Standard message for a bedroom-based initial estimate','```txt',
+ 'Hi [Name], it’s [Your Name] from Vanooo Removals.',
+ 'Initial estimate (Ref: [00]) for a [ ]-bedroom house.',
+ 'Could you send an item list?', 'Thank you.', 'Kind regards,','Name/ Vanooo Removals','```',
+ '### Standard message for an itemised private estimate','```txt','Standard estimate for your listed items.','```',
+ '### Affordable message for every Affordable quotation','```txt','Affordable option attached.',
+ 'This does not include furniture protection. Damage due to the absence of protective wrapping would not be covered by our insurance.',
+ 'Please tell us which option suits you best.','```'
+].join('\n')
 function fixture(t,{failAt=0,uploadFails=false,failMessage='',options={}}={}){
  const db=new DatabaseSync(':memory:')
  t.after(()=>db.close())
  const run=(s,...v)=>db.prepare(s).run(...v),get=(s,...v)=>db.prepare(s).get(...v)
- const calls=[],id=randomUUID(),state={active:true,uploadFails}
+ const calls=[],id=randomUUID(),state={active:true,uploadFails,guide,captions:[]}
  const services={
   async upload(bytes,kind){if(state.uploadFails)throw Error();return kind+'-media'},
-  async send(to,media,kind){calls.push([to,media,kind]);if(failAt===calls.length)throw Error(failMessage);return kind+'-receipt'}
+  async send(to,media,kind,caption){state.captions.push(caption);calls.push([to,media,kind]);if(failAt===calls.length)throw Error(failMessage);return kind+'-receipt'}
  }
  const makePDFs=()=>[Buffer.from('Standard'),Buffer.from('Affordable')]
  const access=key=>state.active&&key==='owner'?{admin:true,op:'synthetic'}:{admin:false}
- const queue=pricing(options,{db,get,run,access,services,owner,makePDFs})
+ const queue=pricing(options,{db,get,run,access,services,owner,makePDFs,guideReader:async()=>state.guide})
  const save=()=>queue.update(id,move,true,{refs:JSON.stringify(refs),files:makePDFs()})
  save()
  const {rev}=queue.status(id)
  const act=async(action,body={},key='owner')=>{
+  if(['approve-send','resend-messages'].includes(action)&&!Object.hasOwn(body,'proof')){
+   body={...body,proof:(await act('messages'))[1]?.proof||'stale'}
+  }
   const req=Readable.from([JSON.stringify(body)])
   const path='/control/pricing/'+(['calculate','observe'].includes(action)?'':id+'/'+rev+'/')+action
   const res={writeHead(){},end(bytes){return [200,bytes]}}
@@ -64,7 +78,7 @@ test('Only the owner can confirm the current pair after both previews, with no r
  const results=await Promise.all([act('approve-send',approval),act('approve-send',approval)])
  assert.deepEqual(results.map(r=>r[0]).sort(),[200,409])
  assert.deepEqual(calls,[[owner,'Standard-media','Standard'],[owner,'Affordable-media','Affordable']])
- assert.equal(queue.list('owner')[0].delivery,'Accepted by WhatsApp')
+ assert.equal(queue.list('owner')[0].delivery,'Accepted with messages')
 })
 test('A replaced quote cannot send from a stale preview',async t=>{
  const {act,preview,calls,save}=fixture(t)
@@ -379,7 +393,7 @@ test('Owner edits create a new PDF revision, preserve automatic prices and inval
  assert.deepEqual(row.opened,[])
  assert.equal((await act('approve-send',approval))[0],409)
  assert.equal((await act('edit-totals',totals))[0],409)
- const next=(action,body={})=>queue.handle(Readable.from([JSON.stringify(body)]),{writeHead(){},end(){return [200]}},'/control/pricing/'+id+'/'+change.rev+'/'+action,'owner',(status,data)=>[status,data])
+ const next=async(action,body={})=>queue.handle(Readable.from([JSON.stringify(action==='approve-send'?{...body,proof:(await next('messages'))[1].proof}:body)]),{writeHead(){},end(){return [200]}},'/control/pricing/'+id+'/'+change.rev+'/'+action,'owner',(status,data)=>[status,data])
  assert.equal((await next('approve-send',{...totals,confirm:true}))[0],409)
  await next('standard');await next('affordable')
  assert.equal((await next('approve-send',approval))[0],409)
@@ -437,4 +451,58 @@ test('Rejection before the first document explains how to reopen the chat',async
  assert.match(message.error,/Nothing sent.*reopen/)
  assert.equal(queue.list('owner')[0].delivery,null)
  assert.equal((await act('approve-send',approval))[0],200)
+})
+test('Only the reviewed Notion messages can accompany each private PDF',async t=>{
+ const {act,preview,state,calls,queue}=fixture(t)
+ await preview()
+ assert.equal((await act('messages',{},'staff'))[0],403)
+ const [,draft]=await act('messages')
+ assert.match(draft.captions[0],/^Hi there,.*\n\nStandard estimate/)
+ assert.doesNotMatch(draft.captions[0],/bedroom|\[|Ref:|item list/)
+ assert.equal(draft.captions[1].split('\n\n').length,3)
+ state.guide=guide.replace('Standard estimate','Updated estimate')
+ const confirmed={...approval,proof:draft.proof}
+ assert.equal((await act('approve-send',confirmed))[0],409)
+ state.guide=guide.replace('protective wrapping','missing')
+ assert.equal((await act('approve-send',confirmed))[0],502)
+ assert.equal(calls.length,0)
+ state.guide=guide
+ assert.equal((await act('approve-send',confirmed))[0],200)
+ assert.deepEqual(state.captions,draft.captions)
+ for(const kind of ['Standard','Affordable'])queue.receipt(kind+'-receipt','read')
+ assert.equal((await act('resend-messages',confirmed))[0],409)
+})
+test('Only a fully delivered legacy pair gets one explicit caption resend',async t=>{
+ const {act,preview,queue,id,rev,db,calls}=fixture(t)
+ db.prepare('INSERT INTO priceSends VALUES(?,?,?,?,?,?,?)').run(id,rev,Date.now(),'owner','Accepted by WhatsApp','old1','old2')
+ await preview()
+ queue.receipt('old1','read')
+ assert.equal((await act('resend-messages',approval))[0],409)
+ queue.receipt('old2','delivered')
+ assert.ok(queue.list('owner')[0].canResend)
+ assert.equal((await act('approve-send',approval))[0],409)
+ const attempts=await Promise.all([act('resend-messages',approval),act('resend-messages',approval)])
+ assert.deepEqual(attempts.map(a=>a[0]).sort(),[200,409])
+ assert.equal(calls.length,2)
+ assert.equal(db.prepare('SELECT count(*) n FROM priceSends').get().n,2)
+ assert.equal(queue.list('owner')[0].canResend,false)
+ assert.equal(queue.list('owner')[0].receipts[0],'Accepted, awaiting delivery')
+})
+test('The WhatsApp document payload carries the reviewed caption, never a separate text',async t=>{
+ const {quotationServices}=await import('./src/quotation.js')
+ const {quotationCaptions}=await import('./src/captions.js')
+ const pair=quotationCaptions(guide,{inventory:'3-bedroom house'},'Test','Alex')
+ assert.match(pair[0],/^Hi Alex,.*\n\nInitial estimate for a 3-bedroom house/)
+ assert.doesNotMatch(pair[0],/Ref:|\[/)
+ const posted=[]
+ t.mock.method(globalThis,'fetch',async(url,options)=>{
+  posted.push(JSON.parse(options.body))
+  return {ok:true,json:async()=>({messages:[{id:'unit'}]})}
+ })
+ const api=quotationServices({WA_PILOT_TOKEN:'synthetic'})
+ await assert.rejects(api.send('other','file','Standard',pair[0]))
+ for(const [i,kind] of ['Standard','Affordable'].entries())await api.send(owner,'file'+i,kind,pair[i])
+ assert.equal(posted.length,2)
+ assert.deepEqual(posted.map(m=>m.document.caption),pair)
+ assert.deepEqual(posted.map(m=>m.document.filename),['Vanooo-Standard.pdf','Vanooo-Affordable.pdf'])
 })
