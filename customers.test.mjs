@@ -896,3 +896,47 @@ test('Inbound MOVE may precede the recording, with no duplicate, stale or opted-
  await f.desk.resumeCalls()
  assert.equal(f.sent.length,1)
 })
+
+import {callDesk as phoneDesk,callReceiver as phoneReceiver} from './src/call-desk.js'
+import {transcribe as speechToText} from './src/voice.js'
+import {Readable as AudioStream} from 'node:stream'
+test('Recorder to transcription, missing detail, simulated inbound MOVE and one WhatsApp response through the customer inbox',async t=>{
+ const memory=()=>{let state={};return {load:()=>structuredClone(state),save:s=>{state=structuredClone(s)}}}
+ const clock=()=>f.cfg.now,tx=fn=>fn()
+ let heard=0
+ const speech=async(key,buf,mime)=>speechToText(key,buf,mime,async(url,opts)=>{
+  assert.equal(opts.body.get('file').type,'audio/wav')
+  assert.equal(opts.body.get('file').size,buf.length)
+  heard++
+  return Response.json({text:'Please quote for one sofa from a house NR1 1AA. WhatsApp me please.'})
+ })
+ const c={WA_PILOT_TOKEN:'fake',OPENAI_API_KEY:'example',callActive:()=>true,callModel:async(_,params)=>{
+  assert.match(JSON.parse(params.input).transcript,/one sofa/)
+  return {text:JSON.stringify({kind:'new_quote',unclear:false,differentNumber:false,contactRequest:'WhatsApp me please',inventory:'one sofa',pickup:'NR1 1AA',dropoff:'',date:'',collectionAccess:'house',deliveryAccess:'',extras:''})}
+ }}
+ const desk=phoneDesk({c,clock,tx,store:memory(),speech,excluded:()=>false,blocked:n=>f.desk.hasConversation(n)})
+ c.callDesk=desk
+ const f=fixture(t,{c})
+ await f.enable()
+ const receiver=phoneReceiver(c,desk,memory(),tx,clock)
+ const at=clock(),key=receiver.setup('synthetic-folder-001','test',at).match(/Bearer ([a-f0-9]{64})/)[1]
+ const post=(token,suffix='')=>{
+  const req=AudioStream.from([Buffer.concat([Buffer.from('RIFF0000WAVE'),Buffer.alloc(500)])])
+  req.method='POST'
+  req.headers={authorization:'Bearer '+token,'x-call-id':'mock-call','x-call-direction':'inbound','x-call-line':'__PRIVATE_BUSINESS_NUMBER__','x-call-at':String(at),'x-call-processing':'permitted','x-caller':sender}
+  return receiver.receive(req,(status,data)=>({status,data}),'/control/incoming-recording'+suffix)
+ }
+ const paired=await post(key,'/pair')
+ await f.inbound('MOVE')
+ assert.equal(f.sent.length,0)
+ assert.equal((await post(paired.data.token)).status,201)
+ assert.equal((await post(paired.data.token)).status,200)
+ await f.desk.resumeCalls()
+ await f.desk.resumeCalls()
+ assert.equal(heard,1)
+ assert.equal(f.sent.length,1)
+ assert.equal(f.sent[0].to,sender)
+ assert.match(f.sent[0].text.body,/one sofa/)
+ assert.match(f.sent[0].text.body,/delivery postcode/)
+ assert.equal(desk.list()[0].stage,'Continued on WhatsApp')
+})

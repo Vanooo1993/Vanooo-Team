@@ -68,7 +68,7 @@ export function callSummary(data,raw,at){
  if(!safeReply(draft))return review
  const evidence=normal(data.contactRequest||'').toLowerCase().replace(/[.!?]+$/,'')
  let channel=''
- if(evidence.length>8&&source.includes(evidence)&&!/\b(?:don't|don’t|do not|rather not|no messages|not on whatsapp|not use whatsapp|another number|different number)\b/i.test(raw)){
+ if(evidence.length>=7&&source.split(/[.!?\n]+/).some(s=>s.trim()===evidence)&&!/\b(?:don't|don’t|do not|never|rather not|no messages|no texts?|no sms|not by text|not by sms|not text|not message|not on whatsapp|not use whatsapp|another number|different number)\b/i.test(raw)){
   if(/^(?:(?:please|can you|could you|would you) )?(?:whats?app me|(?:message|send|contact) me(?: (?:the|a) (?:quote|quotation|estimate|details))? (?:on|by|via) whats?app)(?: (?:please|on this number))?$/.test(evidence))channel='WhatsApp'
   if(/^(?:(?:please|can you|could you|would you) )?(?:text me|send me (?:an sms|a text))(?: (?:please|on this number))?$/.test(evidence))channel='SMS'
  }

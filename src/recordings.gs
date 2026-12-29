@@ -38,13 +38,13 @@ function checkRecordings(){
   if(alive!==200)throw Error('Recording input unavailable.')
   const now=Date.now(),start=Math.max(since,now-86400000)
   const cutoff=new Date(start-60000).toISOString().slice(0,19)
-  const files=DriveApp.getFolderById(recordingFolder).searchFiles("trashed = false and createdDate > '"+cutoff+"'")
+  const folder=DriveApp.getFolderById(recordingFolder); let files; try{files=folder.searchFiles("trashed = false and modifiedDate > '"+cutoff+"Z'"); files.hasNext()}catch{files=folder.getFiles()}
   const done=JSON.parse(props.getProperty('received')||'{}')
   for(const id in done)if(done[id]<start)delete done[id]
   let n=0,unmatched=0
   while(files.hasNext()&&n<4){
    const file=files.next(),id=file.getId(),time=file.getDateCreated().getTime()
-   if(time<start||time>now-30000||done[id])continue
+   if(time<start||time>now-30000||done[id]||file.isTrashed())continue
    const name=file.getName()
    if(!name.startsWith(recordingPrefix)||!/^audio\/(?:x-)?wav$/i.test(file.getMimeType()))continue
    const match=/^(.+?)_(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})_[a-z0-9]+\.wav$/i.exec(name.slice(recordingPrefix.length))
