@@ -21,8 +21,10 @@ import {join} from 'node:path'
 export const owner='__PRIVATE_OWNER_NUMBER__',phone='__PRIVATE_PHONE_ID__',account='__PRIVATE_ACCOUNT_ID__'
 const hash=s=>createHash('sha256').update(s).digest('hex')
 const origin='https://pristine-blueviolet-manatee-98.hostingersite.com'
+import {affordableTotal} from './quote-totals.js'
 import {catalogue} from './catalogue.js'
 const page=readFileSync(new URL('./panel.html',import.meta.url),'utf8')
+ .replace('/*quote-discount*/null',()=>affordableTotal.toString())
  .replace('/*team-stock*/{}',()=>JSON.stringify(catalogue).replaceAll('<','\\u003c'))
 const assets=new Map(['app.webmanifest','sw.js','icon-180.png','icon-192.png','icon-512.png','icon-540.png'].map(file=>['/control/'+file,{
  type:file.endsWith('.png')?'image/png':file==='sw.js'?'text/javascript; charset=utf-8':'application/manifest+json',

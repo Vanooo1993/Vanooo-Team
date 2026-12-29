@@ -3,6 +3,7 @@ import {render,previewError,fields,clean} from './quotation.js'
 import {createHash,randomBytes} from 'node:crypto'
 import {number} from './commands.js'
 const digest=b=>createHash('sha256').update(b).digest('hex')
+import {affordableTotal} from './quote-totals.js'
 const validAmount=s=>typeof s==='string'&&/^[1-9]\d{0,5}(?:\.\d{1,2})?$/.test(s)
 export function reviews({db,get,run,tx,ownerBrowser,owner,role,team,seed,notify,services}){
  db.exec(`CREATE TABLE IF NOT EXISTS quotes(
@@ -176,16 +177,21 @@ export function reviews({db,get,run,tx,ownerBrowser,owner,role,team,seed,notify,
     if(!access(k)||source()?.state!==r.state)return send(409,{})
     if(result.issue)return err(422,result.issue.slice(0,500))
     const files=[],prices=[],documents=[]
+    const linked=input.scope!=='affordable'&&result.standard?.total&&Number(result.standard.total)!==Number(base.total1)
+    const mileages=[result.standard,result.affordable].filter(Boolean).map(doc=>doc.roundTripMiles).filter(Boolean)
+    const miles=Number(mileages[0])
+    if(!miles||mileages.some(n=>!/^\d{1,4}(?:\.\d{1,2})?$/.test(n)||Number(n)!==miles))return err(422,'Please include the full home-to-home journey distance in miles in your edit.')
     for(const [i,kind] of ['standard','affordable'].entries()){
      const old=i?base.total2:base.total1
-     if(input.scope!=='both'&&input.scope!==kind){files.push(base[kind]);prices.push(old);documents.push(null);continue}
-     const doc=result[kind],price=doc.total
+     if(!linked&&input.scope!=='both'&&input.scope!==kind){files.push(base[kind]);prices.push(old);documents.push(null);continue}
+     const doc=result[kind],automatic=i===1&&linked
+     const price=automatic?affordableTotal(prices[0]):doc.total
      if(price!==''&&!validAmount(price))return err(422,'State the total for each option in pounds.')
-     if(Number(price)!==Number(old)&&price&&!input.note.replace(/,/g,'').match(/\d+(?:\.\d+)?/g)?.some(n=>Number(n)===Number(price)))return err(422,'Please type or dictate the exact price using digits for each option.')
-     prices.push(price);files.push(render(i?'Affordable':'Standard',doc,price))
+     if(!automatic&&Number(price)!==Number(old)&&price&&!input.note.replace(/,/g,'').match(/\d+(?:\.\d+)?/g)?.some(n=>Number(n)===Number(price)))return err(422,'Please type or dictate the exact price using digits for each option.')
+     prices.push(price);files.push(render(i?'Affordable':'Standard',doc,price,{miles}))
      documents.push(Object.fromEntries(fields.map(f=>[f,clean(doc[f])]).filter(([,t])=>t)))
     }
-    const token=randomBytes(20).toString('hex'),summary=result.summary.slice(0,600)
+    const token=randomBytes(20).toString('hex'),summary=linked?'Updated totals · Standard £'+prices[0]+' · Affordable £'+prices[1]+' (20% less). Review both PDFs.':result.summary.slice(0,600)
     const expires=Date.now()+1800000
     tx(()=>{
     run('DELETE FROM draftContent WHERE token IN (SELECT token FROM previews WHERE op=? AND parent=?)',b.op,id)
