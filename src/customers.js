@@ -68,7 +68,11 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
  }
  function channel(r,guard=()=>true){
   const {id,phone,last}=r,ticket=allowed(r)
-  const current=()=>!!ticket&&guard()&&ticket===allowed(find(id),last)
+  const current=()=>{
+   if(!ticket||!guard())return false
+   const fresh=find(id)
+   return fresh?.latest===r.latest&&ticket===allowed(fresh,last)
+  }
   const token=()=>c.quoteToken?.()||c.replyToken?.()||c.WA_PILOT_TOKEN
   async function dispatch(type,payload){
    const response=await tx(()=>{
@@ -176,7 +180,17 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    }
    return
   }
-  if(booked(row)){hold(row,'Existing booking');return}
+  const matching=jobs(row)
+  if(matching.length){
+   const j=matching.length===1?JSON.parse(matching[0].details):null
+   const exact=j?.requestId&&row.bookings.some(b=>b.plan&&b.id===j.requestId&&b.plan.invoice===j.invoice&&b.plan.day===j.day&&b.plan.phone===row.phone)
+   const asks=/^(?:hi[, ]+)?(?:what (?:time|day|date) (?:are you (?:coming|arriving)|is (?:my |the )?(?:collection|pickup|move|booking))|when (?:are you (?:coming|arriving)|is (?:my |the )?(?:collection|pickup|move|booking))|what(?:’s|s| is) (?:my |the )?(?:arrival|collection) window)(?: please)?[?!. ]*$/i
+   if(exact&&asks.test(body.trim())&&/^\d\d:\d\d–\d\d:\d\d$/.test(j.window)&&
+    j.day>dayAt(clock()/1000)&&!one("SELECT 1 FROM work WHERE json_extract(data,'$.invoice')=? AND json_extract(data,'$.done')=1",j.invoice)){
+    return reply(row,'Your planned collection window is '+j.window+' UK time on '+new Date(j.day+'T12:00:00Z').toLocaleDateString('en-GB',{dateStyle:'long',timeZone:'Europe/London'})+'. We’ll update you about 30 minutes before arrival.',ch)
+   }
+   hold(row,'Existing booking');return
+  }
   const attachments=row.history.filter(m=>m.pending&&m.media)
   if(attachments.length){
    if(attachments.length>3||row.quote||row.bookings?.length){hold(row,'Check attachments');return}
@@ -357,12 +371,14 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    const request=r.bookings?.length?channel(r).desk.list()[0]:null
    const stalled=(r.working||r.pending||r.ackPending)&&clock()-r.at>210000
    const active=!stalled&&!r.ackPending&&!!allowed(r)
+   const staffPause=!!one('SELECT paused FROM gates WHERE k=?',r.key)?.paused
    const confirmed=r.bookings?.some(b=>b.plan&&one("SELECT id FROM trips WHERE json_extract(details,'$.requestId')=?",b.id))
    const expired=clock()-r.last>=23.8*hour&&!r.hold&&!r.closed&&!r.optOut&&!!permit(r.last/1000,r.phone)&&cfg.enabled&&cfg.changed<=r.last
    if(request)result.bookings.push({...request,customerId:r.id,customerRev:r.rev,recipient:r.phone,paused:!active,expired:!!expired})
    const waiting=r.pending||r.working||r.history.at(-1)?.pending
    const state=r.closed?'Closed':r.hold?'Needs team':confirmed?'Booked':request?.plan?'Deposit':request?'Booking request':delivered(q)?'Options delivered':q?.approved?'Check delivery':q?'Price review':waiting?'Processing':r.proposed?'Confirming details':r.flag||'Enquiry'
-   const summary={id:r.id,rev:r.rev,reminder:reminder(r),key:r.key,phone:r.phone,state,at:r.last,active,hold:r.hold,closed:r.closed,flag:r.flag,history:r.history.slice(-6).map(({at,body,sent,status})=>({at,body,sent,status})),name:r.record?.customerName||'',booking:!!request,retirable:!r.bookings?.some(b=>b.plan||b.reported)}
+   const summary={id:r.id,rev:r.rev,staffPause,reminder:reminder(r),key:r.key,phone:r.phone,state,at:r.last,active,hold:r.hold,closed:r.closed,flag:r.flag,history:r.history.slice(-6).map(({at,body,sent,status})=>({at,body,sent,status})),name:r.record?.customerName||'',booking:!!request,retirable:!r.bookings?.some(b=>b.plan||b.reported)}
+   if(staffPause&&!r.hold){summary.hold=true;summary.flag='Chat paused · check WhatsApp'}
    if(stalled){
     summary.flag='Interrupted message · check WhatsApp'
     summary.hold=true

@@ -1,3 +1,4 @@
+import {serviceStatus,confirmationReceipt} from './team-status.js'
 import {customers} from './customers.js'
 import {requests} from './requests.js'
 import {memory} from './memory.js'
@@ -110,6 +111,7 @@ export function controls(c,root=tmpdir()){
  let copies,liveBot
  const queue=pricing(c,{db,get,run,access:review.access,owner,services:c.quoteServices||quotationServices(c)})
  const inbox=reception(db,queue)
+ inbox.confirmationReceipt=(to,mid,status)=>confirmationReceipt(db,to,mid,status)
  inbox.own=mid=>claim('out:'+mid)
  inbox.enabled=()=>!!permit(Date.now()/1000,owner)
  inbox.schedule=schedule(db,sync)
@@ -220,7 +222,8 @@ export function controls(c,root=tmpdir()){
  if(inbox.customers&&review.access(key)){
   try{customer=inbox.customers.list(review.access(key))}catch{customer={unavailable:true}}
  }
- send(200,{...status(),customer,bookings,bookingNotices,pricing:queue.list(key),reviews:review.list(key),quoteReady:!c.quoteToken||!!c.quoteToken(),named:!!review.access(key),actor,staff:staff(),chats,found,shared:sharedEnabled(),canRestart:ownerBrowser(key),events:db.prepare('SELECT id,at,action FROM events ORDER BY id DESC LIMIT 6').all(),delivery:bot.status(),answer:bot.details().answer})
+ const services=review.access(key)?.admin?serviceStatus(c,sync,writer,db,copies):undefined
+ send(200,{...status(),services,customer,bookings,bookingNotices,pricing:queue.list(key),reviews:review.list(key),quoteReady:!c.quoteToken||!!c.quoteToken(),named:!!review.access(key),actor,staff:staff(),chats,found,shared:sharedEnabled(),canRestart:ownerBrowser(key),events:db.prepare('SELECT id,at,action FROM events ORDER BY id DESC LIMIT 6').all(),delivery:bot.status(),answer:bot.details().answer})
  }
  const testStatus=()=>{
   const staff=Object.keys(c.team||{}).filter(n=>isTester(n)&&n!==owner)

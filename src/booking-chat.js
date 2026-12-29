@@ -164,7 +164,7 @@ export function bookingChat(db,c,confirm,signing){
     db.prepare("UPDATE trips SET details=json_set(details,'$.confirmation',?,'$.confirmationMid',?) WHERE id=?").run(status,mid,id)
    }
   }catch{}
-  if(x.manualNotice)db.prepare("UPDATE trips SET details=json_set(details,'$.confirmation',?) WHERE id=?").run(status,id)
+  if(x.manualNotice)try{db.prepare("UPDATE trips SET details=json_set(details,'$.confirmation',?) WHERE id=?").run(status,id)}catch{}
   try{
    const preview=ok(await signing({id,action:'sealPreview'},u,result,current))
    ok(await signing({id,action:'sealApprove',approve:true,hash:preview.hash},u,result,current))

@@ -1,0 +1,29 @@
+import {knowledgeStatus} from './knowledge.js'
+
+export function serviceStatus(c,sync,writer,db,copies){
+ const calendar=sync.view(),credential=c.health?.().token,guide=knowledgeStatus().knowledge
+ const connected=!!writer.connected()
+ const signing=!!db.prepare('SELECT 1 FROM sealConfig23 WHERE id=1').get()
+ const backup=copies?.status()
+ const items=[
+  ['WhatsApp access',['valid','quote-backup-verified'].includes(credential),credential==='quote-backup-verified'?'Backup verified':credential==='valid'?'Verified':'Check access'],
+  ['Notion guide',guide==='ready',guide==='ready'?'Loaded':['checking','waiting'].includes(guide)?'Checking':'Check access'],
+  ['AI access',!!c.OPENAI_API_KEY,c.OPENAI_API_KEY?'Configured':'Missing'],
+  ['Calendar availability',!!calendar.fresh,calendar.fresh?'Current':'Refresh needed'],
+  ['Google Calendar and Sheets',connected,connected?'Connected':'Check sync'],
+  ['DocuSeal',signing,signing?'Configured':'Setup needed']
+ ]
+ if(backup)items.push(['Team database backup',!!backup.ok,backup.ok?'Checked':'Check backup'])
+ return items
+}
+
+// A receipt only changes the exact confirmation sent to this phone. Never
+// touch calendar approvals, quoted amounts, payments or an unrelated move.
+export function confirmationReceipt(db,phone,mid,status){
+ if(typeof mid!=='string'||!mid||typeof phone!=='string'||!/^\d{7,15}$/.test(phone)||!['sent','read','delivered','failed'].includes(status))return
+ const text={sent:'Confirmation sent',read:'Confirmation read',delivered:'Confirmation delivered',failed:'Confirmation failed · check WhatsApp'}
+ db.prepare(`UPDATE trips SET details=json_set(details,'$.confirmation',?,'$.confirmationStatus',?)
+ WHERE json_extract(details,'$.confirmationMid')=? AND json_extract(details,'$.phone')=?
+ AND coalesce(json_extract(details,'$.confirmationStatus'),'') NOT IN ('read','failed')
+ AND (coalesce(json_extract(details,'$.confirmationStatus'),'')!='delivered' OR ?='read')`).run(text[status],status,mid,phone,status)
+}
