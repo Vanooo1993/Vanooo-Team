@@ -1937,6 +1937,8 @@ function openPriceEditor(context,prices,normal,miles,save){
  totalEditor.showModal()
 }
 const approvalIssues=new Map()
+let approvingPair=false
+const reviewTime=stamp=>new Date(stamp).toLocaleString('en-GB',{timeZone:'Europe/London',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit'})+' UK'
 function confirmMessages(item,refs,captions){
  return new Promise(resolve=>{
   const box=document.createElement('dialog')
@@ -1952,8 +1954,12 @@ function confirmMessages(item,refs,captions){
    add('strong',i?'Affordable PDF · £'+refs.affordable.total:'Standard PDF · £'+refs.standard.total)
    add('p',text).style.whiteSpace='pre-wrap'
   })
-  add('button','Cancel').onclick=()=>box.close()
+  const footer=add('div','')
+  footer.style.cssText='position:sticky;bottom:0;background:white;padding:10px 0 max(8px,env(safe-area-inset-bottom));display:flex;gap:8px;flex-wrap:wrap'
+  const cancel=add('button','Cancel')
+  cancel.onclick=()=>box.close()
   const yes=add('button',item.captionResend?'Confirm private resend':'Confirm and send both')
+  footer.append(cancel,yes)
   yes.className='primary'
   yes.onclick=()=>box.close('yes')
   box.onclose=()=>{box.remove();resolve(box.returnValue==='yes')}
@@ -1984,7 +1990,13 @@ function privateSend(card,item,refs,path){
   status.className='sendProgress'
   const title=document.createElement('strong')
   title.textContent=item.receipts?.every(s=>['Delivered','Read'].includes(s))?'Both PDFs delivered':item.receipts?.some(s=>s.startsWith('Failed'))?'Delivery failed for one or more PDFs':item.delivery
+  status.setAttribute('role','status')
   status.append(title)
+  if(item.submittedAt){
+   const time=document.createElement('small')
+   time.textContent='Submitted '+reviewTime(item.submittedAt)
+   status.append(time)
+  }
   item.receipts?.forEach((text,i)=>{
    const line=document.createElement('small')
    line.textContent=(i?'Affordable':'Standard')+' · '+text
@@ -1998,35 +2010,47 @@ function privateSend(card,item,refs,path){
   card.append(info)
   return
  }
+ if(!item.delivery&&item.lastReview){
+  const last=document.createElement('div')
+  last.className='sendProgress'
+  last.textContent='Last check · '+reviewTime(item.lastReview.at)+' · '+item.lastReview.message
+  card.append(last)
+ }
  const pending=['Standard','Affordable'].filter(kind=>!item.opened?.includes(kind.toLowerCase()))
  send.textContent=item.canResend?'Resend both with Notion messages':item.retryBoth?'Retry both failed PDFs':'Approve & send both via WhatsApp'
  send.disabled=pending.length>0||data?.quoteReady===false
  if(pending.length){
-  info.textContent='Not sent. Open '+pending.map(s=>s+' PDF').join(' and ')+' on this device to enable approval.'+(item.openedElsewhere?' Previews on other devices do not count.':'')
+  info.textContent=(item.changed?'PDF updated. Reopen ':'Not sent. Open ')+pending.map(s=>s+' PDF').join(' and ')+' on this device to enable approval.'+(item.openedElsewhere?' Previews on other devices do not count.':'')
  }else if(data?.quoteReady===false)info.textContent='Not sent. The WhatsApp connection is unavailable. Waiting for reconnection.'
- else info.textContent='Ready to approve · Standard £'+refs.standard.total+' · Affordable £'+refs.affordable.total
- if(!item.delivery&&approvalIssues.has(path))info.textContent=approvalIssues.get(path)
+ else info.textContent='Review the messages, then tap Confirm to send · Standard £'+refs.standard.total+' · Affordable £'+refs.affordable.total
+ if(!item.delivery&&!pending.length&&approvalIssues.has(path))info.textContent=approvalIssues.get(path)
  send.onclick=async()=>{
-  if(send.disabled)return
+  if(send.disabled||approvingPair)return
   if(!online){info.textContent='Not sent. Reconnect and refresh Reviews.';return}
+  approvingPair=true
+  approvalIssues.delete(path)
+  let submitted=false
   send.disabled=true
-  info.textContent='Checking both messages in Notion…'
+  info.textContent='Checking the PDFs and both messages in Notion…'
   try{
-   const preview=await fetch(path+'messages',{method:'POST',headers:{'X-Vanooo':'control'},signal:AbortSignal.timeout(18000)})
+   const preview=await fetch(path+'preview-messages',{method:'POST',headers:{'X-Vanooo':'control'},signal:AbortSignal.timeout(18000)})
    const draft=await preview.json()
    if(!preview.ok||!draft.proof){info.textContent=draft.error||'Nothing sent. Refresh Reviews.';send.disabled=false;return}
    if(!await confirmMessages(item,refs,draft.captions)){send.disabled=false;info.textContent='Cancelled. Nothing sent.';return}
-   approvalIssues.delete(path)
+   submitted=true
    info.textContent='Submitting both PDFs with messages…'
    const res=await fetch(path+(item.captionResend?'resend-messages':'approve-send'),{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify({confirm:true,proof:draft.proof,standard:refs.standard.total,affordable:refs.affordable.total}),signal:AbortSignal.timeout(125000)})
    const result=await res.json()
    info.textContent=result.message||result.error||'Refresh Reviews to check the status.'
-   if(!res.ok){
-    if(res.status===502&&info.textContent.startsWith('Nothing sent.'))approvalIssues.set(path,info.textContent)
-    send.disabled=false
-   }
+   if(!res.ok)send.disabled=false
+  }catch{
+   info.textContent=submitted?'Connection lost. Check WhatsApp and refresh Reviews before trying again.':'Could not load the preview. Nothing sent. Try again.'
+   approvalIssues.set(path,info.textContent)
+   send.disabled=submitted
+  }finally{
+   approvingPair=false
    await request()
-  }catch{info.textContent='Connection lost. Check WhatsApp and refresh Reviews before trying again.';await request()}
+  }
  }
  card.append(info,send,note)
 }
@@ -2323,7 +2347,7 @@ async function request(path='status',body,tab){
  showActivity(d)
  $('priceTool').hidden=!Array.isArray(d.pricing)
  const signature=JSON.stringify([d.quoteReady,d.pricing||[]])
- if(signature!==priceSignature&&(!d.pricing||!document.activeElement?.closest('#privateQuotes .comparison input'))){priceSignature=signature;showTestQuotes($('privateQuotes'),d.pricing||[])}
+ if(signature!==priceSignature&&(!approvingPair||!d.pricing)&&(!d.pricing||!document.activeElement?.closest('#privateQuotes .comparison input'))){priceSignature=signature;showTestQuotes($('privateQuotes'),d.pricing||[])}
  if(!working&&waitingForDraft&&editing&&!preview){
  const latest=d.reviews.find(r=>r.id===waitingForDraft.id)?.draft
  if(latest&&latest.token!==waitingForDraft.previous){
