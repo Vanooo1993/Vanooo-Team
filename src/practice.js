@@ -45,7 +45,7 @@ export function practice(c,authorised,queue){
    const turn={...ctx.incoming,sent:result.text}
    const previous=chats.get(key)?.history||[]
    const job=chats.get(key)?.job||randomUUID()
-   let pair
+   let pair=output.packageComparison?chats.get(key)?.pair:undefined
    const ready=output.quoteReady===true&&!output.silent&&complete(result.record)
    if(ready){
     try{
@@ -53,7 +53,7 @@ export function practice(c,authorised,queue){
      pair={id,refs,files:documents(result.record,p),view:{id,session:true,move:JSON.stringify(result.record),refs}}
     }catch{pair={view:{error:true}}}
    }
-   if(user.admin&&queue)queue.update(job,result.record,ready,pair?.files?pair:null)
+   if(user.admin&&queue&&!output.packageComparison)queue.update(job,result.record,ready,pair?.files?pair:null)
    chats.set(key,{job,pair,record:result.record,history:[...previous,{...turn,kind}].slice(-18),until:Date.now()+ttl})
    return send(200,history())
   }catch(err){return send(503,{error:err.message==='knowledge-unavailable'?'guide':'model'})}

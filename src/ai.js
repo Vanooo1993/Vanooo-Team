@@ -1,3 +1,4 @@
+import {packageAnswer} from './packages.js'
 import {metrics,instructions} from './engine.js'
 import {request} from './check.js'
 import {rules,readGuide,grounded} from './knowledge.js'
@@ -7,6 +8,8 @@ const record=obj(Object.fromEntries(fields.map(f=>[f,{type:'string'}])))
 const quoteRecord=obj({...record.properties,customerName:{type:'string'},customerPhone:{type:'string'},collectionAccess:{type:'string'},deliveryAccess:{type:'string'},accessNotes:{type:'string'}})
 export async function analyse(context,c,testing=false){
  const guide=await readGuide(c)
+ const comparison=packageAnswer(context,guide)
+ if(comparison)return grounded(comparison,guide)
  const result=await request(c,{instructions:(testing?instructions+intake:'')+rules+guide,input:JSON.stringify(context),max_output_tokens:3400,text:{format:{type:'json_schema',name:'vanooo',strict:true,schema:obj({...(testing?{metrics,quoteReady:{type:'boolean'}}:{}),silent:{type:'boolean'},evidence:{type:'array',items:{type:'string'}},reply:{type:'string'},review:{type:'boolean'},record:testing?quoteRecord:record})}}})
  const a=JSON.parse(result.text)
  for(const k of fields)a.record[k]=a.record[k].slice(0,k==='inventory'?1800:420)
