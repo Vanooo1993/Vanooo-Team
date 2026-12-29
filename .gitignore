@@ -28,3 +28,5 @@
 !/pricing.test.mjs
 !/packages.test.mjs
 !/booking.test.mjs
+
+!/customers.test.mjs

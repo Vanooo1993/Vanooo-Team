@@ -1,3 +1,4 @@
+import {customers} from './customers.js'
 import {requests} from './requests.js'
 import {memory} from './memory.js'
 import {approvals} from './approvals.js'
@@ -114,7 +115,12 @@ export function controls(c,root=tmpdir()){
  inbox.schedule=schedule(db,sync)
  if(c.APP_SECRET)inbox.bookings=requests({db,tx,owner,store:memory(dir,c,'booking-requests')})
  const trips=moves(db,review.access,{...c,sync,writer,inbox,botStatus:()=>liveBot?.status(),reserve:()=>liveBot?.reserveTest(),backup:()=>({...copies?.status(),persistent})})
- if(persistent)copies=snapshots(db,dir)
+ if(persistent&&c.APP_SECRET){
+  copies=snapshots(db,dir)
+  inbox.customers=customers({db,c,store:memory(dir,c,'customer-inbox'),tx,scope,permit,change,claim,own:inbox.own,
+   sync,writer,access:review.access,...inbox.bookingTools,
+   excluded:n=>n===phone||n==='__PRIVATE_BUSINESS_NUMBER__'||!!role(n)||isTester(n)||Object.hasOwn(c.team||{},n)})
+ }
  const chatTest=practice({...c,schedule:inbox.schedule},k=>tester(k)||review.access(k),queue)
  async function handle(req,res,path,bot){
  const secure="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; img-src 'self' data:; media-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
@@ -175,6 +181,7 @@ export function controls(c,root=tmpdir()){
   })
   if(ok)cookie(token,trustedSeconds)
  }
+ if(path==='/control/customer'&&inbox.customers)return inbox.customers.handle(req,key,send)
  const restore=path.match(/^\/control\/booking-review\/([a-f0-9-]{36})\/(\d+)$/)
  if(restore){
   if(!review.access(key)?.admin||!inbox.bookings)return send(403,{})
@@ -209,7 +216,11 @@ export function controls(c,root=tmpdir()){
  if(review.access(key)&&inbox.bookings){
   try{bookings=inbox.bookings.list();bookingNotices=inbox.bookingChat?.notices()||[]}catch{bookings=null}
  }
- send(200,{...status(),bookings,bookingNotices,pricing:queue.list(key),reviews:review.list(key),quoteReady:!c.quoteToken||!!c.quoteToken(),named:!!review.access(key),actor,staff:staff(),chats,found,shared:sharedEnabled(),canRestart:ownerBrowser(key),events:db.prepare('SELECT id,at,action FROM events ORDER BY id DESC LIMIT 6').all(),delivery:bot.status(),answer:bot.details().answer})
+ let customer
+ if(inbox.customers&&review.access(key)){
+  try{customer=inbox.customers.list(review.access(key))}catch{customer={unavailable:true}}
+ }
+ send(200,{...status(),customer,bookings,bookingNotices,pricing:queue.list(key),reviews:review.list(key),quoteReady:!c.quoteToken||!!c.quoteToken(),named:!!review.access(key),actor,staff:staff(),chats,found,shared:sharedEnabled(),canRestart:ownerBrowser(key),events:db.prepare('SELECT id,at,action FROM events ORDER BY id DESC LIMIT 6').all(),delivery:bot.status(),answer:bot.details().answer})
  }
  const testStatus=()=>{
   const staff=Object.keys(c.team||{}).filter(n=>isTester(n)&&n!==owner)

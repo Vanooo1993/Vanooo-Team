@@ -14,15 +14,20 @@ export function amounts(total){
 }
 // Use the private encrypted pilot store. Serialize read/modify/write through
 // the same immediate transaction used for control actions across workers.
-export function requests({db,store,tx,owner,now=Date.now}){
+export function requests({db,store,tx,owner,source,now=Date.now}){
  const read=()=> (store.load().rows||[]).filter(r=>now()-r.at<week)
  const write=rows=>store.save({rows})
- const options=()=>db.prepare(`SELECT q.id,q.rev,q.move,q.refs,s.approved,
+ const snapshot=(id,rev)=>{
+  if(!source)return db.prepare('SELECT refs,move FROM testQuotes WHERE id=? AND rev=?').get(id,rev)
+  const q=source()
+  if(q?.id===id&&q.rev===rev&&q.delivered)return q
+ }
+ const options=()=>(source?[source()].filter(q=>q?.delivered):db.prepare(`SELECT q.id,q.rev,q.move,q.refs,s.approved,
  (s.state IN ('Accepted with messages','Accepted by WhatsApp') AND
  a.status IN ('delivered','read') AND b.status IN ('delivered','read')) AS delivered
  FROM testQuotes q LEFT JOIN priceSends s ON q.id=s.id AND q.rev=s.rev
  LEFT JOIN priceReceipts a ON a.mid=s.standard LEFT JOIN priceReceipts b ON b.mid=s.affordable
- WHERE q.updated>=? ORDER BY s.approved DESC`).all(now()-week).flatMap(q=>{
+ WHERE q.updated>=? ORDER BY s.approved DESC`).all(now()-week)).flatMap(q=>{
   const p=JSON.parse(q.refs||'null'),m=JSON.parse(q.move)
   if(!p?.engine||p.whatsappSender!==owner&&(!q.delivered||p.whatsappSender))return []
   const facts=formFacts(m)
@@ -93,8 +98,8 @@ export function requests({db,store,tx,owner,now=Date.now}){
   if(r.quick&&(!r.quick.confirmed||r.reported||fields.some(k=>String(x[k]??'')!==String(r.quick[k]??''))))throw Error('Check WhatsApp details first.')
   const q=options().find(a=>a.id===x.quoteId&&a.rev===x.quoteRev&&(a.delivered||r.quick&&r.quick.confirmed&&r.quick.tier===x.tier)&&(r.quoteId===a.id||a.approved<=r.at))
   if(!q||r.quoteId&&(q.id!==r.quoteId||q.rev!==r.quoteRev)||!['Standard','Affordable'].includes(x.tier)||r.tier&&x.tier!==r.tier)throw Error('Confirm the delivered quotation and selected option in Reviews.')
-  const p=JSON.parse(db.prepare('SELECT refs FROM testQuotes WHERE id=? AND rev=?').get(q.id,q.rev).refs)
-  const move=JSON.parse(db.prepare('SELECT move FROM testQuotes WHERE id=? AND rev=?').get(q.id,q.rev).move)
+  const p=JSON.parse(snapshot(q.id,q.rev).refs)
+  const move=JSON.parse(snapshot(q.id,q.rev).move)
   const price=amounts(q[x.tier.toLowerCase()])
   const form={...price,name:move.customerName||'',phone:owner,day:q.day,from:q.from,to:q.to,inventory:q.inventory,volume:q.volume,
    tier:x.tier,out:p.journey?.toPickup??'',home:p.journey?.toBase??'',drive:p.t||'',stairs:p.inputs?.fromFloor!=null&&p.inputs?.toFloor!=null?(p.inputs.fromLift?0:p.inputs.fromFloor)+(p.inputs.toLift?0:p.inputs.toFloor):''}
@@ -165,5 +170,5 @@ export function requests({db,store,tx,owner,now=Date.now}){
    write(rows)
   })
  }
- return {owner,receipt,check,update,restore,list,capture,recover,close,load,validate,approve,reserve,accepted,count:()=>pending().length}
+ return {owner,snapshot,receipt,check,update,restore,list,capture,recover,close,load,validate,approve,reserve,accepted,count:()=>pending().length}
 }

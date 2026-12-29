@@ -63,14 +63,14 @@ export function commandService({db,run,get,tx,claim,change,status,owner,secret,h
   return k
  }
  const ownerBrowser=k=>!!get('SELECT k FROM ownersessions WHERE k=?',k)
- const help='AI OFF __PRIVATE_LABEL_11__ · AI ON __PRIVATE_LABEL_11__ · AI STATUS __PRIVATE_LABEL_11__ · AI LIST · AI OFF ALL · AI STATUS ALL. Use a UK number or +country code. Customer replies are disabled in this pilot.'
+ const help='AI OFF __PRIVATE_LABEL_11__ · AI ON __PRIVATE_LABEL_11__ · AI STATUS __PRIVATE_LABEL_11__ · AI LIST · AI OFF ALL · AI STATUS ALL. Use a UK number or +country code. Customer automation is managed in Team Chats.'
  const stale='No change. A newer or simultaneous action took priority. Wait a second, check STATUS and send a fresh command.'
  const only='Only the owner can do that.'
  const state=(k,n)=>{
   const all=status().all.paused
-  if(k==='all')return 'Global GPT '+(all?'OFF':'ON')+'. Individual pauses are preserved. Only the owner and designated staff testers can receive GPT replies.'
+  if(k==='all')return 'Global GPT '+(all?'OFF':'ON')+'. Individual pauses are preserved. Customer replies also require the incoming customer switch.'
   const paused=get('SELECT paused FROM gates WHERE k=?',k)?.paused
-  return 'Chat •'+n.slice(-4)+' · '+(paused?'OFF, human takeover':'No individual pause')+'. '+(all?'Global stop is active. ':'')+(isTester(n)?(paused||all?'GPT is paused.':'GPT is eligible for new test messages.'):'Customer replies disabled in this pilot.')
+  return 'Chat •'+n.slice(-4)+' · '+(paused?'OFF, human takeover':'No individual pause')+'. '+(all?'Global stop is active. ':'')+(isTester(n)?(paused||all?'GPT is paused.':'GPT is eligible for new test messages.'):(get("SELECT enabled FROM shared_cfg WHERE k='customer-inbound'")?.enabled?'New customer enquiries use the Team inbox.':'Incoming customer replies are off.'))
  }
  const sharedEnabled=()=>get("SELECT enabled FROM shared_cfg WHERE k='ownerchat'").enabled===1
  function command(text,m,shared=false){
