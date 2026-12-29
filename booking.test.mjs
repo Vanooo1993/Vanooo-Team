@@ -231,3 +231,62 @@ test('Archived quote uses only the agreed tier, recipient, amount and exact revi
  assert.equal(savedPDF(db,job),pdf.toString('base64'))
  for(const change of [{quoteRev:5},{tier:'Standard'},{total:22000},{phone:'unrelated'}])assert.equal(savedPDF(db,{...job,...change}),undefined)
 })
+
+import vm from 'node:vm'
+import {createHmac,randomUUID} from 'node:crypto'
+test('Google writer reconciles only exact events, retries without duplicating invoices and reports mismatches',()=>{
+ const code=readFileSync('src/writer.gs','utf8')
+ const job={day:'2031-02-13',depositDate:'2031-02-01',invoice:'TEST',start:'08:00',end:'14:00',van:'Transit',events:['Collection','Delivery','Returning Home'].map((kind,i)=>({kind,title:kind,start:['08:00','10:00','12:00'][i],end:['10:00','12:00','14:00'][i],description:'https://docuseal.vanooo.co.uk/s/example'}))}
+ job.row=[job.day,'Private',job.invoice,'Example','WhatsApp','From A to B',2,'','',job.depositDate,50,'',200,50]
+ const header=['Type','Invoice/Number','Name','Job','Title','People','','','Deposite date','Deposit','','Invoice price','Paid']
+ const events=[],reports=[]
+ let writes=0,saved=null,repair=false,loseResponse=true
+ const blank=()=>Array(14).fill('')
+ const target={isBlank:()=>!saved,canEdit:()=>true,getCell:()=>({setNumberFormat(){}}),getRow:()=>4,getValues:()=>[saved],
+  setValues:([row])=>{assert.equal(saved,null);writes++;saved=row;if(loseResponse){loseResponse=false;throw Error('connection')}}}
+ const sheet={getMaxRows:()=>10,getRange:(r,c,h)=>r===1?{getDisplayValues:()=>[header]}:h===7?{getDisplayValues:()=>[(saved||blank()).map(String)],getFormulas:()=>[blank()]}:target}
+ const cal={getEvents:()=>events,createEvent:(title,a,b,opts)=>{
+  events.push({getTitle:()=>title,getStartTime:()=>a,getEndTime:()=>b,getDescription:()=>opts.description});return {setColor(){}}
+ }}
+ const ctx={LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})},CalendarApp:{getCalendarById:()=>cal,EventColor:{}},SpreadsheetApp:{openById:()=>({getSheetByName:()=>sheet}),flush(){}},Utilities:{parseDate:s=>new Date(s.replace(' ','T')+':00Z'),sleep(){}},console:{error(){}}}
+ vm.runInNewContext(code,ctx)
+ ctx.postTeam=({op,stage})=>{
+  if(op==='report')reports.push(stage)
+  if(op==='check')return {ok:true}
+  return (repair?op==='sheet':op==='poll')?{id:'example',job,sheetOnly:repair}:{}
+ }
+ ctx.approvedMoves()
+ assert.equal(reports.pop(),'Google saved')
+ assert.equal(events.length,3);assert.equal(writes,1)
+ repair=true;ctx.approvedMoves()
+ assert.equal(reports.pop(),'Google saved');assert.equal(writes,1)
+ saved[12]=250;ctx.approvedMoves()
+ assert.equal(reports.pop(),'Sheet check - invoice');assert.equal(writes,1)
+ saved=null;ctx.approvedMoves()
+ assert.equal(reports.pop(),'Google saved');assert.equal(writes,2);assert.equal(events.length,3)
+ saved=null;events.pop();ctx.approvedMoves()
+ assert.equal(reports.pop(),'Sheet check - calendar');assert.equal(writes,2)
+})
+test('Only the admin can recover a stalled sheet and recovery cannot queue calendar writes',async t=>{
+ const db=new DatabaseSync(':memory:');t.after(()=>db.close())
+ db.exec('CREATE TABLE trips(id TEXT,details TEXT);CREATE TABLE bookings22(id TEXT);CREATE TABLE work(id TEXT,data TEXT)')
+ const j={day:'2031-02-13',van:'Transit',phone:'example',invoice:'TEST',name:'Example',from:'1 Example AB1 2CD',to:'2 Example AB1 2EF',sign:'https://example.org',total:20000,paid:5000,deposit:5000,depositDate:'2031-02-01',events:[{kind:'Collection',location:'AB1 2CD'},{kind:'Delivery',location:'AB1 2EF'}]}
+ db.prepare('INSERT INTO trips VALUES(?,?)').run('id',JSON.stringify(j))
+ db.exec("INSERT INTO bookings22 VALUES('id');INSERT INTO work SELECT * FROM trips")
+ const writer=approvals(db,{APP_SECRET:'sample'},{view:()=>({fresh:false})})
+ const key=createHmac('sha256','sample').update('approved-bookings-23').digest('hex')
+ const call=async(op,stage)=>{
+  const body=Buffer.from(JSON.stringify({op,id:'id',nonce:randomUUID(),at:Date.now(),stage}))
+  const i=body.indexOf(194)+1
+  return writer.receive({method:'POST',headers:{'x-approval':createHmac('sha256',key).update(body).digest('hex')},async *[Symbol.asyncIterator](){yield body.subarray(0,i);yield body.subarray(i)}},(s,d)=>({s,...d}))
+ }
+ db.prepare('INSERT INTO exports23 VALUES(?,?,?,?,?)').run('id','Processing','admin',Date.now()-1000000,'old')
+ assert.equal((await call('report','Events created · check sheet')).s,200)
+ const action=admin=>writer.action({action:'writerRepair',id:'id',invoice:'TEST'},{name:'staff',admin},s=>s)
+ assert.equal(action(false),409);assert.equal(action(true),200)
+ assert.equal((await call('poll')).ok,false)
+ assert.equal((await call('sheet')).sheetOnly,true)
+ assert.equal((await call('sheet')).ok,false)
+ await call('report','Google saved')
+ assert.equal(action(true),409);assert.equal(writer.status('id').state,'Google saved')
+})
