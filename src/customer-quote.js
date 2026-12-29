@@ -41,13 +41,13 @@ export function customerFile(q,kind){
  const reference='VT-'+q.id.slice(0,8).toUpperCase()+'-'+q.rev
  const crew=f.crew||'Moving team and van'
  return render(kind,{
-  Customer:q.contact||'Customer', 'Move date':m.dateISO,
+  Customer:q.contact||'Customer', 'Move date':new Date(m.dateISO+'T12:00:00Z').toLocaleDateString('en-GB',{dateStyle:'long',timeZone:'Europe/London'}),
   Collection:m.pickup,Delivery:m.dropoff,Inventory:f.inventory,
   'Team and vehicle':crew,
-  'Included services':f.extras||'Removal service',
-  Exclusions:f.access||'','Optional extras':'',
+  'Included services':f.extras||'',
+  Exclusions:m.accessNotes?'Access: '+m.accessNotes:'','Optional extras':'',
   'Terms and conditions':'Subject to availability and the agreed move details.'
- },t.total,{estimate:true,reference,volume:p.volume,trip:hours(p.journey.drive),total:hours(p.journey.drive+t.load+t.unload),fromAccess:f.fromAccess,toAccess:f.toAccess})
+ },t.total,{estimate:true,customerCopy:true,reference,volume:p.volume,trip:hours(p.journey.drive),total:hours(p.journey.drive+t.load+t.unload),fromAccess:f.fromAccess,toAccess:f.toAccess})
 }
 export function envelopes(row,guide){
  const q=row.quote

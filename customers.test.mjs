@@ -405,3 +405,18 @@ test('A verified collection window is returned only for a uniquely matched custo
  assert.equal(f.row().hold,true)
  assert.equal(f.sent.length,2)
 })
+
+test('Both customer PDFs keep the reference in the header above the crew and price',async t=>{
+ const f=fixture(t)
+ await f.prepare()
+ const result=await f.doIt('preview')
+ assert.equal(result.files.length,2)
+ for(const base64 of result.files){
+  const pdf=Buffer.from(base64,'base64').toString('latin1')
+  const ref=Buffer.from('Ref VT-').toString('hex')
+  const crew=Buffer.from('Two movers').toString('hex')
+  assert.ok(pdf.includes('162 -63 Td <'+ref))
+  assert.ok(pdf.includes('22 -217 Td <'+crew)||pdf.includes('22 -242 Td <'+crew))
+  assert.ok(!pdf.includes(Buffer.from('PRIVATE AI TEST').toString('hex')))
+ }
+})

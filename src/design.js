@@ -49,7 +49,8 @@ export function design(kind,v,price,opts={}){
   box(18,204+dy,300,16)
   if(opts.breakdown)text(22,216+dy,opts.breakdown,9,true,purple)
  }
- if(opts.reference){box(19,204+dy,300,19);text(22,216+dy,opts.reference,10,true,purple)}
+ if(opts.customerCopy&&opts.reference)text(162,63,'Ref '+opts.reference,10,true,purple)
+ else if(opts.reference){box(19,204+dy,300,19);text(22,216+dy,opts.reference,10,true,purple)}
  const bg='.925 .914 .957'
  if(opts.volume){box(500,93,127,19,bg);text(507,107,'Approx. '+opts.volume+' m³',11,true,purple)}
  box(385,112,242,18,bg)
@@ -62,7 +63,7 @@ export function design(kind,v,price,opts={}){
  fit('Delivery',v.Delivery,394,226,231,opts.toAccess?2:3,10)
  if(opts.toAccess)text(394,249,opts.toAccess,9,true,purple)
  box(27,471,365,36)
- fit('Inventory',v.Inventory,31,482,364,3,9)
+ fit('Inventory',v.Inventory,31,482,364,opts.customerCopy&&v.Exclusions?2:3,9)
  if(!std){
   box(408,447,234,62,'.965 .953 .985')
   const notice='Please note that this option does not include furniture protection. Consequently, any scratches or damage that may occur to your items during transit due to the absence of protective wrapping would not be covered by our insurance.'
@@ -72,6 +73,11 @@ export function design(kind,v,price,opts={}){
   fit('Extras',opts.extras,22,(opts.breakdown?235:231)+dy,305,std?1:2,8)
   fit('Access',opts.access,18,788,615,1,9)
   if(opts.crew)fit('Crew',opts.crew,opts.breakdown?18:85,opts.breakdown?225+dy:216+dy,300,1,8)
+ }else if(opts.customerCopy){
+  fit('Crew',v['Team and vehicle'],22,217+dy,305,1,9)
+  fit('Services',v['Included services'],22,233+dy,322,std?1:2,8)
+  fit('Notes',v.Exclusions,31,502,360,1,8)
+  fit('Terms',v['Terms and conditions'],84,849,555,1,8)
  }else{
   fit('Crew',v['Team and vehicle'],79,213+dy,270,2,8)
   fit('Services',v['Included services'],19,233+dy,330,std?1:2,8)
