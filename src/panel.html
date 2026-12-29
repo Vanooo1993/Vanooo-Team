@@ -661,11 +661,12 @@ function showComparison(root,c,row,p,move,item){
    const entry=c.saved?.[k]
    const cell=prices.children[i]
    cell.querySelector('small')?.remove()
-   if(entry)row(cell,'small','Saved low £'+entry.price.toFixed(2))
+   cell.querySelector('b').textContent='£'+(entry?.price??c[k]).toFixed(2)
+   if(entry)row(cell,'small','Website low · estimate £'+c[k].toFixed(2))
    crew.options[i].textContent=(i?'2 people':'1 person')+' · £'+(entry?.price??c[k]).toFixed(2)+(entry?' saved':' estimated')
   }
   gaps.replaceChildren()
-  row(gaps,'small',saved?'Saved website low · £'+saved.price.toFixed(2)+(saved.day?' · '+saved.day:'')+(saved.synced?' · Notion updated':' · Notion sync pending'):'Estimated calendar low')
+  row(gaps,'small',saved?'Saved website low · £'+saved.price.toFixed(2)+(saved.day?' · '+saved.day:'')+(saved.synced?' · Notion updated':' · '+(saved.issue||'Notion sync pending')):'Estimated calendar low')
   differences(row(gaps,'div',''),Math.round((saved?.price??c[key])*100))
  }
  refresh()
