@@ -214,6 +214,18 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 #callsBox details{box-shadow:none;margin:10px 0}
 #customerInbox details{margin:12px 0;box-shadow:none}
 .customerPdf{display:inline-block;padding:12px 0;color:var(--brand);font-weight:700}
+#loadDesk{padding:0;border:none;box-shadow:none;background:transparent}
+#loadDesk:has(#loadTool[hidden]){display:none}
+#loadTool summary{font-size:18px;font-weight:700;color:var(--brand)}
+#loadForm label{display:block;font-weight:600;font-size:14px;margin:8px 0;min-width:0}
+#loadForm .jobGrid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+#loadForm :is(input,select){display:block;width:100%;min-height:44px;font-size:16px;font-weight:400;margin-top:5px;border:1px solid #d6cfe8;border-radius:10px;padding:10px;background:white;color:var(--ink)}
+#loadForm [hidden]{display:none}
+#loadResult{background:#f3f0fb;border-radius:14px;margin:14px 0;padding:14px;overflow-wrap:anywhere}
+#loadResult strong{font-size:20px;color:var(--brand)}
+#loadResult p{margin:6px 0}
+#loadResult .jobWarn{color:#8b3617;font-weight:600}
+@media(max-width:410px){#loadForm .jobGrid{grid-template-columns:1fr}}
 </style>
 <nav><header><img alt="" src="/control/icon-180.png"><div>Vanooo Team</div><button id="how" aria-haspopup="dialog">Install app</button><button hidden id="logout">Sign out</button></header></nav>
 <main><small id="release">Vanooo Team · v14</small><h1 id="title">Vanooo Team</h1><small id="updated">Connecting…</small><p id="error" role="alert"></p><div id="alert" role="status"></div>
@@ -336,6 +348,30 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <article data-screen="chats"><div class="row"><h2>Conversations</h2><select id="filter" aria-label="Chat state"><option value="">All chats</option><option value="1">Paused</option><option value="0">Unpaused</option></select></div>
 <p>Search new WhatsApp names or last four digits. For older chats, enter the full number and tap Find.</p>
 <div class="row"><input type="search" id="q" placeholder="Name or number" aria-label="Name or number"><button id="find">Find</button></div><p id="count"></p><div id="list"></div></article>
+<article data-screen="activity" hidden id="loadDesk">
+<details id="loadTool" hidden><summary>Marketplace job calculator</summary>
+<p>Check a standalone job or the extra cost of a load on a booked route. Estimates stay on this screen. Nothing is bid or booked.</p>
+<form id="loadForm" autocomplete="off">
+<label>Journey<select name="kind"><option value="whole">Standalone job</option><option value="extra">Extra load on a booked route</option></select></label>
+<p id="loadGuide"></p>
+<div class="jobGrid">
+<label>Road miles<input name="miles" type="number" min="0" max="10000" step="0.01" inputmode="decimal" required></label>
+<label>Total hours (decimal)<input name="hours" type="number" min="0.01" max="720" step="0.01" inputmode="decimal" placeholder="e.g. 2.5" required></label>
+<label>Paid workers<input name="workers" type="number" min="0" max="50" step="1" inputmode="numeric" required></label>
+<label>Parking, tolls &amp; other £<input name="other" type="number" min="0" max="100000" step="0.01" inputmode="decimal" required></label>
+<label>Fuel £ / mile<input name="fuel" type="number" min="0" max="50" step="0.01" inputmode="decimal" required></label>
+<label>Labour £ / worker-hour<input name="wage" type="number" min="0" max="1000" step="0.01" inputmode="decimal" required></label>
+</div>
+<label>Price basis<select name="basis"><option value="net">Payout after platform fees</option><option value="gross">Gross bid before platform fees</option></select></label>
+<div class="jobGrid">
+<label id="loadFee" hidden>Platform fee %<input name="fee" type="number" min="0" max="99" step="0.01" inputmode="decimal" required disabled></label>
+<label><span id="loadPrice">Net payout £</span> · optional<input name="amount" type="number" min="0" max="1000000" step="0.01" inputmode="decimal"></label>
+</div>
+<small id="loadHelp"></small>
+<div id="loadResult" role="status" aria-live="polite"></div>
+<button type="button" id="loadClear">Clear calculation</button>
+</form></details>
+</article>
 <article data-screen="activity" id="activityDesk"></article>
 <article data-screen="activity"><h2>Chat changes</h2><small>Alerts update while this screen is open.</small><p id="events"></p></article>
 <article data-screen="team"><h2>Team and instructions</h2><p id="team"></p><p>AI Test is a private simulation. If WhatsApp sign-in fails, staff can request test access on the sign-in screen. __PRIVATE_LABEL_1__ can verify the person and send AI LINK TEST __PRIVATE_LABEL_7__ followed by their current request code to the company WhatsApp from his personal number. Replace __PRIVATE_LABEL_7__ with the exact staff name shown above.</p><p>Before using Business Suite, pause the chat and wait for confirmation. WhatsApp manual replies pause GPT only when Meta reports them. Already submitted messages cannot be recalled.</p><p>From your own WhatsApp send AI OFF, AI ON or AI STATUS followed by the full number or an owner-assigned name to Vanooo. AI LIST shows pauses. AI OFF ALL stops all GPT replies. Only __PRIVATE_LABEL_1__ can send AI ON ALL or AI REVOKE ALL. The latter signs out every device.</p></article></div>
@@ -680,6 +716,71 @@ $('submitReview').onclick=async()=>{
  await action('new',new Blob([JSON.stringify({recipient,title,total1,total2,size:s.size})+'\n',s,a]))
  $('submitReview').disabled=false
 }
+// Only projections. No customer state, bids, storage or transport.
+function jobProjection(x,targets){
+ const {hours,miles,workers,other,fuel,wage,amount,fee}=x
+ if(![hours,miles,workers,other,fuel,wage,fee].every(v=>Number.isFinite(v)&&v>=0)||!Number.isInteger(workers)||hours<=0||fee>=100||amount!==null&&(!Number.isFinite(amount)||amount<0))return null
+ const up=v=>Math.ceil(v*100-1e-7)/100
+ const down=v=>Math.floor(v*100+1e-7)/100
+ const road=up(miles*fuel),labour=up(workers*hours*wage),cost=up(road+labour+other)
+ const floors=targets.map(rate=>({rate,price:up(up(cost+rate*hours)/(1-fee/100))}))
+ if(amount===null)return {road,labour,cost,floors}
+ const net=down(amount*(1-fee/100)),profit=down(net-cost)
+ return {road,labour,cost,floors,net,profit,perHour:down(profit/hours),meets:amount>=floors[0].price}
+}
+let jobSetup=null
+function showJobTool(cfg,force=false){
+ const tool=$('loadTool'),form=$('loadForm')
+ if(!force&&JSON.stringify(jobSetup)===JSON.stringify(cfg))return
+ jobSetup=cfg
+ tool.open=false;tool.hidden=!cfg
+ form.reset();$('loadResult').replaceChildren()
+ if(!cfg)return
+ form.elements.fuel.value=cfg.fuel
+ form.elements.wage.value=cfg.wage
+ drawJob()
+}
+function drawJob(){
+ if(!jobSetup)return
+ const f=$('loadForm').elements,extra=f.kind.value==='extra',gross=f.basis.value==='gross'
+ $('loadGuide').textContent=extra?'Enter only the extra miles and extra time compared with the original route. Exclude pickups over 30 miles off route.':'Count the full trip from base and back, including crew pickup, loading, stairs, unloading and waiting.'
+ $('loadFee').hidden=!gross;f.fee.disabled=!gross
+ $('loadPrice').textContent=gross?'Gross bid £':'Net payout £'
+ $('loadHelp').textContent=(gross?'Use the effective percentage of the bid deducted. Add any fixed fee to other costs.':'Do not add fees already deducted.')+' Enter zero for costs that do not apply. No separate driver wage is added.'
+ const root=$('loadResult')
+ root.replaceChildren()
+ if(!Array.from(f).every(el=>el.disabled||el.validity.valid)){
+  root.textContent='Fill in valid costs, miles, workers and time to see the minimum price.'
+  return
+ }
+ const read=k=>f[k].valueAsNumber
+ const result=jobProjection({miles:read('miles'),hours:read('hours'),workers:read('workers'),fuel:read('fuel'),wage:read('wage'),other:read('other'),amount:f.amount.value===''?null:read('amount'),fee:gross?read('fee'):0},extra?jobSetup.extra:jobSetup.whole)
+ if(!result){root.textContent='Check the figures.';return}
+ const gbp=n=>(n<0?'−':'')+'£'+Math.abs(n).toFixed(2)
+ const add=(tag,s,cls)=>customerNode(root,tag,s,cls)
+ add('strong','Minimum '+(gross?'bid ':'payout ')+gbp(result.floors[0].price))
+ for(const {rate,price} of result.floors)add('p',gbp(price)+' for '+gbp(rate)+' profit per hour')
+ add('small','Fuel '+gbp(result.road)+' · Labour '+gbp(result.labour)+' · Other '+gbp(read('other'))+' · Total '+gbp(result.cost))
+ if(result.net!==undefined){
+  add('p','After fees '+gbp(result.net)+' · Profit '+gbp(result.profit))
+  add('p',gbp(result.perHour)+'/h · '+(result.meets?'Meets the minimum on cost':'Below the minimum'),result.meets?'':'jobWarn')
+ }
+ add('small','Verify vehicle space, payload, access, crew, route and time windows before committing.')
+}
+$('loadForm').onsubmit=e=>e.preventDefault()
+$('loadForm').oninput=e=>{
+ const f=e.currentTarget.elements
+ if(e.target===f.kind){
+  const nextKind=f.kind.value
+  showJobTool(jobSetup,true)
+  $('loadTool').open=true
+  f.kind.value=nextKind
+ }
+ if(e.target===f.basis){f.amount.value='';f.fee.value=''}
+ drawJob()
+}
+$('loadClear').onclick=()=>{showJobTool(jobSetup,true);$('loadTool').open=true}
+
 // One queue for Activity, the Reviews badge and the WhatsApp action filter.
 // A linked booking already has its own task. Keep exceptions visible.
 function inboxRank(r){
@@ -2019,6 +2120,7 @@ $('relink').onclick=()=>request('logout')
 $('query').oninput=$('stage').onchange=()=>{if(data){reviewSig='';showReviews(data)}}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/control/sw.js',{scope:'/control/'}).catch(()=>{})
 function offline(){
+ showJobTool(null,true)
  online=false;$('offline').hidden=false;$('dashboard').hidden=$('tabs').hidden=$('login').hidden=true
  $('updated').textContent='Disconnected';$('alert').textContent=''
 }
@@ -2076,6 +2178,7 @@ async function request(path='status',body,tab){
  forgetTest()
  if(editing)endEditor()
  $('pairs').replaceChildren();reviewSig='';feedback('');for(const i of $('submitPair').querySelectorAll('input'))i.value=''
+ showJobTool(null,true)
  data=null;view();$('query').value=$('stage').value='';$('events').textContent=$('team').textContent='';found=prev='';last=0;$('alert').textContent=$('error').textContent=$('q').value='';$('list').replaceChildren()
  $('dashboard').hidden=$('logout').hidden=true;$('login').hidden=false;$('updated').textContent='Individual staff access'
  if(d.code){sessionStorage.removeItem('pair');sessionStorage.removeItem('testPair');sessionStorage.setItem(d.testOnly?'testPair':'pair',d.code)}
@@ -2101,6 +2204,7 @@ async function request(path='status',body,tab){
  $('dashboard').hidden=$('logout').hidden=false;$('login').hidden=true
  if(!online||path!=='status')$('error').textContent=''
  if(data&&data.actor!==d.actor)forgetTest()
+ showJobTool(d.testOnly?null:d.jobRates||null,!!data&&data.actor!==d.actor)
  data=d;online=true;view()
  if(d.testOnly){$('updated').textContent=d.actor+' · Test access only';return}
  if(/^#(?:review|(?:inventory|quote)-[a-f0-9-]{36})$/.test(location.hash)){location.replace('/control/moves'+location.hash);return}
