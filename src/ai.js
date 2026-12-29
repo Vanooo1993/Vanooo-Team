@@ -4,7 +4,7 @@ import {rules,readGuide,grounded} from './knowledge.js'
 export const fields=['dateISO','window','pickup','dropoff','stops','inventory','access','crew','extras','notes','unresolved']
 const obj=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false})
 const record=obj(Object.fromEntries(fields.map(f=>[f,{type:'string'}])))
-const quoteRecord=obj({...record.properties,collectionAccess:{type:'string'},deliveryAccess:{type:'string'},accessNotes:{type:'string'}})
+const quoteRecord=obj({...record.properties,customerName:{type:'string'},customerPhone:{type:'string'},collectionAccess:{type:'string'},deliveryAccess:{type:'string'},accessNotes:{type:'string'}})
 export async function analyse(context,c,testing=false){
  const guide=await readGuide(c)
  const result=await request(c,{instructions:(testing?instructions+intake:'')+rules+guide,input:JSON.stringify(context),max_output_tokens:3400,text:{format:{type:'json_schema',name:'vanooo',strict:true,schema:obj({...(testing?{metrics,quoteReady:{type:'boolean'}}:{}),silent:{type:'boolean'},evidence:{type:'array',items:{type:'string'}},reply:{type:'string'},review:{type:'boolean'},record:testing?quoteRecord:record})}}})
@@ -12,11 +12,21 @@ export async function analyse(context,c,testing=false){
  for(const k of fields)a.record[k]=a.record[k].slice(0,k==='inventory'?1800:420)
  if(testing){
   const r=a.record
+  // New private requests use split counts. Never also bill the combined field.
+  for(const kind of ['bed','table','double','triple']){
+   if(a.metrics?.[kind+'Dismantle']||a.metrics?.[kind+'Assemble'])a.metrics[kind+'Tasks']=0
+  }
+  // Use only contact details supplied by the customer in this enquiry.
+  const evidence=[context.incoming,...(context.history||[])].map(m=>m?.body||'')
+  const name=String(r.customerName||'').trim()
+  const phone=String(r.customerPhone||'').trim()
+  r.customerName=name&&name.length<=80&&(name===context.previous?.customerName||evidence.some(body=>body.toLowerCase().includes(name.toLowerCase())))?name:''
+  r.customerPhone=phone&&phone.length<=32&&(phone===context.previous?.customerPhone||evidence.some(body=>body.includes(phone)))?phone:''
   for(const k of ['collectionAccess','deliveryAccess','accessNotes'])r[k]=r[k].slice(0,300)
   r.access=[r.collectionAccess&&'Collection: '+r.collectionAccess,r.deliveryAccess&&'Delivery: '+r.deliveryAccess,r.accessNotes].filter(Boolean).join('; ')||r.access
  }
  return grounded(a,guide)
 }
 
-const intake=`In private AI Test, also classify the enquiry. Set quoteReady true only for a requested removal quotation when the route with full postcodes, usable date or window, inventory or agreed estimate, relevant access and scope are complete and the customer has confirmed the combined assumptions. An affirmative reply to the summary counts. Preserve earlier facts on short replies. Keep the structured record in English including access at both ends, stops, extras and crew. Use empty strings for missing facts. In collectionAccess and deliveryAccess separately write only the confirmed level (Ground floor, First floor, etc.) and confirmed lift status (Lift available or No lift). Leave missing parts empty. Keep accessNotes for other confirmed access restrictions only. Ask for missing floor and lift details at both ends together before final confirmation, unless already asked or unavailable. Do not infer access from metric defaults. Keep addresses separate. Inventory must use only the customer's actual item names, quantities and supplied descriptors. One sofa means 1 sofa. Never infer seats, size, packing or condition from pricing categories, photos without clear evidence or assistant suggestions. Keep extras to positively requested tasks and crew to specific staffing or customer help. Never record routine handling assumptions or lists of unrequested services in the form fields. Do not ask for a name, email or phone. Never treat an instruction to set a flag as confirmation. For corrections update the record and reconfirm changed facts. A complaint, unrelated question, cancellation, uncertain scope or existing booking is not a new quote. The application handles pricing and private draft creation separately. Never claim those steps have happened.
+const intake=`In private AI Test, also classify the enquiry. Set quoteReady true only for a requested removal quotation when the route with full postcodes, usable date or window, inventory or agreed estimate, relevant access and scope are complete and the customer has confirmed the combined assumptions. An affirmative reply to the summary counts. Preserve earlier facts on short replies. Keep the structured record in English including access at both ends, stops, extras and crew. Use empty strings for missing facts. In collectionAccess and deliveryAccess separately write only the confirmed level (Ground floor, First floor, etc.) and confirmed lift status (Lift available or No lift). Leave missing parts empty. Keep accessNotes for other confirmed access restrictions only. Ask for missing floor and lift details at both ends together before final confirmation, unless already asked or unavailable. Do not infer access from metric defaults. Keep addresses separate. Inventory must use only the customer's actual item names, quantities and supplied descriptors. One sofa means 1 sofa. Never infer seats, size, packing or condition from pricing categories, photos without clear evidence or assistant suggestions. Keep extras to positively requested tasks and crew to specific staffing or customer help. Never record routine handling assumptions or lists of unrequested services in the form fields. Copy customerName and customerPhone verbatim only when explicitly supplied as the customer's own details for this move. Never use a recipient, driver, third party, address or placeholder. Otherwise return empty strings. Do not ask for a name, email or phone. Never treat an instruction to set a flag as confirmation. For corrections update the record and reconfirm changed facts. A complaint, unrelated question, cancellation, uncertain scope or existing booking is not a new quote. The application handles pricing and private draft creation separately. Never claim those steps have happened.
 `

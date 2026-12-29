@@ -287,3 +287,45 @@ test('Pending lows retry from Reviews and distinguish denied writes from a faile
  await checks.retry(true)
  assert.equal(checks.compare(refs).saved.one.synced,true)
 })
+
+import {quoteContact} from './src/pricing.js'
+test('Private headers prefer a supplied name, then the number, without inferring a contact from move notes',()=>{
+ assert.equal(quoteContact({customerName:' Example Client ',customerPhone:'07700 900123'}),'Example Client')
+ assert.equal(quoteContact({customerName:'Unknown',customerPhone:'07700 900123'}),'07700 900123')
+ assert.equal(quoteContact({customer:{phone:'+44 7700 900123'}}),'+44 7700 900123')
+ assert.equal(quoteContact({...move,notes:'Call driver 07700 900123'}),'')
+})
+test('Per-task charges on both tiers preserve the original inventory and AnyVan comparison',async t=>{
+ const {act}=fixture(t)
+ const clean={...inputs,bedTasks:0,largePack:0}
+ const base=estimate(move,clean)
+ for(const [key,rate] of Object.entries({bed:20,single:25,double:30,triple:35,table:20})){
+  for(const [take,build] of [[0,1],[1,0],[2,1]]){
+   const x={...clean,[key+'Dismantle']:take,[key+'Assemble']:build}
+   const [status,p]=await act('calculate',{pickup:'',dropoff:'',inputs:x})
+   assert.equal(status,200)
+   assert.equal(p.extras,(take+build)*rate)
+   for(const tier of ['standard','affordable'])assert.equal(+p[tier].total,+base[tier].total+p.extras)
+   assert.deepEqual(p.comparison,comparison(base))
+  }
+ }
+ const combined=estimate(move,{...clean,slidingDismantle:1,shedHours:1.5,smallPack:2,largeWrap:1})
+ assert.equal(combined.extras,178)
+ assert.ok(!('slidingAssemble' in metrics.properties))
+ for(const n of [-1,1.5,NaN,'1'])assert.throws(()=>estimate(move,{...inputs,singleDismantle:n}))
+ const old=Object.fromEntries(Object.entries(inputs).filter(([k])=>!/Assemble|Dismantle|shedHours/.test(k)))
+ old.slidingDismantle=0
+ assert.deepEqual(estimate(move,old).standard,refs.standard)
+})
+test('Catalogue covers all popular groups with unique labels and positive editable planning volumes',()=>{
+ const panel=readFileSync(new URL('./src/panel.html',import.meta.url),'utf8')
+ const source=panel.split('const catalogue=')[1].split('const stockKeys=')[0]
+ const groups=Function('return '+source)()
+ const items=Object.values(groups).flat()
+ assert.ok(items.length>=300)
+ assert.equal(new Set(items.map(([name])=>name)).size,items.length)
+ for(const [name,size] of items)assert.ok(name&&Number.isFinite(size)&&size>0)
+ for(const title of ['Single wardrobe','Double wardrobe','Triple wardrobe','Bedside table','Washing machine','3-seater sofa','Medium box','Double bed & mattress','Office chair','TV stand'])
+  assert.ok(items.some(([name])=>name===title))
+ assert.equal(new Set(items.map(a=>a[2]).filter(Boolean)).size,6)
+})
