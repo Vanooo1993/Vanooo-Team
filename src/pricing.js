@@ -62,6 +62,7 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
  const list=k=>{
   if(!access(k)?.admin)return
   purge()
+  checks.retry()
   const rows=checks.recent.all()
   return db.prepare('SELECT id,rev,updated,move,refs,(SELECT state FROM priceSends s WHERE s.id=t.id AND s.rev=t.rev) AS delivery FROM testQuotes t ORDER BY updated DESC LIMIT 30').all().map(withJourney).map(row=>{
    row.comparison=checks.compare(JSON.parse(row.refs||'null'),row.display,rows)

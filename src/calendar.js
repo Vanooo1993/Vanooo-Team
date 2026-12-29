@@ -25,7 +25,7 @@ export function calendar(db,config){
    const exact=best.get(key,crew)
    if(exact){
     c.saved??={}
-    c.saved[crew]={price:exact.pennies/100,day:exact.day,synced:!!exact.synced}
+    c.saved[crew]={price:exact.pennies/100,day:exact.day,synced:!!exact.synced,issue:exact.synced?undefined:issue}
     continue
    }
    // Shrink sparse observations toward the original model. Never train on its adjusted output.
@@ -42,25 +42,48 @@ export function calendar(db,config){
   c.amount=c.two
   return c
  }
- let syncing
+ let syncing,issue='',nextTry=0
+ const pending=db.prepare('SELECT 1 FROM calendarChecks WHERE synced=0 LIMIT 1')
+ function retry(force=false){
+  if(syncing)return syncing
+  if((!force&&Date.now()<nextTry)||!pending.get())return
+  nextTry=Date.now()+300000
+  issue='Syncing'
+  syncing=flush().then(()=>{issue=''}).catch(e=>{
+   issue=String(e.message).startsWith('Notion ')?e.message:'Notion temporarily unavailable'
+  }).finally(()=>{syncing=null})
+  return syncing
+ }
  async function flush(){
-  if(!config.NOTION_KB_TOKEN)return
+  if(!config.NOTION_KB_TOKEN)throw Error('Notion connection missing')
   const signal=AbortSignal.timeout(10000)
   const api=async(path,body)=>{
    const response=await (config.calendarFetch||fetch)('https://api.notion.com/v1/'+path,{
     method:body?'PATCH':'GET',headers:{Authorization:'Bearer '+config.NOTION_KB_TOKEN,'Notion-Version':'2026-12-01','Content-Type':'application/json'},
     redirect:'error',signal,body:body?JSON.stringify(body):undefined})
-   if(!response.ok)throw Error('calendar')
+   if(!response.ok){
+    if(response.status===403&&body)throw Error('Notion denied insert access (403)')
+    if(response.status===404)throw Error('Notion page inaccessible (404)')
+    throw Error('Notion '+(body?'write':'read')+' failed ('+Number(response.status)+')')
+   }
    return response.json()
   }
   // Only write to the dedicated child page, never to the customer reply guide.
   let cursor='',page
-  do{
+  // A long parent can require many paginated reads. Try the guide's markdown first.
+  const parent='__PRIVATE_PAGE__'
+  const guide=await api('pages/'+parent+'/markdown')
+  const link=guide.markdown?.match(/<page\s+url="https:\/\/(?:app\.|www\.)?notion\.(?:so|com)(?:\/p)?\/([a-f0-9-]{32,36})"[^>]*>\s*AnyVan calendar lows\s*<\/page>/i)
+  if(link){
+   const child=await api('pages/'+link[1])
+   if(child.parent?.page_id?.replaceAll('-','')===parent.replaceAll('-','')&&child.properties?.title?.title?.map(t=>t.plain_text).join('')==='AnyVan calendar lows')page=child
+  }
+  if(!page)do{
    const data=await api('blocks/__PRIVATE_PAGE__/children?page_size=100'+cursor)
    page=data.results.find(b=>b.type==='child_page'&&b.child_page.title==='AnyVan calendar lows')
    cursor=data.has_more?'&start_cursor='+encodeURIComponent(data.next_cursor):''
   }while(!page&&cursor)
-  if(!page||!/^[a-f0-9-]{32,36}$/i.test(page.id))return
+  if(!page||!/^[a-f0-9-]{32,36}$/i.test(page.id))throw Error('Notion calendar page missing')
   const rows=db.prepare('SELECT * FROM calendarChecks WHERE synced=0 ORDER BY id LIMIT 100').all()
   if(!rows.length)return
   const children=rows.map(r=>{
@@ -80,9 +103,8 @@ export function calendar(db,config){
   const key=profile(p,c),low=Math.min(...prices),prev=last.get(key,crew)
   if(prev?.pennies!==low||prev.day!==day||Date.now()-prev.checked>86400000)
    db.prepare('INSERT INTO calendarChecks(profile,crew,pennies,base,day,checked) VALUES(?,?,?,?,?,?)').run(key,crew,low,c[crew]*100,day,Date.now())
-  syncing=(syncing||Promise.resolve()).then(flush).catch(()=>{})
-  await syncing
+  await retry(true)
   return {...compare(p,move),synced:!!last.get(key,crew).synced}
  }
- return {compare,save,recent}
+ return {compare,save,recent,retry}
 }

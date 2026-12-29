@@ -232,7 +232,7 @@ test('Calendar checks persist per crew, validate the quote and learn from simila
   assert.equal((await act('observe',{...body,...patch}))[0],400)
  const result=await act('observe',body)
  assert.equal(result[0],200)
- assert.deepEqual(result[1].saved,{one:{price:98,day:body.day,synced:false}})
+ assert.deepEqual(result[1].saved,{one:{price:98,day:body.day,synced:false,issue:'Notion connection missing'}})
  await act('observe',body)
  assert.equal(db.prepare('SELECT count(*) n FROM calendarChecks').get().n,1)
  await act('observe',{...body,day:'2030-01-02',prices:[13300]})
@@ -271,4 +271,19 @@ test('Only anonymised price features go to the designated Notion child, with ret
  assert.equal(calls[0][0],'https://api.notion.com/v1/blocks/'+target+'/children')
  assert.match(calls[0][1],/£128.50/)
  assert.doesNotMatch(calls[0][1],/Example|NR1|CB2|dummy|Test inventory/)
+})
+test('Pending lows retry from Reviews and distinguish denied writes from a failed read',async t=>{
+ const {db}=fixture(t)
+ let denied=true
+ const id=randomUUID(),checks=calendar(db,{NOTION_KB_TOKEN:'dummy',calendarFetch:async(url,options)=>{
+  if(url.endsWith('/markdown'))return {ok:true,json:()=>({markdown:'<page url="https://app.notion.com/p/'+id+'">AnyVan calendar lows</page>'})}
+  if(url.endsWith('pages/'+id))return {ok:true,json:()=>({id,parent:{page_id:'__PRIVATE_PAGE__'},properties:{title:{title:[{plain_text:'AnyVan calendar lows'}]}}})}
+  assert.equal(options.method,'PATCH')
+  return {ok:!denied,status:denied?403:200,json:()=>({})}
+ }})
+ const result=await checks.save(refs,move,{crew:'one',prices:[9900]})
+ assert.match(result.saved.one.issue,/denied insert/)
+ denied=false
+ await checks.retry(true)
+ assert.equal(checks.compare(refs).saved.one.synced,true)
 })
