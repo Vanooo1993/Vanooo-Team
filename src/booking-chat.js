@@ -1,3 +1,4 @@
+import {capacities,spaceFor} from './load-plan.js'
 import {period,updateDue} from './timing.js'
 import {createHash} from 'node:crypto'
 import {dayAt} from './dates.js'
@@ -50,11 +51,13 @@ export function proposal(q,tier,p,move,cal,jobs,now=Date.now(),owner='__PRIVATE_
  if(!q.day||q.day<today||!['Standard','Affordable'].includes(tier))throw Error('Choose a dated quote and service.')
  if(!cal?.fresh||cal.start>q.day||cal.end<=q.day)throw Error('Refresh calendar availability before approving.')
  const trip=journey(move,p.inputs||{},p.t,p.m)
- if(!trip.drive||p.volume>20||p.inputs?.extraStops||p.inputs?.needsReview||!postcode(q.from)||!postcode(q.to))throw Error('Review this route in Moves.')
+ const space=Math.max(spaceFor(p),Number(q.volume))
+ if(p.visual?.manual)throw Error('Check the photographed load and specialist items in Moves.')
+ if(!Number.isFinite(space)||space<=0||!trip.drive||space>capacities.Luton||p.inputs?.extraStops||p.inputs?.needsReview||!postcode(q.from)||!postcode(q.to))throw Error('Review this route in Moves.')
  const uk=new Date(now).toLocaleTimeString('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'})
  const data={...amounts(q[tier.toLowerCase()]),tier,phone:owner,day:q.day,fromQuote:q.from,toQuote:q.to,
   name:fullName(clean(move.customerName))?clean(move.customerName):'',from:address(q.from,q.from),to:address(q.to,q.to),
-  volume:String(q.volume),inventory:clean(q.inventory),pickup:'15',out:String(Math.max(1,Math.ceil(trip.toPickup))),
+  volume:String(space),inventory:clean(q.inventory),pickup:'15',out:String(Math.max(1,Math.ceil(trip.toPickup))),
   home:String(Math.max(1,Math.ceil(trip.toBase))),drive:String(Math.ceil(p.t)),extra:'0',back:'',method:'Unspecified',
   crew:/\b(?:one|1) (?:mover|man|person)\b/i.test(q.crew)?'1':'2',
   stairs:String((p.inputs?.fromLift?0:p.inputs?.fromFloor||0)+(p.inputs?.toLift?0:p.inputs?.toFloor||0)),
@@ -63,7 +66,7 @@ export function proposal(q,tier,p,move,cal,jobs,now=Date.now(),owner='__PRIVATE_
   const start=String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')
   if(today===q.day&&start<=uk)continue
   for(const [van,driver] of [['Transit','__PRIVATE_LABEL_1__'],['Luton','__PRIVATE_LABEL_0__']]){
-   if(van==='Transit'&&q.volume>7)continue
+   if(space>capacities[van])continue
    const plan={...data,start,van,driver}
    try{
     // Only for availability. The invoice and booking require verified addresses.
@@ -108,7 +111,7 @@ export function bookingChat(db,c,confirm,signing){
   const jobs=db.prepare('SELECT details FROM trips WHERE day=?').all(q.day).map(a=>JSON.parse(a.details))
   const plan=proposal(q,x.tier,p,JSON.parse(row.move),c.sync.view(),jobs,Date.now(),owner)
   const proof=digest([identity(r),plan])
-  return {plan,proof,summary:[q.inventory,q.access,q.extras,q.window,plan.driver+' · '+plan.van+' · '+plan.crew+' movers · '+plan.start+'–'+plan.end,'Internal collection window · '+plan.window,
+  return {plan,proof,summary:[q.inventory,plan.volume+" m³ planned · "+capacities[plan.van]+" m³ per trip",q.access,q.extras,q.window,plan.driver+' · '+plan.van+' · '+plan.crew+' movers · '+plan.start+'–'+plan.end,'Internal collection window · '+plan.window,
    (c.customerChannel?'Customer WhatsApp +'+owner:'Private WhatsApp ending '+owner.slice(-4)),prompt(plan),'Balance £'+plan.balance].filter(Boolean).join('\n')}
  }
  async function issue(r,current){

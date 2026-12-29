@@ -1,3 +1,4 @@
+import {spaceFor} from './load-plan.js'
 import {randomUUID,createHash} from 'node:crypto'
 import {bookingIntent} from './intent.js'
 import {formFacts} from './facts.js'
@@ -33,7 +34,7 @@ export function requests({db,store,tx,owner,source,now=Date.now}){
   const facts=formFacts(m)
   return [{id:q.id,rev:q.rev,delivered:!!q.delivered,approved:q.approved,day:m.dateISO||'',window:m.window||'',from:m.pickup,to:m.dropoff,
    inventory:facts.inventory,crew:facts.crew,extras:facts.extras,access:[facts.fromAccess,facts.toAccess].join(' → '),
-   volume:p.volume,standard:p.standard.total,affordable:p.affordable.total}]
+   volume:spaceFor(p),standard:p.standard.total,affordable:p.affordable.total}]
  })
  function capture({body,ref,job,at=now(),recover=false}){
   return tx(()=>{

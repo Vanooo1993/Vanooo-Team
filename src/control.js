@@ -21,7 +21,9 @@ import {join} from 'node:path'
 export const owner='__PRIVATE_OWNER_NUMBER__',phone='__PRIVATE_PHONE_ID__',account='__PRIVATE_ACCOUNT_ID__'
 const hash=s=>createHash('sha256').update(s).digest('hex')
 const origin='https://pristine-blueviolet-manatee-98.hostingersite.com'
+import {catalogue} from './catalogue.js'
 const page=readFileSync(new URL('./panel.html',import.meta.url),'utf8')
+ .replace('/*team-stock*/{}',()=>JSON.stringify(catalogue).replaceAll('<','\\u003c'))
 const assets=new Map(['app.webmanifest','sw.js','icon-180.png','icon-192.png','icon-512.png','icon-540.png'].map(file=>['/control/'+file,{
  type:file.endsWith('.png')?'image/png':file==='sw.js'?'text/javascript; charset=utf-8':'application/manifest+json',
  content:readFileSync(new URL('./'+file,import.meta.url))
@@ -220,17 +222,23 @@ export function controls(c,root=tmpdir()){
  if(found)chats.sort((a,b)=>Number(b.k===found)-Number(a.k===found))
  const testers=new Set(Object.keys(c.team||{}).filter(isTester).map(scope))
  for(const guest of guests)if(isGuest(guest))testers.add(scope(guest))
- for(const chat of chats)chat.tester=testers.has(chat.k)
+ const viewer=review.access(key)
+ const diagnosticUsers=new Map(Object.keys(c.team||{}).filter(n=>role(n)==='staff'&&isTester(n)).map(n=>[scope(n),n]))
+ for(const chat of chats){
+  chat.tester=testers.has(chat.k)
+  const n=diagnosticUsers.get(chat.k)
+  if(n&&viewer)chat.diagnostic=bot.staffDiagnostic?.(n)
+ }
  let bookings=[],bookingNotices=[]
- if(review.access(key)&&inbox.bookings){
+ if(viewer&&inbox.bookings){
   try{bookings=inbox.bookings.list();bookingNotices=inbox.bookingChat?.notices()||[]}catch{bookings=null}
  }
  let customer
- if(inbox.customers&&review.access(key)){
-  try{customer=inbox.customers.list(review.access(key))}catch{customer={unavailable:true}}
+ if(inbox.customers&&viewer){
+  try{customer=inbox.customers.list(viewer)}catch{customer={unavailable:true}}
  }
- const services=review.access(key)?.admin?serviceStatus(c,sync,writer,db,copies):undefined
- send(200,{...status(),services,customer,bookings,bookingNotices,pricing:queue.list(key),reviews:review.list(key),quoteReady:!c.quoteToken||!!c.quoteToken(),named:!!review.access(key),actor,staff:staff(),chats,found,shared:sharedEnabled(),canRestart:ownerBrowser(key),events:db.prepare('SELECT id,at,action FROM events ORDER BY id DESC LIMIT 6').all(),delivery:bot.status(),answer:bot.details().answer})
+ const services=viewer?.admin?serviceStatus(c,sync,writer,db,copies):undefined
+ send(200,{...status(),services,customer,bookings,bookingNotices,pricing:queue.list(key),reviews:review.list(key),quoteReady:!c.quoteToken||!!c.quoteToken(),named:!!viewer,actor,staff:staff(),chats,found,shared:sharedEnabled(),canRestart:ownerBrowser(key),events:db.prepare('SELECT id,at,action FROM events ORDER BY id DESC LIMIT 6').all(),delivery:bot.status(),answer:bot.details().answer})
  }
  const testStatus=()=>{
   const staff=Object.keys(c.team||{}).filter(n=>isTester(n)&&n!==owner)
