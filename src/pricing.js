@@ -7,6 +7,12 @@ import {request} from './check.js'
 import {readGuide} from './knowledge.js'
 
 const postcode=/\b[A-Z]{1,2}\d[A-Z0-9]?\s*\d[A-Z]{2}\b/i
+export function quoteContact(move){
+ const name=[move.customerName,move.customer?.name,move.name].find(v=>typeof v==='string'&&v.trim()&&!/^(?:unknown|customer|not (?:provided|specified|known|available)|none|tbc|n\/?a|-)$/i.test(v.trim()))
+ if(name)return name.trim().slice(0,80)
+ const phone=[move.customerPhone,move.customer?.phone,move.phone].find(v=>typeof v==='string'&&/^\+?[\d() .-]+$/.test(v.trim())&&/^\d{7,15}$/.test(v.replace(/\D/g,'')))
+ return phone?.trim()||''
+}
 export function complete(r){
  return !!(postcode.test(r.pickup)&&postcode.test(r.dropoff)&&(r.dateISO||r.window)&&r.inventory&&r.access)
 }
@@ -65,6 +71,7 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
   checks.retry()
   const rows=checks.recent.all()
   return db.prepare('SELECT id,rev,updated,move,refs,(SELECT state FROM priceSends s WHERE s.id=t.id AND s.rev=t.rev) AS delivery FROM testQuotes t ORDER BY updated DESC LIMIT 30').all().map(withJourney).map(row=>{
+   row.contact=quoteContact(JSON.parse(row.move))
    row.comparison=checks.compare(JSON.parse(row.refs||'null'),row.display,rows)
    return row
   })
