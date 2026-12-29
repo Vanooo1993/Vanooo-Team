@@ -9,7 +9,8 @@ export function reception(db,queue){
  prune()
  db.prepare('INSERT INTO delivery22 VALUES(?,?,?,?,?) ON CONFLICT(ref) DO UPDATE SET updated=excluded.updated,status=excluded.status,mid=coalesce(excluded.mid,mid)').run(ref,Date.now(),Date.now(),status,mid)
  }
- const receipt=(mid,status)=>{
+ const receipt=(mid,status,code)=>{
+ queue?.receipt?.(mid,status,code)
  if(typeof mid!=='string'||!['sent','read','delivered','failed'].includes(status))return
  const row=db.prepare('SELECT * FROM delivery22 WHERE mid=?').get(mid)
  if(!row||['read','failed'].includes(row.status)||row.status==='delivered'&&status!=='read')return

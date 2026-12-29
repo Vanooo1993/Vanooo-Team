@@ -13,18 +13,18 @@ const inputs=Object.fromEntries(Object.entries(metrics.properties).map(([key,v])
 Object.assign(inputs,{miles:67,minutes:71,beds:2,wardrobes:2,boxes:7,largePack:4,bedTasks:1})
 const refs=estimate(move,inputs)
 const approval={standard:refs.standard.total,affordable:refs.affordable.total,confirm:true}
-function fixture(t,{failAt=0,uploadFails=false}={}){
+function fixture(t,{failAt=0,uploadFails=false,failMessage='',options={}}={}){
  const db=new DatabaseSync(':memory:')
  t.after(()=>db.close())
  const run=(s,...v)=>db.prepare(s).run(...v),get=(s,...v)=>db.prepare(s).get(...v)
  const calls=[],id=randomUUID(),state={active:true,uploadFails}
  const services={
   async upload(bytes,kind){if(state.uploadFails)throw Error();return kind+'-media'},
-  async send(to,media,kind){calls.push([to,media,kind]);if(failAt===calls.length)throw Error();return kind+'-receipt'}
+  async send(to,media,kind){calls.push([to,media,kind]);if(failAt===calls.length)throw Error(failMessage);return kind+'-receipt'}
  }
  const makePDFs=()=>[Buffer.from('Standard'),Buffer.from('Affordable')]
  const access=key=>state.active&&key==='owner'?{admin:true,op:'synthetic'}:{admin:false}
- const queue=pricing({},{db,get,run,access,services,owner,makePDFs})
+ const queue=pricing(options,{db,get,run,access,services,owner,makePDFs})
  const save=()=>queue.update(id,move,true,{refs:JSON.stringify(refs),files:makePDFs()})
  save()
  const {rev}=queue.status(id)
@@ -359,4 +359,82 @@ test('Linking an older confirmed WhatsApp quote is owner-only and preserves quot
  assert.equal(queue.list('owner')[0].contact,'')
  db.prepare('UPDATE testQuotes SET refs=?,rev=? WHERE id=?').run(before.refs,rev+1,id)
  assert.equal((await act('link-sender',confirm))[0],409)
+})
+
+test('Owner edits create a new PDF revision, preserve automatic prices and invalidate previews',async t=>{
+ const {queue,act,preview,calls,id,rev,db}=fixture(t)
+ const totals={standard:'451.25',affordable:'330.10'}
+ await preview()
+ assert.deepEqual(queue.list('owner')[0].opened,['affordable','standard'])
+ assert.equal((await act('edit-totals',totals,'staff'))[0],403)
+ for(const v of ['-1','0','1','£2','1.001','9e4','1000000',Infinity,{},null])assert.equal((await act('edit-totals',{...totals,standard:v}))[0],400)
+ assert.equal((await act('edit-totals',{...totals,recipient:'other'}))[0],400)
+ const [code,change]=await act('edit-totals',totals)
+ assert.equal(code,200)
+ assert.ok(change.rev>rev)
+ const row=queue.list('owner')[0],p=JSON.parse(row.refs)
+ assert.deepEqual(p.automatic,{standard:approval.standard,affordable:approval.affordable})
+ assert.equal(p.standard.total,totals.standard)
+ assert.equal(p.affordable.total,totals.affordable)
+ assert.deepEqual(row.opened,[])
+ assert.equal((await act('approve-send',approval))[0],409)
+ assert.equal((await act('edit-totals',totals))[0],409)
+ const next=(action,body={})=>queue.handle(Readable.from([JSON.stringify(body)]),{writeHead(){},end(){return [200]}},'/control/pricing/'+id+'/'+change.rev+'/'+action,'owner',(status,data)=>[status,data])
+ assert.equal((await next('approve-send',{...totals,confirm:true}))[0],409)
+ await next('standard');await next('affordable')
+ assert.equal((await next('approve-send',approval))[0],409)
+ assert.equal(calls.length,0)
+ assert.equal((await next('approve-send',{...totals,confirm:true}))[0],200)
+ assert.equal((await next('edit-totals',totals))[0],409)
+ assert.equal(calls.length,2)
+ assert.equal(db.prepare('SELECT count(*) n FROM priceSends').get().n,1)
+})
+test('Only matching WhatsApp receipts confirm delivery and partial delivery cannot be resent',async t=>{
+ const {act,preview,queue,calls}=fixture(t)
+ await preview()
+ await act('approve-send',approval)
+ const status=()=>queue.list('owner')[0]
+ assert.equal(status().retryBoth,false)
+ queue.receipt('unknown','read')
+ assert.ok(status().receipts.every(v=>v.includes('awaiting delivery')))
+ queue.receipt('Standard-receipt','delivered')
+ queue.receipt('Standard-receipt','sent')
+ queue.receipt('Affordable-receipt','failed',131047)
+ assert.equal(status().receipts[0],'Delivered')
+ assert.match(status().receipts[1],/reopen/)
+ assert.equal(status().retryBoth,false)
+ assert.equal((await act('approve-send',approval))[0],409)
+ assert.equal(calls.length,2)
+})
+test('A confirmed failure for both documents allows a fresh owner approval',async t=>{
+ const {act,preview,queue}=fixture(t)
+ await preview();await act('approve-send',approval)
+ queue.receipt('Standard-receipt','failed',131047)
+ queue.receipt('Affordable-receipt','failed',131047)
+ assert.equal(queue.list('owner')[0].retryBoth,true)
+ assert.equal((await act('approve-send',approval))[0],200)
+})
+test('An explicit access expiry can refresh once. A lost response is never retried',async t=>{
+ let refreshes=0
+ const options={refreshReply:async()=>{refreshes++;return 'synthetic'}}
+ const stale=fixture(t,{failAt:1,failMessage:'http-401-code-190-sub-0',options})
+ await stale.preview()
+ assert.equal((await stale.act('approve-send',approval))[0],200)
+ assert.equal(refreshes,1)
+ assert.equal(stale.calls.length,3)
+ const lost=fixture(t,{failAt:1,failMessage:'timeout',options})
+ await lost.preview()
+ assert.equal((await lost.act('approve-send',approval))[0],502)
+ assert.equal((await lost.act('approve-send',approval))[0],409)
+ assert.equal(lost.calls.length,1)
+ assert.equal(refreshes,1)
+})
+test('Rejection before the first document explains how to reopen the chat',async t=>{
+ const {act,preview,queue}=fixture(t,{failAt:1,failMessage:'http-400-code-131047-sub-0'})
+ await preview()
+ const [code,message]=await act('approve-send',approval)
+ assert.equal(code,502)
+ assert.match(message.error,/Nothing sent.*reopen/)
+ assert.equal(queue.list('owner')[0].delivery,null)
+ assert.equal((await act('approve-send',approval))[0],200)
 })

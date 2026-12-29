@@ -60,7 +60,7 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
   if(s.status==='failed')receipt='failed'
   else if(['delivered','read'].includes(s.status))receipt='delivered'
  }
- for(const s of v.statuses||[])if(s.recipient_id===owner)gate?.inbox?.receipt(s.id,s.status)
+ for(const s of v.statuses||[])if(s.recipient_id===owner)gate?.inbox?.receipt(s.id,s.status,s.errors?.[0]?.code)
  for(const s of v.statuses||[])if(sentId&&s.id===sentId&&s.recipient_id===sentTo&&['sent','delivered','read','failed'].includes(s.status)){
   if(s.status==='failed')state='failed-'+failure(0,s.errors?.[0])
   else if(['accepted','sent','delivered','read'].indexOf(s.status)>['accepted','sent','delivered','read'].indexOf(state)&&!state.startsWith('failed'))state=s.status

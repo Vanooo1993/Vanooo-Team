@@ -173,6 +173,14 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 .lineHead button{font-size:13px;color:#923454;padding:4px 8px;min-height:40px;background:white}
 #stockTotal,#taskTotal{display:block;margin-top:12px;background:#eee9fb;border-radius:10px;padding:10px 12px;font-weight:650;color:var(--brand)}
 @media(max-width:360px){#privateQuotes .quoteHeader{margin:-12px -12px 13px;padding:13px 12px}}
+#priceEditor{width:min(92vw,440px);padding:20px;border:0;border-radius:18px;color:var(--ink);max-height:88vh;overflow:auto}
+#priceEditor::backdrop{background:#180834aa}
+#priceEditor label{display:block;font-weight:650;margin:16px 0}
+#priceEditor input,#restorePrices,.editTotals{display:block;width:100%;margin:6px 0 12px;font-size:16px}
+#priceEditor h2{margin:0;font-size:22px}
+#editMessage{color:#9d2447}
+.sendProgress{background:#f4f0ff;padding:12px;border-radius:12px;margin:10px 0}
+.quoteActions .viewed{background:#e7f6ee;color:#15583c}
 </style>
 <nav><header><img alt="" src="/control/icon-180.png"><div>Vanooo Team</div><button id="how" aria-haspopup="dialog">Install app</button><button hidden id="logout">Sign out</button></header></nav>
 <main><small id="release">Vanooo Team · v14</small><h1 id="title">Vanooo Team</h1><small id="updated">Connecting…</small><p id="error" role="alert"></p><div id="alert" role="status"></div>
@@ -264,6 +272,18 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <div class="row"><input type="search" id="q" placeholder="Name or number" aria-label="Name or number"><button id="find">Find</button></div><p id="count"></p><div id="list"></div></article>
 <article data-screen="activity"><h2>Chat changes</h2><small>Alerts update while this screen is open.</small><p id="events"></p></article>
 <article data-screen="team"><h2>Team and instructions</h2><p id="team"></p><p>AI Test is a private simulation. If WhatsApp sign-in fails, staff can request test access on the sign-in screen. __PRIVATE_LABEL_1__ can verify the person and send AI LINK TEST __PRIVATE_LABEL_7__ followed by their current request code to the company WhatsApp from his personal number. Replace __PRIVATE_LABEL_7__ with the exact staff name shown above.</p><p>Before using Business Suite, pause the chat and wait for confirmation. WhatsApp manual replies pause GPT only when Meta reports them. Already submitted messages cannot be recalled.</p><p>From your own WhatsApp send AI OFF, AI ON or AI STATUS followed by the full number or an owner-assigned name to Vanooo. AI LIST shows pauses. AI OFF ALL stops all GPT replies. Only __PRIVATE_LABEL_1__ can send AI ON ALL or AI REVOKE ALL. The latter signs out every device.</p></article></div>
+<dialog id="priceEditor" aria-labelledby="priceHeading">
+<form id="totalForm">
+<h2 id="priceHeading">Edit quotation prices</h2>
+<p id="priceContext"></p>
+<small id="originalPrices"></small>
+<label>Standard (£)<input id="standardTotal" inputmode="decimal" autocomplete="off" required></label>
+<label>Affordable (£)<input id="affordableTotal" inputmode="decimal" autocomplete="off" required></label>
+<small>Include extras in each final price. Saving updates both PDFs for review. Nothing is sent.</small>
+<p id="editMessage" role="status"></p>
+<button type="button" id="restorePrices">Use calculated prices</button>
+<div class="quoteActions"><button type="button" id="cancelPrices">Cancel</button><button class="primary" id="savePrices" type="submit">Save prices</button></div>
+</form></dialog>
 <dialog id="stockDialog" aria-labelledby="stockGroupTitle">
 <div id="stockTop"><div><h2 id="stockGroupTitle"></h2><small aria-live="polite" id="selectionTotal"></small></div><button type="button" class="primary" id="stockDone" autofocus>Done</button></div>
 <div id="stockChoices"></div>
@@ -1063,10 +1083,18 @@ function renderEstimate(root,p,comparison,move,item){
   row(box,'b',r.total?'£'+r.total:'Review needed')
   if(drive>0)row(box,'small','Total '+duration(r.load+r.unload+drive))
  }
+ if(item&&comparison!==undefined&&p.standard.total&&p.affordable.total){
+  if(p.automatic)row(root,'small','Edited totals · Calculated £'+p.automatic.standard+' / £'+p.automatic.affordable)
+  if(!item.delivery){
+   const edit=row(root,'button','Edit prices')
+   edit.className='editTotals';edit.type='button'
+   edit.onclick=()=>editPrices('/control/pricing/'+item.id+'/'+item.rev+'/',p,item)
+  }
+ }
  if(comparison!==undefined)showComparison(root,comparison,row,p,move,item)
  if(p.standard.total){
-  row(root,'p','Removal £'+p.removal.toFixed(2)+' / £'+(p.removal*.8).toFixed(2)+' · Extras £'+p.extras.toFixed(2))
-  row(root,'small','Includes £'+p.stairs+' access charge before the Affordable discount. Extras stay at full price.')
+  row(root,'p','Removal £'+(Number(p.standard.total)-p.extras).toFixed(2)+' / £'+(Number(p.affordable.total)-p.extras).toFixed(2)+' · Extras £'+p.extras.toFixed(2))
+  if(!p.automatic)row(root,'small','Includes £'+p.stairs+' access charge before the Affordable discount. Extras stay at full price.')
  }else row(root,'p','Check the route, volume, extra stops and services before quoting.')
  row(root,'small','Estimated times include the return home and exclude extra tasks. '+p.source+'. '+p.warnings.join(' '))
 }
@@ -1159,26 +1187,83 @@ calculator.onsubmit=async e=>{
   root.replaceChildren();renderEstimate(root,result,result.comparison,move);root.scrollIntoView({block:'nearest'})
  }catch{if(id===calculation)root.textContent='Unable to calculate. Check your connection and try again.'}
 }
+const totalEditor=$('priceEditor')
+function editPrices(path,refs,item){
+ const normal=refs.automatic||{standard:refs.standard.total,affordable:refs.affordable.total}
+ const fields={standard:$('standardTotal'),affordable:$('affordableTotal')}
+ const fill=totals=>{for(const [k,input] of Object.entries(fields))input.value=totals[k]}
+ fill({standard:refs.standard.total,affordable:refs.affordable.total})
+ $('priceContext').textContent='Move · '+(JSON.parse(item.move).dateISO||JSON.parse(item.move).window)
+ $('originalPrices').textContent='Calculated totals · Standard £'+normal.standard+' · Affordable £'+normal.affordable
+ $('editMessage').textContent=''
+ $('restorePrices').onclick=()=>fill(normal)
+ $('cancelPrices').onclick=()=>totalEditor.close()
+ const submit=$('savePrices')
+ $('totalForm').onsubmit=async e=>{
+  e.preventDefault()
+  if(submit.disabled)return
+  const totals=Object.fromEntries(Object.entries(fields).map(([k,input])=>[k,input.value.trim().replace(/^£\s*/,'').replace(',','.')]))
+  const info=$('editMessage')
+  if(Object.values(totals).some(s=>!/^\d{1,6}(?:\.\d{1,2})?$/.test(s)||+s<=0)){info.textContent='Enter a positive amount for each price, with up to two decimal places.';return}
+  submit.disabled=true
+  info.textContent='Saving prices and preparing PDFs…'
+  try{
+   const res=await fetch(path+'edit-totals',{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify(totals),signal:AbortSignal.timeout(20000)})
+   const result=await res.json()
+   if(!res.ok){info.textContent=result.error||'Refresh Reviews before retrying.';return}
+   totalEditor.close()
+   await request()
+  }catch{info.textContent='Save unconfirmed. Refresh Reviews and check both amounts.'}
+  finally{submit.disabled=false}
+ }
+ totalEditor.showModal()
+}
+const approvalIssues=new Map()
 function privateSend(card,item,refs,path){
  const info=document.createElement('p'),send=document.createElement('button')
  info.setAttribute('role','status');send.className='primary privateSend'
- send.textContent='Approve & send both via WhatsApp'
  const note=document.createElement('small')
- note.textContent='Private test only · WhatsApp ending __PRIVATE_LABEL_10__. Open both PDFs to review before sending.'
- if(item.delivery){info.textContent=item.delivery+' · Private WhatsApp ending __PRIVATE_LABEL_10__';card.append(info);return}
+ note.textContent='Private WhatsApp ending __PRIVATE_LABEL_10__ only.'
+ if(item.delivery){
+  const status=document.createElement('div')
+  status.className='sendProgress'
+  const title=document.createElement('strong')
+  title.textContent=item.receipts?.every(s=>['Delivered','Read'].includes(s))?'Both PDFs delivered':item.receipts?.some(s=>s.startsWith('Failed'))?'Delivery failed for one or more PDFs':item.delivery
+  status.append(title)
+  item.receipts?.forEach((text,i)=>{
+   const line=document.createElement('small')
+   line.textContent=(i?'Affordable':'Standard')+' · '+text
+   status.append(line)
+  })
+  card.append(status)
+  if(!item.retryBoth){card.append(note);return}
+ }
+ const pending=['Standard','Affordable'].filter(kind=>!item.opened?.includes(kind.toLowerCase()))
+ send.textContent=item.retryBoth?'Retry both failed PDFs':'Approve & send both via WhatsApp'
+ send.disabled=pending.length>0||data?.quoteReady===false
+ if(pending.length){
+  info.textContent='Not sent. Open '+pending.map(s=>s+' PDF').join(' and ')+' on this device to enable approval.'+(item.openedElsewhere?' Previews on other devices do not count.':'')
+ }else if(data?.quoteReady===false)info.textContent='Not sent. The WhatsApp connection is unavailable. Waiting for reconnection.'
+ else info.textContent='Ready to approve · Standard £'+refs.standard.total+' · Affordable £'+refs.affordable.total
+ if(!item.delivery&&approvalIssues.has(path))info.textContent=approvalIssues.get(path)
  send.onclick=async()=>{
-  if(!online||send.disabled)return
+  if(send.disabled)return
+  if(!online){info.textContent='Not sent. Reconnect and refresh Reviews.';return}
   if(!confirm('Approve Standard £'+refs.standard.total+' and Affordable £'+refs.affordable.total+'? Send both PDFs to your private WhatsApp ending __PRIVATE_LABEL_10__ only.'))return
+  approvalIssues.delete(path)
   send.disabled=true;info.textContent='Submitting both PDFs…'
   try{
    const res=await fetch(path+'approve-send',{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify({confirm:true,standard:refs.standard.total,affordable:refs.affordable.total}),signal:AbortSignal.timeout(110000)})
    const result=await res.json()
    info.textContent=result.message||result.error||'Refresh Reviews to check the status.'
-   if(!res.ok)send.disabled=false
+   if(!res.ok){
+    if(res.status===502&&info.textContent.startsWith('Nothing sent.'))approvalIssues.set(path,info.textContent)
+    send.disabled=false
+   }
    await request()
   }catch{info.textContent='Connection lost. Check WhatsApp and refresh Reviews before trying again.';await request()}
  }
- card.append(send,note,info)
+ card.append(info,send,note)
 }
 let priceSignature=''
 function showTestQuotes(root,items){
@@ -1238,6 +1323,11 @@ function showTestQuotes(root,items){
    const actions=add('div','');actions.className='quoteActions'
    for(const tier of ['Standard','Affordable']){
     const pdf=document.createElement('button');pdf.textContent=tier+' PDF';actions.append(pdf)
+    if(item.opened?.includes(tier.toLowerCase())){
+     pdf.className='viewed'
+     pdf.setAttribute('aria-label',tier+' PDF')
+     pdf.textContent='✓ '+tier+' PDF'
+    }
     pdf.onclick=async()=>{
      const tab=window.open('about:blank','_blank')
      try{
@@ -1247,6 +1337,7 @@ function showTestQuotes(root,items){
       if(tab){tab.opener=null;tab.location.replace(url)}
       else{const a=add('a','Open '+tier);a.href=url;a.target='_blank';a.rel='noopener'}
       setTimeout(()=>URL.revokeObjectURL(url),120000)
+      if(root===$('privateQuotes'))await request()
      }catch{tab?.close();info.textContent='Refresh Reviews to check this version.'}
     }
    }
@@ -1260,6 +1351,8 @@ function showTestQuotes(root,items){
 }
 let testUser='',testBusy=false,testEpoch=0,testActive=false,testTimer
 function forgetTest(){
+ approvalIssues.clear()
+ if(totalEditor.open)totalEditor.close()
  calculator.reset();$('priceTool').open=false;$('priceTool').hidden=true
  testEpoch++;testUser='';testBusy=false;testActive=false;clearTimeout(testTimer)
  $('testQuote').replaceChildren();$('privateQuotes').replaceChildren();priceSignature=''
@@ -1435,7 +1528,7 @@ async function request(path='status',body,tab){
  if(d.testOnly){$('updated').textContent=d.actor+' · Test access only';return}
  showReviews(d)
  $('priceTool').hidden=!Array.isArray(d.pricing)
- const signature=JSON.stringify(d.pricing||[])
+ const signature=JSON.stringify([d.quoteReady,d.pricing||[]])
  if(signature!==priceSignature&&(!d.pricing||!document.activeElement?.closest('#privateQuotes .comparison input'))){priceSignature=signature;showTestQuotes($('privateQuotes'),d.pricing||[])}
  if(!working&&waitingForDraft&&editing&&!preview){
  const latest=d.reviews.find(r=>r.id===waitingForDraft.id)?.draft
