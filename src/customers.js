@@ -180,20 +180,10 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    }
    return
   }
-  const matching=jobs(row)
-  if(matching.length){
-   const j=matching.length===1?JSON.parse(matching[0].details):null
-   const exact=j?.requestId&&row.bookings.some(b=>b.plan&&b.id===j.requestId&&b.plan.invoice===j.invoice&&b.plan.day===j.day&&b.plan.phone===row.phone)
-   const asks=/^(?:hi[, ]+)?(?:what (?:time|day|date) (?:are you (?:coming|arriving)|is (?:my |the )?(?:collection|pickup|move|booking))|when (?:are you (?:coming|arriving)|is (?:my |the )?(?:collection|pickup|move|booking))|what(?:’s|s| is) (?:my |the )?(?:arrival|collection) window)(?: please)?[?!. ]*$/i
-   if(exact&&asks.test(body.trim())&&/^\d\d:\d\d–\d\d:\d\d$/.test(j.window)&&
-    j.day>dayAt(clock()/1000)&&!one("SELECT 1 FROM work WHERE json_extract(data,'$.invoice')=? AND json_extract(data,'$.done')=1",j.invoice)){
-    return reply(row,'Your planned collection window is '+j.window+' UK time on '+new Date(j.day+'T12:00:00Z').toLocaleDateString('en-GB',{dateStyle:'long',timeZone:'Europe/London'})+'. We’ll update you about 30 minutes before arrival.',ch)
-   }
-   hold(row,'Existing booking');return
-  }
+  let spoken=''
   const attachments=row.history.filter(m=>m.pending&&m.media)
   if(attachments.length){
-   if(attachments.length>3||row.quote||row.bookings?.length){hold(row,'Check attachments');return}
+   if(attachments.length>3){hold(row,'Check attachments');return}
    for(const item of attachments){
     if(!ch.current())return
     const {type,id}=item.media
@@ -203,12 +193,31 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
      hold(row,'Check attachment with customer');return
     }
     const note=(type==='video'?'Unconfirmed video. ':type==='image'?'Unconfirmed image. ':'Unconfirmed voice note. ')+result
+    if(type==='audio'&&row.history.filter(m=>m.pending).length===1&&/^\[audio\]\s*$/.test(body))spoken=result.trim()
     body+='\n'+note
     update(row.id,r=>{
      const saved=r.history.find(m=>m.ref===item.ref)
      if(saved){saved.body=(saved.body+' '+note).slice(0,1800);delete saved.media}
     })
    }
+  }
+  const matching=jobs(row)
+  if(matching.length){
+   const j=matching.length===1?JSON.parse(matching[0].details):null
+   const exact=j?.requestId&&row.bookings.some(b=>b.plan&&b.id===j.requestId&&b.plan.invoice===j.invoice&&b.plan.day===j.day&&b.plan.phone===row.phone)
+   const asks=/^(?:hi[, ]+)?(?:what (?:time|day|date) (?:are you (?:coming|arriving)|is (?:my |the )?(?:collection|pickup|move|booking))|when (?:are you (?:coming|arriving)|is (?:my |the )?(?:collection|pickup|move|booking))|what(?:’s|s| is) (?:my |the )?(?:arrival|collection) window)(?: please)?[?!. ]*$/i
+   if(exact&&asks.test(spoken||body.trim())&&/^\d\d:\d\d–\d\d:\d\d$/.test(j.window)&&
+    j.day>dayAt(clock()/1000)&&!one("SELECT 1 FROM work WHERE json_extract(data,'$.invoice')=? AND json_extract(data,'$.done')=1",j.invoice)){
+    return reply(row,'Your planned collection window is '+j.window+' UK time on '+new Date(j.day+'T12:00:00Z').toLocaleDateString('en-GB',{dateStyle:'long',timeZone:'Europe/London'})+'. We’ll update you about 30 minutes before arrival.',ch)
+   }
+   hold(row,'Existing booking');return
+  }
+  if(attachments.length&&(row.quote||row.proposed||row.bookings?.length)){
+   if(spoken&&delivered(row.quote)&&!row.quote.blocked&&!row.bookings?.length&&/^(?:what(?:’s|'s| is) (?:the )?difference between (?:the )?standard and affordable(?: options)?)[?.! ]*$/i.test(spoken)){
+    const a=await ai(context({record:row.record},spoken,row.last/1000),c,false,true)
+    if(a.packageComparison&&safeReply(a.reply)&&ch.current())return reply(row,safeReply(a.reply),ch)
+   }
+   hold(row,'Check attachment against agreed details');return
   }
   const active=ch.desk.list()[0]
   const paid=bookingIntent(body,true)?.paid||/^(paid|payment sent|deposit sent)[!. ]*$/i.test(body)
@@ -298,8 +307,8 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    const rows=read()
    let row=rows.find(r=>r.key===key)
    const caption=String(m[kind]?.caption||'').trim()
-   const attachment=!raw&&['audio','image','video'].includes(kind)&&!row?.quote&&!row?.proposed&&!row?.hold&&
-    !row?.bookings?.length&&/^\d{1,32}$/.test(m[kind]?.id)&&caption.length<=500&&!privateFields.test(caption)&&!bookingIntent(caption,true)
+   const attachment=!raw&&['audio','image','video'].includes(kind)&&!row?.hold&&
+    /^\d{1,32}$/.test(m[kind]?.id)&&caption.length<=500&&!privateFields.test(caption)&&!bookingIntent(caption,true)
    const tag=raw?triage(raw,!!row?.record||!!row?.quote||row?.pending||!!row?.working):attachment?(caption&&attention.includes(triage(caption,true))?triage(caption,true):'Enquiry'):'Attachment for review'
    if(!row&&tag==='Acknowledgement')return
    if(!row){

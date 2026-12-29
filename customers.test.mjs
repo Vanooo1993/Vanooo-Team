@@ -428,3 +428,14 @@ test('Captioned video can start an enquiry but cannot approve or issue a quote',
  assert.equal(f.row().quote,undefined)
  assert.equal(f.list().bookings.length,0)
 })
+test('Spoken approval after delivery cannot change the booking or request funds',async t=>{
+ let listened=false
+ const f=fixture(t,{transcribe:async()=>{listened=true;return 'Please proceed with Standard'}})
+ await f.deliver()
+ const before=f.sent.length
+ await f.inbound('',sender,{type:'audio',audio:{id:'44'}})
+ assert.equal(listened,true)
+ assert.equal(f.row().hold,true)
+ assert.equal(f.list().bookings.length,0)
+ assert.equal(f.sent.length,before)
+})

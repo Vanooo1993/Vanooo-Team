@@ -1,4 +1,4 @@
-import {checks,savedPDF,full} from './driver.js'
+import {checks,savedPDF,full,confirmation} from './driver.js'
 import {bookingChat} from './booking-chat.js'
 import {deposit} from './deposit.js'
 import {seal} from './seal.js'
@@ -106,9 +106,12 @@ export function moves(db,access,c={}){
   if(['depositPreview','depositSend'].includes(x.action))return deposit(x,c,c.inbox.bookings,()=>access(key),send)
   if(['preview22','confirm22','requestPreview','requestApprove','requestClose','requestLoad'].includes(x.action))return confirm(x,u,day,send)
   if(x.action==='list'){
-   const jobs=db.prepare("SELECT id,details,until,device,fix,eta,json_remove(notices,'$.pdf') notices FROM trips WHERE day>=? ORDER BY day").all(day).map(r=>({
-    ...JSON.parse(r.details),canRepair:!!u.admin,checklist:checks(JSON.parse(r.details).inventory),locations:JSON.parse(r.details).events?.map(e=>e.address?full(e.address+', '+e.location):e.location),external:c.writer?.status(r.id),done:!!one("SELECT id FROM work WHERE id=? AND json_extract(data,'$.done')=1",r.id),test:armed.has(r.id),id:r.id,active:r.until>now,mine:r.device===key,fix:fresh(r,now),eta:r.eta,notices:JSON.parse(r.notices)
-   }))
+   const jobs=db.prepare("SELECT id,details,until,device,fix,eta,json_remove(notices,'$.pdf') notices FROM trips WHERE day>=? ORDER BY day").all(day).map(r=>{
+    const j=JSON.parse(r.details)
+    const preview=j.events&&j.window?confirmation(j,day):j.message
+    return {...j,preview,canRepair:!!u.admin,checklist:checks(j.inventory),
+     locations:j.events?.map(e=>e.address?full(e.address+', '+e.location):e.location),external:c.writer?.status(r.id),done:!!one("SELECT id FROM work WHERE id=? AND json_extract(data,'$.done')=1",r.id),test:armed.has(r.id),id:r.id,active:r.until>now,mine:r.device===key,fix:fresh(r,now),eta:r.eta,notices:JSON.parse(r.notices)}
+   })
    return send(200,{jobs,day,driver:driver(u),pending:c.inbox?.bookings?.count()})
   }
   if(x.action==='book'){

@@ -131,6 +131,7 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
  answer=result.review?'review':'model'
  text=result.text
  updated={record:result.record,review:result.review,history:[...ctx.history,{...ctx.incoming,sent:text}].slice(-18)}
+ if(image&&saved.job)updated.job=saved.job
  if(to===owner&&!image&&gate?.inbox&&allowed())try{updated.job=booking?saved.job:gate.inbox.pair(response,result,saved,to)}catch{answer='quote-review'}
  }catch(err){
  answer='fallback'

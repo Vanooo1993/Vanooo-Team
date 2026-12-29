@@ -35,3 +35,25 @@ test('Staff retain operations and the six Team destinations',async()=>{
  assert.match(body,/#tabs\{position:fixed;bottom:0/)
  assert.match(body,/env\(safe-area-inset-bottom\)/)
 })
+test('Staff ticks persist across devices without exposing PDF bytes or modifying ETA notices',async t=>{
+ const db=new DatabaseSync(':memory:')
+ t.after(()=>db.close())
+ const app=moves(db,key=>key==='staff'?{name:'Driver'}:null)
+ db.prepare("INSERT INTO trips(id,day,details,notices) VALUES(?,?,?,?)").run('job','2099-02-01',JSON.stringify({inventory:'2 chairs'}),JSON.stringify({pdf:'internal',30:{by:'Driver'}}))
+ const post=async(data,key='staff')=>{
+  const req={method:'POST',headers:{origin:'https://pristine-blueviolet-manatee-98.hostingersite.com','x-vanooo':'control'},setEncoding(){},async *[Symbol.asyncIterator](){yield JSON.stringify(data)}}
+  return app(req,{},'/control/moves',key,(status,body)=>({status,body}))
+ }
+ const tick={action:'tick',id:'job',label:'chairs · 1 of 2',index:0,checked:true}
+ assert.equal((await post(tick,'guest')).status,403)
+ assert.equal((await post({...tick,label:'wrong'})).status,409)
+ assert.equal((await post(tick)).status,200)
+ const data=await post({action:'list'})
+ assert.equal(data.body.jobs[0].notices.ticks.i0,1)
+ assert.equal(data.body.jobs[0].notices.pdf,undefined)
+ assert.equal(data.body.jobs[0].notices[30].by,'Driver')
+ assert.equal((await post({...tick,checked:false})).status,200)
+ const saved=JSON.parse(db.prepare('SELECT notices FROM trips').get().notices)
+ assert.equal(saved.ticks.i0,0)
+ assert.equal(saved.pdf,'internal')
+})
