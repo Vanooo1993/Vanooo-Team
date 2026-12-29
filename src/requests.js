@@ -117,7 +117,7 @@ export function requests({db,store,tx,owner,source,now=Date.now}){
   j.requestId=r.id;j.quoteId=r.quoteId;j.quoteRev=r.quoteRev;j.checkedBy=r.by;j.checkedAt=r.checkedAt
   j.access=r.access;j.extras=r.extras
  }
- function approve(x,u,j){
+ function approve(x,u,j,previewOnly=false){
   const {r,form,q}=load(x)
   if(r.plan||!q||!x.signature||x.checked!==true)throw Error('Review the scope and schedule first.')
   if(form.day&&form.day!==j.day||form.phone!==j.phone||form.tier!==j.tier||Math.round(+form.total*100)!==j.total||Math.round(+form.deposit*100)!==j.deposit||+form.volume!==j.volume||form.inventory.trim().replace(/\s+/g,' ')!==j.inventory)throw Error('Check the approved date, scope, option and amounts.')
@@ -126,6 +126,7 @@ export function requests({db,store,tx,owner,source,now=Date.now}){
   if(!Number(j.crew)||!j.invoice||j.day===dayAt(now()/1000)&&j.start<=new Date(now()).toLocaleTimeString('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'}))throw Error('Check crew, invoice and departure.')
   const rows=read()
   if(rows.some(a=>a.plan&&(a.quoteId===q.id||a.plan.invoice.toLowerCase()===j.invoice.toLowerCase()))||db.prepare("SELECT id FROM trips WHERE json_extract(details,'$.quoteId')=?").get(q.id))throw Error('This quote or invoice already has a booking in progress.')
+  if(previewOnly)return
   const plan=Object.fromEntries(fields.map(k=>[k,String(x[k]??'')]))
   const row=rows.find(a=>a.id===r.id)
   Object.assign(row,{plan,quoteId:q.id,quoteRev:q.rev,access:q.access,extras:q.extras,tier:j.tier,by:u.name,checkedAt:now(),at:now(),stage:'Awaiting deposit',rev:r.rev+1})

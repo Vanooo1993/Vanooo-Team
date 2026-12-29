@@ -190,13 +190,33 @@ test('Direct Reviews checks the private quote, collects details, requires verifi
  assert.match(summary,/Bill to: Jamie Example\n/)
  assert.match(summary,/reply YES/)
  assert.equal(desk.list()[0].plan,undefined)
+ assert.equal((await call('quickInvoiceReview')).s,409)
+ cal.fresh=false
  assert.match(await inbound('YES'),/check the invoice status/)
+ const stalled=desk.list()[0]
+ assert.equal(stalled.quick.confirmed,true)
+ assert.equal(stalled.plan,undefined)
+ assert.match((await call('quickInvoiceReview')).message,/fresh calendar/)
+ cal.fresh=true
+ const review=await call('quickInvoiceReview')
+ assert.equal(review.s,200,review.message)
+ assert.match(review.summary,/Jamie Example/)
+ assert.match(review.summary,/Deposit £80.00/)
+ assert.equal(desk.list()[0].rev,stalled.rev)
+ assert.equal((await call('quickInvoice',{approve:true,proof:'wrong'})).s,409)
+ assert.equal(desk.list()[0].plan,undefined)
+ assert.equal(sent.length,1)
+ // The fixture has no payment template. Review must remain available.
+ assert.equal((await call('quickInvoice',{approve:true,proof:review.proof})).s,409)
+ assert.equal((await call('quickInvoiceReview')).s,200)
  const r=desk.list()[0]
  assert.ok(r.plan)
  assert.equal(r.dispatch,undefined)
  assert.equal((await call('quickVerify')).s,409)
  desk.reserve({requestId:r.id,requestRev:r.rev},user)
  desk.accepted(r.id,'mock2')
+ assert.equal((await call('quickInvoiceReview')).s,409)
+ assert.equal((await call('quickInvoice',{approve:true,proof:review.proof})).s,409)
  await inbound('I paid')
  assert.equal(desk.list()[0].reported,true)
  const funds={paymentVerified:true,invoice:r.plan.invoice,amount:r.plan.deposit}

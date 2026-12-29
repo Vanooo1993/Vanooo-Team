@@ -127,6 +127,29 @@ export function bookingChat(db,c,confirm,signing){
   const a=ok(await deposit({...x,action:'depositPreview'},c,desk,current,result))
   return ok(await deposit({...x,action:'depositSend',proof:a.proof,approve:true},c,desk,current,result))
  }
+ function invoiceReview(r,u){
+  const d=r.quick
+  if(!d?.confirmed||missing(d).length||r.conflict||r.reported||r.dispatch||d.phone!==owner||!enabled())throw Error('Check the confirmed details, WhatsApp access and payment status.')
+  const plan=r.plan||d
+  if(!desk.snapshot(r.quoteId,r.quoteRev))throw Error('Check the latest quotation before sending.')
+  const v={...plan,...identity(r),quoteId:r.quoteId,quoteRev:r.quoteRev,checked:true}
+  const a=ok(confirm({...v,action:'requestPreview'},u,today(),result))
+  if(a.j.window!==d.window||a.j.end!==d.end)throw Error('The schedule changed. Recheck the approved collection window in Moves.')
+  const proof=digest([identity(r),a.signature,today()])
+  const summary=[plan.invoice+' · '+plan.day,plan.name,plan.from+' → '+plan.to,
+   plan.tier+' £'+plan.total+' · Deposit £'+plan.deposit,
+   plan.driver+' · '+plan.van+' · '+plan.crew+' movers · '+plan.start+'–'+a.j.end,
+   c.customerChannel?'Customer WhatsApp +'+owner:'Private WhatsApp ending '+owner.slice(-4)].join('\n')
+  return {v,signature:a.signature,proof,summary}
+ }
+ async function finishInvoice(r,u,review,current){
+  if(!current()||!enabled())throw Error('Refresh Reviews and check WhatsApp access.')
+  if(!r.plan){
+   const b=ok(confirm({...review.v,signature:review.signature,action:'requestApprove'},u,today(),result))
+   r={id:r.id,rev:b.rev}
+  }
+  return issue(r,()=>enabled()&&current())
+ }
  async function incoming(body,allowed,ref){
   const r=desk.list().find(r=>r.quick&&!r.conflict)
   if(!r||!allowed())return
@@ -148,11 +171,8 @@ export function bookingChat(db,c,confirm,signing){
   }
   try{
    const saved=desk.update(x,row=>{row.quick.confirmed=true})
-   const v={...d,...identity(saved),quoteId:r.quoteId,quoteRev:r.quoteRev,checked:true},u={name:d.by}
-   const a=ok(confirm({...v,action:'requestPreview'},u,today(),result))
-   if(!allowed()||a.j.window!==d.window||a.j.end!==d.end)throw Error()
-   const b=ok(confirm({...v,signature:a.signature,action:'requestApprove'},u,today(),result))
-   await issue({id:r.id,rev:b.rev},()=>allowed()&&enabled()&&u)
+   const u={name:d.by}
+   await finishInvoice(saved,u,invoiceReview(saved,u),()=>allowed()&&u)
    return true
   }catch{
    return 'The team needs to check the invoice status. Please wait for confirmation before paying.'
@@ -188,10 +208,12 @@ export function bookingChat(db,c,confirm,signing){
   try{
    if(!u?.name||!current())throw Error('Sign in again.')
    if(x.action==='quickVerify')return send(200,await verify(x,u,day,current))
-   if(x.action==='quickInvoice'){
+   if(x.action==='quickInvoiceReview'||x.action==='quickInvoice'){
     const r=desk.check(x)
-    if(!r.plan||!r.quick||x.approve!==true||!enabled())throw Error('Check invoice status.')
-    const sent=await issue(r,()=>enabled()&&current())
+    const review=invoiceReview(r,u)
+    if(x.action==='quickInvoiceReview')return send(200,{proof:review.proof,summary:review.summary})
+    if(x.approve!==true||x.proof!==review.proof)throw Error('Review the current invoice before sending.')
+    const sent=await finishInvoice(r,u,review,current)
     return send(200,{message:sent.message})
    }
    const {plan,proof,summary}=preview(x)
