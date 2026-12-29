@@ -47,10 +47,36 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
  db.exec('CREATE TABLE IF NOT EXISTS testQuotes(id TEXT PRIMARY KEY,rev INTEGER,updated INTEGER,move TEXT,refs TEXT,standard BLOB,affordable BLOB)')
  db.exec(`CREATE TABLE IF NOT EXISTS priceViews(id TEXT,rev INTEGER,device TEXT,kind TEXT,hash TEXT,PRIMARY KEY(id,rev,device,kind));
  CREATE TABLE IF NOT EXISTS priceSends(id TEXT,rev INTEGER,approved INTEGER,actor TEXT,state TEXT,standard TEXT,affordable TEXT,PRIMARY KEY(id,rev));`)
+ // Keep provider acknowledgements separate from actual delivery receipts.
+ db.exec('CREATE TABLE IF NOT EXISTS priceReceipts(mid TEXT PRIMARY KEY,stamp INTEGER,status TEXT,code INTEGER)')
+ const receipt=(mid,status,code)=>{
+  if(typeof mid!=='string'||!mid||!['sent','delivered','read','failed'].includes(status))return
+  if(!get('SELECT 1 FROM priceSends WHERE standard=? OR affordable=?',mid,mid))return
+  const previous=get('SELECT status FROM priceReceipts WHERE mid=?',mid)?.status
+  if(previous==='read'||previous==='delivered'&&status!=='read'||previous==='failed'&&status==='sent')return
+  run('INSERT OR REPLACE INTO priceReceipts VALUES(?,?,?,?)',mid,Date.now(),status,Number.isSafeInteger(code)&&code>0&&code<10000000?code:0)
+ }
+ const receiptFor=mid=>mid&&get('SELECT status,code FROM priceReceipts WHERE mid=?',mid)
+ const failedReason=code=>code===131047?'Message the business from your private WhatsApp to reopen the chat.':code===190?'WhatsApp access expired.':code?'WhatsApp error '+code+'.':'Check the private WhatsApp chat.'
+ function reviewStatus(row,key){
+  const {id,rev}=row
+  const views=db.prepare('SELECT kind,device=? AS here FROM priceViews WHERE id=? AND rev=?').all(key,id,rev)
+  row.opened=views.filter(x=>x.here).map(x=>x.kind).sort()
+  row.openedElsewhere=views.some(x=>!x.here)
+  if(!row.delivery)return
+  const job=get('SELECT standard,affordable FROM priceSends WHERE id=? AND rev=?',id,rev)
+  row.receipts=kinds.map(kind=>{
+   const result=receiptFor(job[kind])
+   if(!result)return job[kind]?'Accepted, awaiting delivery':row.delivery==='Sending'?'Submitting':'Unconfirmed'
+   return result.status==='failed'?'Failed. '+failedReason(result.code):{sent:'Sent, awaiting delivery',delivered:'Delivered',read:'Read'}[result.status]
+  })
+  row.retryBoth=kinds.every(kind=>receiptFor(job[kind])?.status==='failed')
+ }
  const checks=calendar(db,c)
  const purge=()=>{
   run('DELETE FROM testQuotes WHERE updated<?',Date.now()-7*86400000)
   run('DELETE FROM priceViews WHERE NOT EXISTS (SELECT 1 FROM testQuotes t WHERE t.id=priceViews.id AND t.rev=priceViews.rev)')
+  run('DELETE FROM priceReceipts WHERE stamp<?',Date.now()-7*86400000)
   run('DELETE FROM priceSends WHERE approved<?',Date.now()-7*86400000)
  }
  // Fill known depot legs on older estimates without changing saved quotes or prices.
@@ -73,6 +99,7 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
   const rows=checks.recent.all()
   return db.prepare('SELECT id,rev,updated,move,refs,(SELECT state FROM priceSends s WHERE s.id=t.id AND s.rev=t.rev) AS delivery FROM testQuotes t ORDER BY updated DESC LIMIT 30').all().map(withJourney).map(row=>{
    const refs=JSON.parse(row.refs||'null')
+   reviewStatus(row,k)
    row.contact=quoteContact(JSON.parse(row.move),refs?.whatsappSender)
    row.canLinkSender=!!refs?.engine&&!Object.hasOwn(refs,'whatsappSender')&&!row.contact
    row.comparison=checks.compare(refs,row.display,rows)
@@ -105,6 +132,42 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
    return saved.changes?201:409
   }catch{return 502}finally{busy.delete(id)}
  }
+ const kinds=['standard','affordable']
+ const money=value=>typeof value==='string'&&/^\d{1,6}(?:\.\d{1,2})?$/.test(value)&&Number(value)>0
+ function verifyTotals(move,p){
+  const fresh=estimate(move,p.inputs)
+  for(const kind of kinds){
+   const automatic=fresh[kind].total,price=p[kind].total
+   if(!automatic||!money(price)||automatic!==(p.automatic?.[kind]??price)||Number(price)<p.extras)throw Error('changed')
+  }
+  return {standard:fresh.standard.total,affordable:fresh.affordable.total}
+ }
+ async function editTotals(req,id,rev,key,send){
+  const fail=(code,error)=>send(code,{error})
+  let body
+  try{body=await payload(req)}catch{return fail(400,'Check both prices.')}
+  if(!access(key)?.admin)return fail(403,'Owner access required.')
+  if(!body||Object.keys(body).sort().join()!=='affordable,standard'||!kinds.every(k=>money(body[k])))return fail(400,'Enter two positive prices in pounds, with up to two decimal places.')
+  const row=status(id),p=JSON.parse(row?.refs||'null')
+  if(!p?.engine||row.rev!==rev||get('SELECT 1 FROM priceSends WHERE id=? AND rev=?',id,rev))return fail(409,'This quotation changed or was submitted. Refresh Reviews.')
+  const move=JSON.parse(row.move)
+  if(kinds.some(k=>Number(body[k])<p.extras))return fail(400,'Each total must cover the included extras.')
+  try{
+   const automatic=verifyTotals(move,p)
+   const totals=kinds.map(k=>Number(body[k]).toFixed(2))
+   if(kinds.every((k,i)=>totals[i]===p[k].total))return send(200,{rev})
+   for(const [i,k] of kinds.entries())p[k].total=totals[i]
+   if(kinds.every(k=>automatic[k]===p[k].total))delete p.automatic
+   else p.automatic=automatic
+   const [a,b]=makePDFs(move,p)
+   const next=Math.max(Date.now(),rev+1)
+   const saved=run(`UPDATE testQuotes SET rev=?,refs=?,standard=?,affordable=?
+     WHERE id=? AND rev=? AND NOT EXISTS(SELECT 1 FROM priceSends WHERE id=? AND rev=?)`,
+     next,JSON.stringify(p),a,b,id,rev,id,rev)
+   if(!saved.changes)return fail(409,'Refresh Reviews to see the latest quotation.')
+   return send(200,{rev:next})
+  }catch{return fail(409,'Could not rebuild both PDFs. The saved prices are unchanged.')}
+ }
  async function approve(req,id,rev,key,send){
   const fail=(n,error)=>send(n,{error})
   let body
@@ -119,42 +182,59 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
   const move=JSON.parse(row.move)
   let files
   try{
-   const fresh=estimate(move,p.inputs)
-   if(fresh.standard.total!==body.standard||fresh.affordable.total!==body.affordable)throw Error()
+   verifyTotals(move,p)
    files=makePDFs(move,p)
   }catch{return fail(409,'Check the pricing and generate a new quote.')}
   const kinds=['Standard','Affordable']
   for(const [i,kind] of kinds.entries()){
    const seen=get('SELECT hash FROM priceViews WHERE id=? AND rev=? AND device=? AND kind=?',id,rev,key,kind.toLowerCase())
-   if(!seen||seen.hash!==digest(files[i]))return fail(409,'Open both current PDFs on this device before sending.')
+   if(!seen||seen.hash!==digest(files[i])){
+    if(seen)run('DELETE FROM priceViews WHERE id=? AND rev=? AND device=? AND kind=?',id,rev,key,kind.toLowerCase())
+    return fail(409,'Open both current PDFs on this device before sending.')
+   }
+  }
+  const prior=get('SELECT standard,affordable FROM priceSends WHERE id=? AND rev=?',id,rev)
+  if(prior&&['standard','affordable'].every(k=>receiptFor(prior[k])?.status==='failed')){
+   run('DELETE FROM priceSends WHERE id=? AND rev=? AND standard=? AND affordable=?',id,rev,prior.standard,prior.affordable)
   }
   if(!run("INSERT OR IGNORE INTO priceSends(id,rev,approved,actor,state) VALUES(?,?,?,?,'Sending')",id,rev,Date.now(),actor.op).changes)return fail(409,'Already submitted. Check delivery before any further action.')
   const valid=()=>access(key)?.admin&&status(id)?.rev===rev
+  // Retry only after an explicit expired-token rejection. A timeout or an
+  // ambiguous response must never cause a second document to be dispatched.
+  const dispatch=async operation=>{
+   try{return await operation()}catch(error){
+    if(!/^http-40[01]-code-190-/.test(error?.message)||!c.refreshReply)throw error
+    const token=await c.refreshReply().catch(()=>null)
+    if(!token||!valid())throw error
+    return operation()
+   }
+  }
   let attempted=false,accepted=0
   try{
    const uploads=[]
    for(const [i,kind] of kinds.entries()){
     if(!valid())throw Error()
-    const media=await services.upload(files[i],kind)
+    const media=await dispatch(()=>services.upload(files[i],kind))
     if(!media)throw Error()
     uploads.push(media)
    }
    for(const [i,kind] of kinds.entries()){
     if(!valid())throw Error()
     attempted=true
-    const mid=await services.send(owner,uploads[i],kind)
+    const mid=await dispatch(()=>services.send(owner,uploads[i],kind))
     if(!mid)throw Error()
     accepted++
     run('UPDATE priceSends SET '+kind.toLowerCase()+'=? WHERE id=? AND rev=?',mid,id,rev)
    }
    run("UPDATE priceSends SET state='Accepted by WhatsApp' WHERE id=? AND rev=?",id,rev)
    return send(200,{message:'WhatsApp accepted both PDFs. Check your private chat for delivery.'})
-  }catch{
-   if(!attempted){
-    run('DELETE FROM priceSends WHERE id=? AND rev=?',id,rev)
-    return fail(502,'Nothing sent. Check access and the WhatsApp connection.')
+  }catch(error){
+   const rejection=/^http-4\d\d-code-(\d+)-sub-\d+$/.exec(error?.message||'')
+   if(!attempted||(!accepted&&rejection&&Number(rejection[1])>0)){
+    run('DELETE FROM priceSends WHERE id=? AND rev=? AND standard IS NULL AND affordable IS NULL',id,rev)
+    return fail(502,'Nothing sent. '+(rejection?failedReason(Number(rejection[1])):'Check the WhatsApp connection and try again.'))
    }
-   const state=accepted?'Standard accepted. Check delivery':'Check delivery'
+   const state=accepted&&rejection?'Standard accepted. Affordable rejected. '+failedReason(Number(rejection[1])):accepted?'Standard accepted. Check delivery':'Check delivery'
    run('UPDATE priceSends SET state=? WHERE id=? AND rev=?',state,id,rev)
    return fail(502,state+'. Check WhatsApp. Repeat sending blocked.')
   }
@@ -213,7 +293,7 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
    }catch{return send(400,{error:'Check the route, quantities, floors and volume.'})}
   }
   purge()
-  const m=path.match(/^\/control\/pricing\/([a-f0-9-]{36})\/(\d+)\/(standard|affordable|check|approve-send|link-sender)$/)
+  const m=path.match(/^\/control\/pricing\/([a-f0-9-]{36})\/(\d+)\/(standard|affordable|check|approve-send|edit-totals|link-sender)$/)
   if(!m)return send(404,{})
   const [,id,version,action]=m,rev=Number(version)
   // For owner-confirmed WhatsApp drafts saved before source tracking. Leave
@@ -228,6 +308,7 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
    const changed=run("UPDATE testQuotes SET refs=json_set(refs,'$.whatsappSender',?) WHERE id=? AND rev=? AND json_type(refs,'$.whatsappSender') IS NULL",owner,id,rev)
    return send(changed.changes?200:409,{})
   }
+  if(action==='edit-totals')return editTotals(req,id,rev,key,send)
   if(action==='approve-send')return approve(req,id,rev,key,send)
   if(action==='check'){
    let raw=''
@@ -248,5 +329,5 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
   res.writeHead(200,{'Content-Type':'application/pdf','Cache-Control':'private, no-store','Content-Disposition':'attachment; filename="Test-'+action+'.pdf"'})
   res.end(Buffer.from(file.pdf))
  }
- return {update,status,list,handle,create}
+ return {update,status,list,handle,create,receipt}
 }

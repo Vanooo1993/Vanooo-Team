@@ -141,6 +141,6 @@ export function documents(move,p){
  Exclusions:standard?'Check cover and exclusions before approval.':'Please note that this option does not include furniture protection. Consequently, any scratches or damage that may occur to your items during transit due to the absence of protective wrapping would not be covered by our insurance.',
  'Optional extras':'Only confirmed tasks included. Check scope and rates.',
  'Terms and conditions':'Review only. Availability, terms and price require approval. '+p.warnings.join(' ')
- },r.total||'',{test:true,estimate:true,trip:drive===null?'':hours(drive),total,breakdown:r.total&&p.extras?'Removal £'+(p.removal*(standard?1:.8)).toFixed(2)+' + extras £'+p.extras.toFixed(2):'',volume:p.volume,fromAccess:facts.fromAccess,toAccess:facts.toAccess,access:clean(facts.access),crew:clean(facts.crew),extras:clean(facts.extras)})
+ },r.total||'',{test:true,estimate:true,trip:drive===null?'':hours(drive),total,breakdown:r.total&&p.extras?'Removal £'+(Number(r.total)-p.extras).toFixed(2)+' + extras £'+p.extras.toFixed(2):'',volume:p.volume,fromAccess:facts.fromAccess,toAccess:facts.toAccess,access:clean(facts.access),crew:clean(facts.crew),extras:clean(facts.extras)})
  })
 }

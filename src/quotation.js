@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto'
 import {transcribe} from './voice.js'
 import {request} from './check.js'
 import {readGuide} from './knowledge.js'
-import {post} from './meta.js'
+import {post,failure} from './meta.js'
 export const fields=['Customer','Move date','Collection','Delivery','Inventory','Team and vehicle','Included services','Exclusions','Optional extras','Terms and conditions']
 export const clean=s=>s.normalize('NFC').replace(/[‐‑‒–—−→]/g,'-').replace(/[✓✔]/g,'Yes').replace(/[·▪●◦]/g,'-').replace(/[\u200b-\u200f\ufeff]/g,'').replace(/ﬁ/g,'fi').replace(/ﬂ/g,'fl').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[‐‑–—•]/g,'-').replace(/…/g,'...').replace(/\s+/g,' ').trim()
 import {design} from './design.js'
@@ -61,7 +61,7 @@ export function quotationServices(c){
   const form=new FormData();form.append('messaging_product','whatsapp');form.append('type','application/pdf')
   form.append('file',new Blob([bytes],{type:'application/pdf'}),kind+'.pdf')
   const r=await fetch(base+'media',{method:'POST',headers:{Authorization:'Bearer '+credential()},body:form,signal:AbortSignal.timeout(25000)})
-  if(!r.ok)throw Error('upload')
+  if(!r.ok)throw Error(failure(r.status,(await r.json().catch(()=>null))?.error))
   return (await r.json()).id
  },
  async send(to,id,kind){
