@@ -164,6 +164,12 @@ function calendarView(){
  const p=$('sync21');p.replaceChildren()
  if(!$('setup21').childElementCount){
  const root=$('setup21')
+ if(data.admin)button(root,'View booking writer update',async()=>{
+  const {code}=await api({action:'writerUpdate'})
+  const area=document.createElement('textarea')
+  area.readOnly=true;area.value=code;area.id='writerUpdateCode';area.setAttribute('aria-label','Booking writer update')
+  root.append(area);area.focus();area.select()
+ })
  const sealStatus=add(root,'small','Checking DocuSeal…')
  api({action:'sealHealth'}).then(r=>sealStatus.textContent=r.name?'DocuSeal · '+r.name:'DocuSeal · setup required').catch(()=>sealStatus.textContent='Check DocuSeal')
  if(data.admin)button(root,'Connect DocuSeal',async()=>{
