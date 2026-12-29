@@ -24,7 +24,7 @@ const labels={name:'full billing name',from:'full collection address',to:'full d
 function missing(d){return Object.keys(labels).filter(k=>!d[k])}
 function prompt(d){
  const fields=missing(d)
- const prefix=d.tier+' · '+d.day+' · £'+d.total+' total · £'+d.deposit+' deposit'+(d.window?' · Collection '+d.window+' UK time':'')
+ const prefix=d.tier+' · '+d.day+' · £'+d.total+' total · £'+d.deposit+' deposit · £'+d.balance+' remaining'+(d.window?' · Collection '+d.window+' UK time':'')
  if(!fields.length)return prefix+'\nBill to: '+d.name+'\nFrom: '+d.from+'\nTo: '+d.to+'\n'+d.inventory+'\nPlease reply YES to confirm these details and receive your deposit invoice, or CORRECT to update them. Your date is not yet reserved.'
  return prefix+'\nPlease send '+fields.map(k=>labels[k]+(k==='name'?'':' including '+postcode(d[k+'Quote']))).join(', ')+' in this order, one per line. We’ll check the details with you before sending the invoice.'
 }
@@ -86,6 +86,7 @@ export function bookingChat(db,c,confirm,signing){
  const enabled=()=>c.inbox.enabled()&&!!(c.quoteToken?.()||c.WA_PILOT_TOKEN)
  async function message(body){
   if(!enabled())throw Error('Private WhatsApp unavailable.')
+  if(c.customerChannel)return c.customerChannel.message(body)
   const data=await post('https://graph.facebook.com/v27.0/__PRIVATE_PHONE_ID__/messages',c.quoteToken?.()||c.WA_PILOT_TOKEN,
    {messaging_product:'whatsapp',recipient_type:'individual',to:owner,type:'text',text:{body}})
   const mid=data.messages?.[0]?.id
@@ -97,21 +98,22 @@ export function bookingChat(db,c,confirm,signing){
   const r=desk.list().find(a=>a.id===x.requestId&&a.rev===x.requestRev)
   const q=r?.choices.find(a=>a.id===x.quoteId&&a.rev===x.quoteRev)
   if(!q||r.quick||r.plan||r.conflict||r.reported||r.tier&&r.tier!==x.tier||!enabled())throw Error('Refresh Reviews and check the private chat, service and AI status.')
-  const row=db.prepare('SELECT refs,move FROM testQuotes WHERE id=? AND rev=?').get(q.id,q.rev)
+  const row=desk.snapshot(q.id,q.rev)
   const p=JSON.parse(row.refs)
   if(p.whatsappSender!==owner)throw Error('Check the original WhatsApp sender.')
+  if(c.customerChannel&&(!q.delivered||!r.tier||r.tier!==x.tier))throw Error('Wait for the customer’s choice and both deliveries.')
   const jobs=db.prepare('SELECT details FROM trips WHERE day=?').all(q.day).map(a=>JSON.parse(a.details))
   const plan=proposal(q,x.tier,p,JSON.parse(row.move),c.sync.view(),jobs,Date.now(),owner)
   const proof=digest([identity(r),plan])
   return {plan,proof,summary:[q.inventory,q.access,q.extras,q.window,plan.driver+' · '+plan.van+' · '+plan.crew+' movers · '+plan.start+'–'+plan.end,
-   'Private WhatsApp ending '+owner.slice(-4),prompt(plan),'Balance £'+plan.balance].filter(Boolean).join('\n')}
+   (c.customerChannel?'Customer WhatsApp +'+owner:'Private WhatsApp ending '+owner.slice(-4)),prompt(plan),'Balance £'+plan.balance].filter(Boolean).join('\n')}
  }
  async function issue(r,current){
   const saved=desk.check(identity(r))
   const p=saved.plan
   const jobs=db.prepare('SELECT details FROM trips WHERE day=?').all(p.day).map(a=>JSON.parse(a.details))
   build(p,today(),c.sync.view(),jobs,true)
-  if(!db.prepare('SELECT id FROM testQuotes WHERE id=? AND rev=?').get(saved.quoteId,saved.quoteRev))throw Error('Check the latest price before sending.')
+  if(!desk.snapshot(saved.quoteId,saved.quoteRev))throw Error('Check the latest price before sending.')
   const x={...identity(r),due:today()}
   const a=ok(await deposit({...x,action:'depositPreview'},c,desk,current,result))
   return ok(await deposit({...x,action:'depositSend',proof:a.proof,approve:true},c,desk,current,result))
@@ -154,14 +156,15 @@ export function bookingChat(db,c,confirm,signing){
   const a=ok(confirm({...v,action:'preview22'},u,day,result))
   if(!current()||a.j.window!==r.quick.window)throw Error('Review the collection window.')
   const {id}=ok(confirm({...v,signature:a.signature,verified:true,action:'confirm22'},u,day,result))
-  let status='Check WhatsApp',calendar='Check DocuSeal and Google in Moves'
+  let status=x.manualNotice?'Send confirmation manually':'Check WhatsApp',calendar='Check DocuSeal and Google in Moves'
   try{
-   if(current()){
+   if(current()&&!x.manualNotice){
     const mid=await message(a.j.message)
     status='Confirmation accepted by WhatsApp'
     db.prepare("UPDATE trips SET details=json_set(details,'$.confirmation',?,'$.confirmationMid',?) WHERE id=?").run(status,mid,id)
    }
   }catch{}
+  if(x.manualNotice)db.prepare("UPDATE trips SET details=json_set(details,'$.confirmation',?) WHERE id=?").run(status,id)
   try{
    const preview=ok(await signing({id,action:'sealPreview'},u,result,current))
    ok(await signing({id,action:'sealApprove',approve:true,hash:preview.hash},u,result,current))
@@ -200,7 +203,9 @@ export function bookingChat(db,c,confirm,signing){
  function notices(){
   return db.prepare("SELECT id,details FROM trips WHERE day>=? AND json_extract(details,'$.requestId') IS NOT NULL ORDER BY day").all(today()).map(({id,details})=>{
    const j=JSON.parse(details)
-   return [j.day,j.invoice,'Confirmed in Team',j.window,j.confirmation||'Check WhatsApp',c.writer?.status(id)?.state||'Check DocuSeal and Google in Moves'].filter(Boolean).join(' · ')
+   const tomorrow=dayAt(Date.now()/1000,1)
+   const hint=j.day===today()?'Today · verify driver ETA and 30-minute notices':j.day===tomorrow?'Tomorrow · confirm collection window this afternoon':''
+   return [j.day,j.invoice,'Confirmed in Team',hint,j.window,j.confirmation||'Check WhatsApp',c.writer?.status(id)?.state||'Check DocuSeal and Google in Moves'].filter(Boolean).join(' · ')
   })
  }
  return {action,incoming,notices}

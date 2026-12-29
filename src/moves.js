@@ -27,6 +27,7 @@ export function moves(db,access,c={}){
  const ops=operations(db),signing=seal(db,c)
  const desk=hub(db,c)
  const confirm=booking(db,c,ops)
+ if(c.inbox?.bookings)c.inbox.bookingTools={confirm,signing}
  if(c.inbox?.bookings)c.inbox.bookingChat=bookingChat(db,c,confirm,signing)
  const run=(q,...a)=>db.prepare(q).run(...a)
  const one=(q,...a)=>db.prepare(q).get(...a)

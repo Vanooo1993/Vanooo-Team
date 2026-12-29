@@ -64,10 +64,9 @@ export function build(x,day,cal,booked,checking=false){
 }
 export function booking(db,c,ops){
  db.exec('CREATE TABLE IF NOT EXISTS bookings22 (id TEXT PRIMARY KEY, reference TEXT UNIQUE, state TEXT,created INTEGER)')
- return (x,u,day,send)=>{
+ return (x,u,day,send,desk=c.inbox?.bookings)=>{
  const error=message=>send(400,{message})
  const cal=c.sync?.view()
- const desk=c.inbox?.bookings
  try{
  if(x.action==='requestClose'){desk.close(x,u);return send(200,{})}
  if(x.action==='requestLoad'){

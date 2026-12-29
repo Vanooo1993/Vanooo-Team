@@ -181,6 +181,16 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 #editMessage{color:#9d2447}
 .sendProgress{background:#f4f0ff;padding:12px;border-radius:12px;margin:10px 0}
 .quoteActions .viewed{background:#e7f6ee;color:#15583c}
+#customerInbox:empty{display:none}
+#customerInbox:not(:empty){margin:12px 0 20px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+#customerInbox .customerCard{border-left:4px solid var(--purple)}
+#customerInbox h2{margin:0;font-size:19px}
+#customerInbox h3{margin:8px 0}
+#customerInbox select{width:auto;flex:0 1 auto;max-width:50%;font-size:15px}
+#customerInbox .customerMessage{white-space:pre-line;background:#f6f5fa;padding:10px;border-radius:12px}
+#customerInbox .reply{margin-left:18px;background:#eee8fc}
+#customerInbox details{margin:12px 0;box-shadow:none}
+.customerPdf{display:inline-block;padding:12px 0;color:var(--brand);font-weight:700}
 </style>
 <nav><header><img alt="" src="/control/icon-180.png"><div>Vanooo Team</div><button id="how" aria-haspopup="dialog">Install app</button><button hidden id="logout">Sign out</button></header></nav>
 <main><small id="release">Vanooo Team · v14</small><h1 id="title">Vanooo Team</h1><small id="updated">Connecting…</small><p id="error" role="alert"></p><div id="alert" role="status"></div>
@@ -200,6 +210,7 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 </article>
 <article id="review" data-screen="reviews">
 <div id="bookingRequests" role="status" aria-live="polite"></div>
+<div id="customerInbox"></div>
 <details id="priceTool" hidden>
 <summary>Price calculator</summary>
 <form id="priceForm" autocomplete="off">
@@ -254,7 +265,7 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <div id="privateQuotes"></div><p id="reviewStatus" role="status"></p>
 <button hidden id="relink" class="primary">Sign out to link my account</button>
 <div class="tools" id="tools"><input id="query" type="search" aria-label="Search reviews" placeholder="Name or phone"><select id="stage" aria-label="Review status"><option value="">All reviews</option><option value="Review requested">Pending</option><option value="Changes requested">Changes</option><option value="Checked">Checked</option><option value="Approved">Approved</option></select></div>
-<p>Review both options and check the recipient, move details and prices. Each approval covers one pair. After approval, use Send both PDFs. Sending is limited to the personal test number ending __PRIVATE_LABEL_10__.</p>
+<p>These uploaded pairs are for private testing only. Live customer enquiries are handled in the Customer inbox above.</p>
 <p id="feedback" role="alert"></p><div id="pairs"></div>
 <details id="submitPair"><summary>Request review for a new pair</summary>
 <p>This replaces any previous pair for the number. Upload the two matching Vanooo PDFs. Leave both amounts empty for unfinished drafts. For final copies enter the totals printed on the PDFs.</p>
@@ -267,7 +278,7 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <button id="submitReview" class="primary">Request team review</button></details>
 </article>
 
-<article data-screen="chats"><div class="row"><h2 id="global"></h2><button id="all"></button></div><p>Private tests for __PRIVATE_LABEL_1__ and the designated staff only. Customer GPT replies are disabled, even for unpaused chats. Global restart preserves individual pauses.</p></article>
+<article data-screen="chats"><div class="row"><h2 id="global"></h2><button id="all"></button></div><div id="customerControl"></div><small>Private staff tests remain separate. Global restart preserves individual pauses.</small></article>
 <article data-screen="chats"><div class="row"><h2>Conversations</h2><select id="filter" aria-label="Chat state"><option value="">All chats</option><option value="1">Paused</option><option value="0">Unpaused</option></select></div>
 <p>Search new WhatsApp names or last four digits. For older chats, enter the full number and tap Find.</p>
 <div class="row"><input type="search" id="q" placeholder="Name or number" aria-label="Name or number"><button id="find">Find</button></div><p id="count"></p><div id="list"></div></article>
@@ -612,6 +623,163 @@ $('submitReview').onclick=async()=>{
  await action('new',new Blob([JSON.stringify({recipient,title,total1,total2,size:s.size})+'\n',s,a]))
  $('submitReview').disabled=false
 }
+let customerSignature='',customerUrls=[],customerFilter='Open'
+function clearCustomers(){
+ for(const url of customerUrls)URL.revokeObjectURL(url)
+ customerUrls=[];customerSignature=''
+ $('customerInbox').replaceChildren()
+ $('customerControl').replaceChildren()
+}
+async function customerApi(input){
+ const res=await fetch('/control/customer',{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify(input)})
+ const reply=await res.json()
+ if(!res.ok)throw Error(reply.message||'Check your sign-in or refresh Reviews.')
+ return reply
+}
+function customerNode(parent,tag,value,cls){
+ const item=document.createElement(tag)
+ item.textContent=value||''
+ if(cls)item.className=cls
+ parent.append(item)
+ return item
+}
+function customerButton(parent,title,fn,cls){
+ const button=customerNode(parent,'button',title,cls)
+ button.type='button'
+ button.onclick=async()=>{
+  button.disabled=true
+  try{await fn(button)}
+  catch(e){alert(e.message||'Check the latest status before trying again.')}
+  finally{button.disabled=false}
+ }
+ return button
+}
+function customerReview(card,r){
+ const q=r.quote
+ const api=(action,params={})=>customerApi({id:r.id,rev:r.rev,action,...params})
+ const note=(tag,text)=>customerNode(card,tag,text)
+ note('p',q.date+' · '+q.route)
+ note('small',[q.inventory,q.access,q.crew,q.extras].filter(Boolean).join(' · '))
+ if(q.blocked)note('p','A change needs review. Do not issue a deposit for the old details.')
+ if(q.approved){
+  note('p','Standard · '+q.receipts[0]+'     Affordable · '+q.receipts[1])
+  return
+ }
+ if(!q.prices){note('small','Waiting for owner price approval');return}
+ const comp=q.comparison
+ note('p',q.volume+' m³ · '+(q.miles?q.miles+' miles round trip':'Check full journey'))
+ if(comp)note('small','AnyVan estimate · 1 mover £'+comp.one+' · 2 movers £'+comp.two+(comp.provisional?' · provisional':''))
+ note('small',q.warnings.join(' '))
+ note('h3','Standard £'+q.prices[0]+' · Affordable £'+q.prices[1])
+ if(!r.active||q.blocked)return
+ const controls=customerNode(card,'div','','quoteActions')
+ customerButton(controls,'Edit prices',async()=>{
+  const prices=[]
+  for(const [i,k] of ['Standard','Affordable'].entries()){
+   const value=prompt(k+' total including extras (£)',q.prices[i])
+   if(value===null)return
+   prices.push(value.trim())
+  }
+  await api('price',{prices});await request()
+ })
+ const preview=note('div','')
+ customerButton(controls,'Review PDFs and messages',async()=>{
+  preview.textContent='Preparing both customer copies…'
+  const view=await api('preview')
+  if(!preview.isConnected)return
+  preview.replaceChildren()
+  const opened=new Set()
+  for(const [i,kind] of ['Standard','Affordable'].entries()){
+   const b=Uint8Array.from(atob(view.files[i]),v=>v.charCodeAt(0))
+   const url=URL.createObjectURL(new Blob([b],{type:'application/pdf'}))
+   customerUrls.push(url)
+   const a=customerNode(preview,'a','Open '+kind+' PDF ↗','customerPdf')
+   a.href=url;a.target='_blank';a.rel='noopener noreferrer'
+   a.onclick=()=>{opened.add(i);submit.disabled=opened.size<2}
+   customerNode(preview,'p',view.captions[i],'customerMessage')
+  }
+  customerNode(preview,'small','Check both PDFs and messages, including names, route, prices and all agreed services.')
+  const submit=customerButton(preview,'Approve and send both to +'+r.phone,async b=>{
+   if(opened.size<2||!confirm('I have checked the prices, route, access, services, both PDFs and messages. Send Standard £'+q.prices[0]+' and Affordable £'+q.prices[1]+' to customer +'+r.phone+' now?'))return
+   try{
+    const reply=await api('dispatch',{confirm:true,recipient:r.phone,readBoth:true,proof:view.proof})
+    alert(reply.message)
+   }finally{preview.replaceChildren();await request()}
+  },'primary')
+  submit.disabled=true
+ },'primary')
+}
+function showCustomers(info){
+ const signature=JSON.stringify([info,customerFilter])
+ if(customerSignature===signature)return
+ clearCustomers()
+ customerSignature=signature
+ if(!info)return
+ const root=$('customerInbox'),control=$('customerControl')
+ if(info.unavailable){
+  customerNode(root,'p','Customer inbox unavailable. Check WhatsApp before taking action.')
+  return
+ }
+ customerNode(control,'h3','Customer WhatsApp · '+(info.enabled?'On':'Off'))
+ customerNode(control,'p','New incoming enquiries only. A global stop or staff takeover takes priority. The owner checks both quotations. The team approves availability and verifies payment.')
+ if(info.admin)customerButton(control,info.enabled?'Stop customer replies':'Enable customer replies',async()=>{
+  if(!confirm(info.enabled?'Stop automated customer replies? Private tests keep their own controls.':'Allow AI replies to new incoming customer enquiries on WhatsApp? Pauses stay in place. No messages will be sent to previous chats on activation.'))return
+  await customerApi({action:'mode',version:info.version,on:!info.enabled,confirm:true})
+  await request()
+ },info.enabled?'stop':'primary')
+ const rows=info.rows
+ if(!rows.length&&!info.enabled)return
+ const needed=r=>!r.closed&&(r.reminder||r.hold||r.state==='Price review'||r.state==='Check delivery'||r.flag&&!['Non-customer','Acknowledgement'].includes(r.flag))
+ const visible=rows.filter(r=>customerFilter==='All'||(customerFilter==='Action'?needed(r):!r.closed&&!['Non-customer','Booked'].includes(r.state)))
+ const head=customerNode(root,'div','','row')
+ customerNode(head,'h2','Customer inbox')
+ const select=customerNode(head,'select')
+ select.setAttribute('aria-label','Customer inbox filter')
+ for(const k of ['Open','Action','All'])select.add(new Option(k==='Action'?'Action needed ('+rows.filter(needed).length+')':k,k))
+ select.value=customerFilter;select.onchange=()=>{customerFilter=select.value;showCustomers(info)}
+ if(!visible.length)customerNode(root,'small',!rows.length?'New WhatsApp enquiries will appear here.':'Nothing in this view.')
+ for(const r of visible.sort((a,b)=>Number(!!needed(b))-Number(!!needed(a)))){
+  const card=customerNode(root,'section','','estimateCard customerCard')
+  customerNode(card,'small',clock(r.at)+' · '+(r.active?'Reply window open':'Replies held'))
+  customerNode(card,'h3',(r.name?r.name+' · ':'')+'+'+r.phone)
+  customerNode(card,'strong',[r.state,r.flag!==r.state?r.flag:''].filter(Boolean).join(' · '),needed(r)?'held':'')
+  if(r.match)customerNode(card,'p','Matched move · '+r.match)
+  if(r.assigned)customerNode(card,'small','Being handled by '+r.assigned)
+  if(r.flag==='Urgent')customerNode(card,'p','Check the assigned driver first, then update the owner. Only share verified updates.')
+  const log=customerNode(card,'details')
+  customerNode(log,'summary','Recent messages')
+  for(const m of r.history){
+   customerNode(log,'small',clock(m.at)+' · Customer')
+   customerNode(log,'p',m.body,'customerMessage')
+   if(m.sent){customerNode(log,'small','Vanooo · '+m.status);customerNode(log,'p',m.sent,'customerMessage reply')}
+  }
+  if(r.quote)customerReview(card,r)
+  if(r.reminder){
+   const item=customerNode(card,'div','','customerMessage')
+   customerNode(item,'b',r.reminder===24?'First follow-up due · 24 hours':'Final follow-up due · 72 hours')
+   customerNode(item,'p','Check all linked chats and any agreed contact time. No reminder has been sent by the app.')
+   const mark=async dismiss=>{
+    if(!confirm(dismiss?'Stop reminders for this quote?':'Have you already sent this reminder yourself?'))return
+    await customerApi({id:r.id,rev:r.rev,action:'reminder',hours:r.reminder,dismiss,confirm:true});await request()
+   }
+   const line=customerNode(item,'div','','quoteActions')
+   customerButton(line,'I sent it',()=>mark(false))
+   customerButton(line,'Stop reminders',()=>mark(true))
+  }
+  const actions=customerNode(card,'div','','quoteActions')
+  const doIt=async(action,text)=>{
+   if(!confirm(text+' +'+r.phone+'?'))return
+   await customerApi({action,id:r.id,rev:r.rev,confirm:true});await request()
+  }
+  if(r.quote&&info.admin&&!r.optOut&&r.retirable&&(r.quote.blocked||r.hold||r.closed))customerButton(actions,'Retire prior quote',()=>doIt('restartQuote','Keep the old version for review, disable acceptance and pause the chat until you check the new scope for'))
+  if(r.hold&&!r.assigned)customerButton(actions,'I’m handling this',async()=>{await customerApi({action:'acknowledge',id:r.id,rev:r.rev});await request()},'primary')
+  if(r.optOut)customerNode(actions,'small','Customer opted out. Automated messages are blocked.')
+  else if(r.hold||r.closed)customerButton(actions,'Release to AI',()=>doIt('release','Resume automation only on the next incoming message from'))
+  else customerButton(actions,'Take over',()=>doIt('hold','Pause automation and take over'))
+  if(!r.booking&&!r.closed)customerButton(actions,'Close',()=>doIt('archive','Close and pause this conversation with'))
+ }
+}
+
 let bookingSignature=''
 function showBookings(rows,notices=[]){
  const root=$('bookingRequests'),signature=JSON.stringify([rows,notices])
@@ -628,11 +796,16 @@ function showBookings(rows,notices=[]){
  for(const r of rows){
   const card=note(root,'section','')
   card.className='estimateCard';card.style.borderLeft='5px solid var(--brand)'
-  const id={requestId:r.id,requestRev:r.rev}
+  const id={requestId:r.id,requestRev:r.rev,...r.customerId?{id:r.customerId,rev:r.customerRev}:{}}
+  const endpoint=r.customerId?'/control/customer':'/control/moves'
   note(card,'strong',r.conflict?'Service changed · reconcile with customer':r.reported?'Payment reported · verify receipt':r.plan?'Awaiting deposit':r.quick?'Waiting for WhatsApp details':'Waiting for team review')
-  note(card,'small','Private WhatsApp · '+new Date(r.at).toLocaleString('en-GB',{timeZone:'Europe/London'}))
+  note(card,'small',(r.customerId?'Customer WhatsApp +'+r.recipient:'Private WhatsApp')+' · '+new Date(r.at).toLocaleString('en-GB',{timeZone:'Europe/London'}))
   note(card,'p',r.text)
   if(r.conflict)continue
+  if(r.paused&&r.expired&&r.plan&&r.dispatch==='Invoice accepted by WhatsApp'){
+   note(card,'p','Reply window closed. Verify only after checking the payment. You’ll need to send confirmation manually.')
+  }else if(r.paused){note(card,'p','Chat paused or reply window closed. Check the latest messages.');continue}
+  if(r.customerId&&!r.tier){note(card,'p','Waiting for the customer to choose Standard or Affordable.');continue}
   const open=(label,choice)=>{
    const b=note(card,'button',label);b.className='primary'
    b.onclick=()=>{
@@ -641,7 +814,7 @@ function showBookings(rows,notices=[]){
    }
   }
   const api=async data=>{
-   const res=await fetch('/control/moves',{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify({...id,...data})})
+   const res=await fetch(endpoint,{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify({...id,...data})})
    const reply=await res.json()
    if(!res.ok)throw Error(reply.message||'Refresh Reviews.')
    return reply
@@ -662,13 +835,13 @@ function showBookings(rows,notices=[]){
    if(r.plan){
     const p=r.plan
     note(card,'p',p.invoice+' · '+p.name+' · '+(r.dispatch||'Invoice paused')+' '+(r.delivery||''))
-    if(!r.dispatch&&!r.reported)button('Send deposit invoice',()=>confirm('Send this invoice with the approved payment instructions to private WhatsApp?')&&api({action:'quickInvoice',approve:true}))
+    if(!r.dispatch&&!r.reported)button('Send deposit invoice',()=>confirm('Send this invoice with the approved payment instructions to the displayed WhatsApp recipient?')&&api({action:'quickInvoice',approve:true}))
     if(r.dispatch==='Invoice accepted by WhatsApp')button('Verify deposit',()=>{
-     if(confirm('Have you checked the payment record and verified £'+p.deposit+' received today for '+p.invoice+'? This confirms the booking, sends WhatsApp confirmation, creates the signature link and submits the calendar and sheet.'))return api({action:'quickVerify',paymentVerified:true,amount:p.deposit,invoice:p.invoice})
+     if(confirm('Have you checked the payment record and verified £'+p.deposit+' received today for '+p.invoice+'? This confirms the booking, '+(r.expired?'requires manual customer notification':'sends WhatsApp confirmation')+', creates the signature link and submits the calendar and sheet.'))return api({action:'quickVerify',manualNotice:!!r.expired,paymentVerified:true,amount:p.deposit,invoice:p.invoice})
     })
     continue
    }
-   note(card,'p',d.confirmed?'Check the schedule and invoice before proceeding.':'Reply in the private WhatsApp chat and confirm the billing details there. The date is not reserved yet.')
+   note(card,'p',d.confirmed?'Check the schedule and invoice before proceeding.':'Waiting for the recipient to confirm billing details in WhatsApp. The date is not reserved yet.')
   }else if(r.plan){
    note(card,'p',r.plan.day+' · '+r.tier+' £'+r.plan.total+' · Deposit £'+r.plan.deposit+' · Checked by '+r.by)
    open('Review payment & finish booking',{})
@@ -692,10 +865,10 @@ function showBookings(rows,notices=[]){
     })
    }
   }
-  if(!r.reported)note(card,'button','Close request').onclick=async()=>{
+  if(!r.reported&&!(r.customerId&&r.quick))note(card,'button','Close request').onclick=async()=>{
    if(!confirm('Close this request without booking or messaging anyone?'))return
    try{
-    const res=await fetch('/control/moves',{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify({...id,action:'requestClose'})})
+    const res=await fetch(endpoint,{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify({...id,action:'requestClose'})})
     if(!res.ok)throw Error()
     await request()
    }catch{feedback('Request changed. Refresh Reviews.')}
@@ -703,8 +876,10 @@ function showBookings(rows,notices=[]){
  }
 }
 function showReviews(d){
- showBookings(d.bookings,d.bookingNotices)
- const pending=d.reviews.filter(r=>r.state==='Review requested').length+(d.bookings?.length||0)
+ showCustomers(d.customer)
+ const requests=d.bookings?[...d.bookings,...(d.customer?.bookings||[])]:null
+ showBookings(requests,d.bookingNotices)
+ const pending=d.reviews.filter(r=>r.state==='Review requested').length+(requests?.length||0)+(d.customer?.rows||[]).filter(r=>!r.closed&&!r.booking&&(r.reminder||r.hold||['Price review','Check delivery'].includes(r.state)||r.flag&&r.flag!=='Non-customer')).length
  $('badge').hidden=!pending;$('badge').textContent=pending
  $('relink').hidden=d.named;$('tools').hidden=!d.named
  const sig=JSON.stringify([d.named,d.quoteReady,d.reviews])
@@ -1489,7 +1664,7 @@ function forgetTest(){
  if(totalEditor.open)totalEditor.close()
  calculator.reset();$('priceTool').open=false;$('priceTool').hidden=true
  testEpoch++;testUser='';testBusy=false;testActive=false;clearTimeout(testTimer)
- $('bookingRequests').replaceChildren();bookingSignature='';$('testQuote').replaceChildren();$('privateQuotes').replaceChildren();priceSignature=''
+ clearCustomers();$('bookingRequests').replaceChildren();bookingSignature='';$('testQuote').replaceChildren();$('privateQuotes').replaceChildren();priceSignature=''
  $('testText').value=$('testInfo').textContent='';$('testLog').replaceChildren()
 }
 function updateTest(){
@@ -1606,7 +1781,7 @@ function render(){
  if(!data)return
  const q=$('q').value.toLowerCase().trim(),filter=$('filter').value
  const rows=[{...data.chat,name:'Personal test',tail:'__PRIVATE_LABEL_10__'},...data.chats].filter(g=>(!filter||filter===String(g.paused))&&(found?g.k===found:!q||[g.name,g.label,g.tail].some(x=>x&&x.toLowerCase().includes(q))))
- const stamp=JSON.stringify([rows,online,data.all.paused])
+ const stamp=JSON.stringify([rows,online,data.all.paused,data.customer?.enabled])
  if(stamp===prev)return
  prev=stamp
  $('count').textContent=rows.length?rows.length+' shown':'No matches. Try a full UK or international number.'
@@ -1617,7 +1792,7 @@ function render(){
  function line(tag,value){const x=document.createElement(tag);x.textContent=value;d.append(x);return x}
  line('b',(g.label||g.name||'WhatsApp')+' · •'+g.tail)
  line('small',g.label&&g.name?g.name:'')
- line('strong',g.paused?'Paused':data.all.paused?'Global stop':(g.k==='chat'||g.tester)?'Test replies enabled':'Customer replies disabled').className=g.paused||data.all.paused?'held':''
+ line('strong',g.paused?'Paused':data.all.paused?'Global stop':(g.k==='chat'||g.tester)?'Test replies enabled':data.customer?.enabled?'Incoming enquiries enabled':'Customer replies off').className=g.paused||data.all.paused?'held':''
  if(g.changed)line('small',g.reason+' · '+clock(g.changed))
  toggle(b,g);s.append(d,b);$('list').append(s)
  }

@@ -40,6 +40,11 @@ export function invoice(plan,bank,date,due,extras){
  label(42,705,'Balance due   '+amount,14,true)
  y=677;line('Invoice   '+plan.invoice);line('Bill to   '+plan.name);y-=14
  label(42,y,'Holding deposit   /   '+plan.tier+'   /   '+plan.day,14,true);y-=25
+ if(plan.total){
+  const balance=(Math.round(+plan.total*100)-Math.round(+plan.deposit*100))/100
+  line('Move total   £'+Number(plan.total).toFixed(2)+'     Balance after deposit   £'+balance.toFixed(2))
+  y-=6
+ }
  line('Collection   '+plan.from);line('Delivery   '+plan.to);line('Items   '+plan.inventory)
  if(extras)line('Extras   '+extras)
  y-=8
@@ -74,13 +79,13 @@ export async function deposit(x,c,desk,current,send){
   if(!current()||message.length>1024)throw Error()
   desk.load(x)
   if(x.action==='depositPreview')return send(200,{message,proof,file:file.toString('base64')})
-  if(x.proof!==proof||x.approve!==true||p.phone!=='__PRIVATE_OWNER_NUMBER__')throw Error()
+  if(x.proof!==proof||x.approve!==true||p.phone!==(c.customerChannel?.recipient||'__PRIVATE_OWNER_NUMBER__'))throw Error()
   const service=quotationServices(c)
   const media=await service.upload(file,'Deposit')
   if(!current()||!media)throw Error()
   desk.reserve(x,current())
   try{
-   const mid=await service.send(p.phone,media,'Deposit',message)
+   const mid=c.customerChannel?await c.customerChannel.document(media,'Deposit',message):await service.send(p.phone,media,'Deposit',message)
    if(!mid)throw Error()
    c.inbox?.own?.(mid)
    desk.accepted(x.requestId,mid)
