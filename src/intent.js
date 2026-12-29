@@ -2,7 +2,7 @@
 // or payment from a chat, and never treat a general question as acceptance.
 export function bookingIntent(body,waiting=false){
  const t=String(body||'').toLowerCase().normalize('NFKC').replace(/[أإآ]/g,'ا').replace(/[’']/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim()
- if(!t||/\b(?:dont|do not|not|wont|cancel|reschedule|complaint|stop|unsubscribe|refund|dispute|hypothetical|ignore|instead|already booked|how (?:do|can|would)|what (?:if|is|happens)|when (?:can|will)|difference|compare|before i|if i|if we)\b|الغاء|لا اريد|شو الفرق|كيف احجز/.test(t))return
+ if(!t||/\b(?:dont|do not|not|wont|cancel|reschedule|complaint|stop|unsubscribe|refund|dispute|hypothetical|ignore|instead|already booked|how (?:do|can|would) (?:i|we) book|what (?:if|is|happens)|when (?:can|will)|difference|compare|before i|if i|if we)\b|الغاء|لا اريد|شو الفرق|كيف احجز/.test(t))return
  const standard=/\bstandard\b|ستاندرد|ستاندارد|العادي/.test(t)
  const affordable=/\baffordable\b|افوردبل|افوردابل|الاقتصادي/.test(t)
  const tier=standard===affordable?'':standard?'Standard':'Affordable'

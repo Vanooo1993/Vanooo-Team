@@ -17,16 +17,16 @@ export function amounts(total){
 export function requests({db,store,tx,owner,now=Date.now}){
  const read=()=> (store.load().rows||[]).filter(r=>now()-r.at<week)
  const write=rows=>store.save({rows})
- const options=()=>db.prepare(`SELECT q.id,q.rev,q.move,q.refs,s.approved FROM testQuotes q
- JOIN priceSends s ON q.id=s.id AND q.rev=s.rev
- JOIN priceReceipts a ON a.mid=s.standard JOIN priceReceipts b ON b.mid=s.affordable
- WHERE q.updated>=? AND s.state IN ('Accepted with messages','Accepted by WhatsApp')
- AND a.status IN ('delivered','read') AND b.status IN ('delivered','read')
- ORDER BY s.approved DESC`).all(now()-week).flatMap(q=>{
+ const options=()=>db.prepare(`SELECT q.id,q.rev,q.move,q.refs,s.approved,
+ (s.state IN ('Accepted with messages','Accepted by WhatsApp') AND
+ a.status IN ('delivered','read') AND b.status IN ('delivered','read')) AS delivered
+ FROM testQuotes q LEFT JOIN priceSends s ON q.id=s.id AND q.rev=s.rev
+ LEFT JOIN priceReceipts a ON a.mid=s.standard LEFT JOIN priceReceipts b ON b.mid=s.affordable
+ WHERE q.updated>=? ORDER BY s.approved DESC`).all(now()-week).flatMap(q=>{
   const p=JSON.parse(q.refs||'null'),m=JSON.parse(q.move)
-  if(!p?.engine||p.whatsappSender&&p.whatsappSender!==owner)return []
+  if(!p?.engine||p.whatsappSender!==owner&&(!q.delivered||p.whatsappSender))return []
   const facts=formFacts(m)
-  return [{id:q.id,rev:q.rev,approved:q.approved,day:m.dateISO||'',window:m.window||'',from:m.pickup,to:m.dropoff,
+  return [{id:q.id,rev:q.rev,delivered:!!q.delivered,approved:q.approved,day:m.dateISO||'',window:m.window||'',from:m.pickup,to:m.dropoff,
    inventory:facts.inventory,crew:facts.crew,extras:facts.extras,access:[facts.fromAccess,facts.toAccess].join(' → '),
    volume:p.volume,standard:p.standard.total,affordable:p.affordable.total}]
  })
@@ -36,11 +36,16 @@ export function requests({db,store,tx,owner,now=Date.now}){
    const latest=rows.find(r=>active(r)&&!completed(r.id))
    const intent=bookingIntent(body,!!latest)
    if(!intent||recover&&rows.length||rows.some(r=>r.refs.includes(ref)))return
-   const choices=options().filter(q=>q.approved<=at)
+   const choices=options().filter(q=>q.id===job||q.delivered&&q.approved<=at)
    const match=choices.find(q=>q.id===job)||(!job&&choices.length===1?choices[0]:null)
    const prev=rows.find(r=>active(r)&&!completed(r.id)&&r.quoteId===(match?.id||'')&&r.quoteRev===(match?.rev||0))||(!match&&intent.paid&&latest?.plan?latest:null)
    const r=prev||{id:randomUUID(),rev:0,refs:[],quoteId:match?.id||'',quoteRev:match?.rev||0,stage:'Review'}
-   if(!prev)rows.unshift(r)
+   if(!prev){
+    if(match)for(const older of rows){
+     if(!older.plan&&older.quoteId===match.id&&older.quoteRev!==match.rev&&!older.reported)older.stage='Closed'
+    }
+    rows.unshift(r)
+   }
    r.at=at;r.rev++;r.refs.push(ref);r.text=body.slice(0,500)
    if(intent.paid)r.reported=true
    if(r.plan&&intent.tier&&r.tier!==intent.tier)r.conflict=true
@@ -63,7 +68,7 @@ export function requests({db,store,tx,owner,now=Date.now}){
   const rows=pending()
   if(!rows.length)return []
   const choices=options()
-  return rows.map(({refs,...r})=>({...r,choices:r.plan?[]:choices.filter(q=>q.approved<=r.at&&(!r.quoteId||r.quoteId===q.id&&r.quoteRev===q.rev))}))
+  return rows.map(({refs,...r})=>({...r,choices:r.plan?[]:choices.filter(q=>r.quoteId?r.quoteId===q.id&&r.quoteRev===q.rev:q.delivered&&q.approved<=r.at)}))
  }
  function check(x){
   const r=pending().find(r=>r.id===x.requestId)
@@ -74,7 +79,7 @@ export function requests({db,store,tx,owner,now=Date.now}){
   const r=check(x)
   if(r.conflict)throw Error('Service choice changed. Reconcile the approved invoice and contact the customer before proceeding.')
   if(r.plan)return {r,form:r.plan}
-  const q=options().find(a=>a.id===x.quoteId&&a.rev===x.quoteRev&&a.approved<=r.at)
+  const q=options().find(a=>a.id===x.quoteId&&a.rev===x.quoteRev&&a.delivered&&(r.quoteId===a.id||a.approved<=r.at))
   if(!q||r.quoteId&&(q.id!==r.quoteId||q.rev!==r.quoteRev)||!['Standard','Affordable'].includes(x.tier)||r.tier&&x.tier!==r.tier)throw Error('Confirm the delivered quotation and selected option in Reviews.')
   const p=JSON.parse(db.prepare('SELECT refs FROM testQuotes WHERE id=? AND rev=?').get(q.id,q.rev).refs)
   const move=JSON.parse(db.prepare('SELECT move FROM testQuotes WHERE id=? AND rev=?').get(q.id,q.rev).move)
@@ -134,7 +139,7 @@ export function requests({db,store,tx,owner,now=Date.now}){
  }
  function restore(id,rev){
   const q=options().find(a=>a.id===id&&a.rev===rev)
-  if(!q||pending().some(r=>r.quoteId===id)||db.prepare("SELECT id FROM trips WHERE json_extract(details,'$.quoteId')=?").get(id))return false
+  if(!q||pending().some(r=>r.quoteId===id&&(r.plan||r.quoteRev===rev))||db.prepare("SELECT id FROM trips WHERE json_extract(details,'$.quoteId')=?").get(id))return false
   return !!capture({body:'Please review the request to proceed with this quotation (added by owner).',job:id,ref:hash('manual:'+id+rev)})
  }
  return {restore,list,capture,recover,close,load,validate,approve,reserve,accepted,count:()=>pending().length}
