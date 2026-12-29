@@ -1,3 +1,4 @@
+import {quotationCaptions} from './captions.js'
 import {calendar} from './calendar.js'
 import {formFacts} from './facts.js'
 import {documents,estimate,journey,routePostcodes} from './engine.js'
@@ -43,7 +44,7 @@ async function payload(req){
  for await(const chunk of req){raw+=chunk;if(raw.length>3000)throw Error()}
  return JSON.parse(raw)
 }
-export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents}){
+export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents,guideReader=readGuide}){
  db.exec('CREATE TABLE IF NOT EXISTS testQuotes(id TEXT PRIMARY KEY,rev INTEGER,updated INTEGER,move TEXT,refs TEXT,standard BLOB,affordable BLOB)')
  db.exec(`CREATE TABLE IF NOT EXISTS priceViews(id TEXT,rev INTEGER,device TEXT,kind TEXT,hash TEXT,PRIMARY KEY(id,rev,device,kind));
  CREATE TABLE IF NOT EXISTS priceSends(id TEXT,rev INTEGER,approved INTEGER,actor TEXT,state TEXT,standard TEXT,affordable TEXT,PRIMARY KEY(id,rev));`)
@@ -58,13 +59,22 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
  }
  const receiptFor=mid=>mid&&get('SELECT status,code FROM priceReceipts WHERE mid=?',mid)
  const failedReason=code=>code===131047?'Message the business from your private WhatsApp to reopen the chat.':code===190?'WhatsApp access expired.':code?'WhatsApp error '+code+'.':'Check the private WhatsApp chat.'
+ // Keep the original acknowledgement and receipts intact. Only a legacy
+ // pair with BOTH deliveries confirmed qualifies for one captioned resend.
+ const resendKey=id=>id+'/captions'
+ const delivered=job=>job?.state==='Accepted by WhatsApp'&&['standard','affordable'].every(k=>['delivered','read'].includes(receiptFor(job[k])?.status))
+ const sentPair=(id,rev)=>get('SELECT state,standard,affordable FROM priceSends WHERE id=? AND rev=?',id,rev)
  function reviewStatus(row,key){
   const {id,rev}=row
   const views=db.prepare('SELECT kind,device=? AS here FROM priceViews WHERE id=? AND rev=?').all(key,id,rev)
   row.opened=views.filter(x=>x.here).map(x=>x.kind).sort()
   row.openedElsewhere=views.some(x=>!x.here)
   if(!row.delivery)return
-  const job=get('SELECT standard,affordable FROM priceSends WHERE id=? AND rev=?',id,rev)
+  const again=sentPair(resendKey(id),rev)
+  const job=again||sentPair(id,rev)
+  row.captionResend=!!again||delivered(job)
+  row.canResend=!again&&delivered(job)
+  row.delivery=job.state
   row.receipts=kinds.map(kind=>{
    const result=receiptFor(job[kind])
    if(!result)return job[kind]?'Accepted, awaiting delivery':row.delivery==='Sending'?'Submitting':'Unconfirmed'
@@ -168,13 +178,18 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
    return send(200,{rev:next})
   }catch{return fail(409,'Could not rebuild both PDFs. The saved prices are unchanged.')}
  }
- async function approve(req,id,rev,key,send){
+ async function messages(row){
+  const move=JSON.parse(row.move)
+  const captions=quotationCaptions(await guideReader(c),move,'__PRIVATE_LABEL_1__',quoteContact(move))
+  return {captions,proof:digest(JSON.stringify([row.id,row.rev,captions]))}
+ }
+ async function approve(req,id,rev,key,send,resend){
   const fail=(n,error)=>send(n,{error})
   let body
   try{body=await payload(req)}catch{return fail(400,'Check the request.')}
   const actor=access(key)
   if(!actor?.admin||!owner||owner!=='__PRIVATE_OWNER_NUMBER__')return fail(403,'Owner access required.')
-  if(!body||body.confirm!==true||Object.keys(body).sort().join()!=='affordable,confirm,standard')return fail(400,'Confirm both private test prices.')
+  if(!body||body.confirm!==true||Object.keys(body).sort().join()!=='affordable,confirm,proof,standard')return fail(400,'Confirm both private test prices.')
   const row=status(id)
   if(!row||row.rev!==rev)return fail(409,'Quote changed. Refresh Reviews.')
   const p=JSON.parse(row.refs||'null')
@@ -193,11 +208,16 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
     return fail(409,'Open both current PDFs on this device before sending.')
    }
   }
-  const prior=get('SELECT standard,affordable FROM priceSends WHERE id=? AND rev=?',id,rev)
+  let prepared
+  try{prepared=await messages(row)}catch{return fail(502,'Nothing sent. Check the Notion quotation messages.')}
+  if(!access(key)?.admin||status(id)?.rev!==rev||prepared.proof!==body.proof)return fail(409,'Refresh and review both messages again.')
+  if(resend&&!delivered(sentPair(id,rev)))return fail(409,'Only previously delivered PDFs without messages can be resent.')
+  const jobId=resend?resendKey(id):id
+  const prior=sentPair(jobId,rev)
   if(prior&&['standard','affordable'].every(k=>receiptFor(prior[k])?.status==='failed')){
-   run('DELETE FROM priceSends WHERE id=? AND rev=? AND standard=? AND affordable=?',id,rev,prior.standard,prior.affordable)
+   run('DELETE FROM priceSends WHERE id=? AND rev=? AND standard=? AND affordable=?',jobId,rev,prior.standard,prior.affordable)
   }
-  if(!run("INSERT OR IGNORE INTO priceSends(id,rev,approved,actor,state) VALUES(?,?,?,?,'Sending')",id,rev,Date.now(),actor.op).changes)return fail(409,'Already submitted. Check delivery before any further action.')
+  if(!run("INSERT OR IGNORE INTO priceSends(id,rev,approved,actor,state) VALUES(?,?,?,?,'Sending')",jobId,rev,Date.now(),actor.op).changes)return fail(409,'Already submitted. Check delivery before any further action.')
   const valid=()=>access(key)?.admin&&status(id)?.rev===rev
   // Retry only after an explicit expired-token rejection. A timeout or an
   // ambiguous response must never cause a second document to be dispatched.
@@ -221,21 +241,21 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
    for(const [i,kind] of kinds.entries()){
     if(!valid())throw Error()
     attempted=true
-    const mid=await dispatch(()=>services.send(owner,uploads[i],kind))
+    const mid=await dispatch(()=>services.send(owner,uploads[i],kind,prepared.captions[i]))
     if(!mid)throw Error()
     accepted++
-    run('UPDATE priceSends SET '+kind.toLowerCase()+'=? WHERE id=? AND rev=?',mid,id,rev)
+    run('UPDATE priceSends SET '+kind.toLowerCase()+'=? WHERE id=? AND rev=?',mid,jobId,rev)
    }
-   run("UPDATE priceSends SET state='Accepted by WhatsApp' WHERE id=? AND rev=?",id,rev)
-   return send(200,{message:'WhatsApp accepted both PDFs. Check your private chat for delivery.'})
+   run("UPDATE priceSends SET state='Accepted with messages' WHERE id=? AND rev=?",jobId,rev)
+   return send(200,{message:'WhatsApp accepted both PDFs with messages. Check your private chat for delivery.'})
   }catch(error){
    const rejection=/^http-4\d\d-code-(\d+)-sub-\d+$/.exec(error?.message||'')
    if(!attempted||(!accepted&&rejection&&Number(rejection[1])>0)){
-    run('DELETE FROM priceSends WHERE id=? AND rev=? AND standard IS NULL AND affordable IS NULL',id,rev)
+    run('DELETE FROM priceSends WHERE id=? AND rev=? AND standard IS NULL AND affordable IS NULL',jobId,rev)
     return fail(502,'Nothing sent. '+(rejection?failedReason(Number(rejection[1])):'Check the WhatsApp connection and try again.'))
    }
    const state=accepted&&rejection?'Standard accepted. Affordable rejected. '+failedReason(Number(rejection[1])):accepted?'Standard accepted. Check delivery':'Check delivery'
-   run('UPDATE priceSends SET state=? WHERE id=? AND rev=?',state,id,rev)
+   run('UPDATE priceSends SET state=? WHERE id=? AND rev=?',state,jobId,rev)
    return fail(502,state+'. Check WhatsApp. Repeat sending blocked.')
   }
  }
@@ -293,7 +313,7 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
    }catch{return send(400,{error:'Check the route, quantities, floors and volume.'})}
   }
   purge()
-  const m=path.match(/^\/control\/pricing\/([a-f0-9-]{36})\/(\d+)\/(standard|affordable|check|approve-send|edit-totals|link-sender)$/)
+  const m=path.match(/^\/control\/pricing\/([a-f0-9-]{36})\/(\d+)\/(standard|affordable|check|messages|approve-send|resend-messages|edit-totals|link-sender)$/)
   if(!m)return send(404,{})
   const [,id,version,action]=m,rev=Number(version)
   // For owner-confirmed WhatsApp drafts saved before source tracking. Leave
@@ -309,7 +329,16 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
    return send(changed.changes?200:409,{})
   }
   if(action==='edit-totals')return editTotals(req,id,rev,key,send)
-  if(action==='approve-send')return approve(req,id,rev,key,send)
+  if(action==='messages'){
+   const row=status(id)
+   if(!row||row.rev!==rev||!JSON.parse(row.refs||'null')?.engine)return send(409,{})
+   try{
+    const prepared=await messages(row)
+    if(!current()||status(id)?.rev!==rev)return send(409,{})
+    return send(200,prepared)
+   }catch{return send(502,{error:'Nothing sent. Check the Notion quotation messages.'})}
+  }
+  if(action==='approve-send'||action==='resend-messages')return approve(req,id,rev,key,send,action==='resend-messages')
   if(action==='check'){
    let raw=''
    for await(const chunk of req){raw+=chunk;if(raw.length>300)return send(400,{})}

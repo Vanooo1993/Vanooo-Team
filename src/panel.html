@@ -1219,6 +1219,29 @@ function editPrices(path,refs,item){
  totalEditor.showModal()
 }
 const approvalIssues=new Map()
+function confirmMessages(item,refs,captions){
+ return new Promise(resolve=>{
+  const box=document.createElement('dialog')
+  box.style.cssText='box-sizing:border-box;width:min(94vw,520px);max-height:85dvh;overflow:auto;border:0;border-radius:18px;padding:20px'
+  const add=(tag,text)=>{
+   const el=document.createElement(tag)
+   el.textContent=text;box.append(el);return el
+  }
+  add('h3',item.captionResend?'Resend both PDFs with messages?':'Approve both PDFs with messages?')
+  const move=typeof item.move==='string'?JSON.parse(item.move):item.move
+  add('p',(move.dateISO||move.window)+' · Private WhatsApp ending __PRIVATE_LABEL_10__ only')
+  captions.forEach((text,i)=>{
+   add('strong',i?'Affordable PDF · £'+refs.affordable.total:'Standard PDF · £'+refs.standard.total)
+   add('p',text).style.whiteSpace='pre-wrap'
+  })
+  add('button','Cancel').onclick=()=>box.close()
+  const yes=add('button',item.captionResend?'Confirm private resend':'Confirm and send both')
+  yes.className='primary'
+  yes.onclick=()=>box.close('yes')
+  box.onclose=()=>{box.remove();resolve(box.returnValue==='yes')}
+  document.body.append(box);box.showModal()
+ })
+}
 function privateSend(card,item,refs,path){
  const info=document.createElement('p'),send=document.createElement('button')
  info.setAttribute('role','status');send.className='primary privateSend'
@@ -1236,10 +1259,10 @@ function privateSend(card,item,refs,path){
    status.append(line)
   })
   card.append(status)
-  if(!item.retryBoth){card.append(note);return}
+  if(!item.retryBoth&&!item.canResend){card.append(note);return}
  }
  const pending=['Standard','Affordable'].filter(kind=>!item.opened?.includes(kind.toLowerCase()))
- send.textContent=item.retryBoth?'Retry both failed PDFs':'Approve & send both via WhatsApp'
+ send.textContent=item.canResend?'Resend both with Notion messages':item.retryBoth?'Retry both failed PDFs':'Approve & send both via WhatsApp'
  send.disabled=pending.length>0||data?.quoteReady===false
  if(pending.length){
   info.textContent='Not sent. Open '+pending.map(s=>s+' PDF').join(' and ')+' on this device to enable approval.'+(item.openedElsewhere?' Previews on other devices do not count.':'')
@@ -1249,11 +1272,16 @@ function privateSend(card,item,refs,path){
  send.onclick=async()=>{
   if(send.disabled)return
   if(!online){info.textContent='Not sent. Reconnect and refresh Reviews.';return}
-  if(!confirm('Approve Standard £'+refs.standard.total+' and Affordable £'+refs.affordable.total+'? Send both PDFs to your private WhatsApp ending __PRIVATE_LABEL_10__ only.'))return
-  approvalIssues.delete(path)
-  send.disabled=true;info.textContent='Submitting both PDFs…'
+  send.disabled=true
+  info.textContent='Checking both messages in Notion…'
   try{
-   const res=await fetch(path+'approve-send',{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify({confirm:true,standard:refs.standard.total,affordable:refs.affordable.total}),signal:AbortSignal.timeout(110000)})
+   const preview=await fetch(path+'messages',{method:'POST',headers:{'X-Vanooo':'control'},signal:AbortSignal.timeout(18000)})
+   const draft=await preview.json()
+   if(!preview.ok||!draft.proof){info.textContent=draft.error||'Nothing sent. Refresh Reviews.';send.disabled=false;return}
+   if(!await confirmMessages(item,refs,draft.captions)){send.disabled=false;info.textContent='Cancelled. Nothing sent.';return}
+   approvalIssues.delete(path)
+   info.textContent='Submitting both PDFs with messages…'
+   const res=await fetch(path+(item.captionResend?'resend-messages':'approve-send'),{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify({confirm:true,proof:draft.proof,standard:refs.standard.total,affordable:refs.affordable.total}),signal:AbortSignal.timeout(125000)})
    const result=await res.json()
    info.textContent=result.message||result.error||'Refresh Reviews to check the status.'
    if(!res.ok){

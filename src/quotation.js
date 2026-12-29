@@ -64,9 +64,9 @@ export function quotationServices(c){
   if(!r.ok)throw Error(failure(r.status,(await r.json().catch(()=>null))?.error))
   return (await r.json()).id
  },
- async send(to,id,kind){
+ async send(to,id,kind,caption){
   if(!credential()||to!=='__PRIVATE_OWNER_NUMBER__')throw Error('Personal pilot only')
-  const r=await post(base+'messages',credential(),{messaging_product:'whatsapp',recipient_type:'individual',to,type:'document',document:{id,filename:'Vanooo-'+kind+'.pdf'}})
+  const r=await post(base+'messages',credential(),{messaging_product:'whatsapp',recipient_type:'individual',to,type:'document',document:{id,filename:'Vanooo-'+kind+'.pdf',caption}})
   return r.messages?.[0]?.id
  }
  }
