@@ -5,25 +5,27 @@ const gb=n=>'£'+(n/100).toFixed(2)
 const time=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')
 const round=n=>Math.ceil(n/15)*15
 const digest=s=>createHash('sha256').update(JSON.stringify(s)).digest('hex')
-export function build(x,day,cal,booked){
+export function build(x,day,cal,booked,checking=false){
  const j={}
  for(const k of ['name','phone','from','to','day','start','van','driver','tier','invoice','crew','inventory','items','sign','depositDate','method']){
- if(k==="sign"&&x[k]===""){j.sign="";continue}
+ if(checking&&['depositDate','items','sign'].includes(k))continue
+ if(k==="sign" &&x[k]===""){j.sign="";continue}
  const s=k==='inventory'&&typeof x[k]==='string'?x[k].replace(/[\r\n]+/g,', '):x[k]
  if(typeof s!=='string'||s.length>(k==='inventory'?1100:300)||/[\x00-\x1f]/.test(s)||!s.trim())throw Error('Check '+k+'.')
  j[k]=s.trim()
  }
  j.phone=j.phone.replace(/^\+/,'')
- if(!/^\d{8,15}$/.test(j.phone)||!dateOK(j.day)||j.day<day||!dateOK(j.depositDate)||j.depositDate>day||!['Transit','Luton'].includes(j.van)||!['__PRIVATE_LABEL_1__','__PRIVATE_LABEL_0__'].includes(j.driver)||!['Standard','Affordable'].includes(j.tier)||!/^\d$/.test(j.crew)||!['Cash','Bank','Card'].includes(j.method)||![j.sign,j.items].filter(Boolean).every(s=>/^https:\/\/[^\s<>"]+$/i.test(s))||[j.name,j.invoice,j.inventory].some(s=>/^[=+@-]/.test(s)))throw Error('Check the booking details and verified links.')
+ if(!/^\d{8,15}$/.test(j.phone)||!dateOK(j.day)||j.day<day||!checking&&(!dateOK(j.depositDate)||j.depositDate>day)||!['Transit','Luton'].includes(j.van)||!['__PRIVATE_LABEL_1__','__PRIVATE_LABEL_0__'].includes(j.driver)||!['Standard','Affordable'].includes(j.tier)||!/^\d$/.test(j.crew)||!['Cash','Bank','Card'].includes(j.method)||![j.sign,j.items].filter(Boolean).every(s=>/^https:\/\/[^\s<>"]+$/i.test(s))||[j.name,j.invoice,j.inventory].some(s=>/^[=+@-]/.test(s)))throw Error('Check the booking details and verified links.')
  if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(j.start))throw Error('Check departure.')
  const pc=[postcode(j.from),postcode(j.to)]
  if(!pc.every(Boolean))throw Error('Finish each address with its UK postcode.')
  const num=(k,min,max)=>{const n=Number(x[k]);if(!String(x[k]??'').trim()||!Number.isInteger(n)||n<min||n>max)throw Error('Check '+k+'.');return n}
  for(const k of ['total','paid','deposit']){
+ if(checking&&k==='paid')continue
  if(!/^\d{1,6}(\.\d\d?)?$/.test(String(x[k])))throw Error('Check '+k+'.')
  j[k]=Math.round(Number(x[k])*100)
  }
- if(!j.total||!j.deposit||j.paid<j.deposit||j.paid>j.total)throw Error('Verify the agreed deposit and payments first.')
+ if(!j.total||!j.deposit||j.deposit>j.total||!checking&&(j.paid<j.deposit||j.paid>j.total))throw Error('Verify the agreed deposit and payments first.')
  const volume=Number(x.volume),capacity=j.van==='Transit'?10:20
  if(!Number.isFinite(volume)||volume<=0||volume>capacity*2)throw Error('Check capacity. Split larger runs for review.')
  const trips=volume>capacity?2:1
@@ -52,6 +54,7 @@ export function build(x,day,cal,booked){
  const available=['Transit','Luton'].filter(v=>!cal.busy.some(([van,a,b])=>v===van&&overlap(a,b))&&!booked.some(p=>p.van===v&&p.start<j.end&&p.end>j.start))
  if(!available.includes(j.van))throw Error('Van busy including return. '+(available.join(' ')||'Neither van')+' has no recorded overlap. Check capacity.')
  if(booked.some(p=>p.driver===j.driver&&p.start<j.end&&p.end>j.start))throw Error('Driver already booked.')
+ if(checking)return {j,available,warnings,signature:digest(j)}
  const date=new Date(j.day).toLocaleDateString('en-GB',{timeZone:'UTC',dateStyle:'long'})
  j.message=['Hi '+j.name+', thank you for booking with Vanooo Removals.',date+' · Same-day delivery','Estimated arrival '+j.arrival+' UK time. We’ll confirm in the late afternoon the day before and update you 30 minutes before arrival.',j.from+' → '+j.to,j.inventory,j.tier+' · '+j.crew+' movers',gb(j.total)+' total · '+gb(j.total-j.paid)+' remaining by '+j.method.toLowerCase()+'.','Please arrange parking at both addresses and pack loose items securely.'].join('\n')
  return {j,available,warnings,signature:digest(j)}
@@ -61,13 +64,32 @@ export function booking(db,c,ops){
  return (x,u,day,send)=>{
  const error=message=>send(400,{message})
  const cal=c.sync?.view()
+ const desk=c.inbox?.bookings
  try{
+ if(x.action==='requestClose'){desk.close(x,u);return send(200,{})}
+ if(x.action==='requestLoad'){
+  const {r,form,q}=desk.load(x)
+  return send(200,{form,approved:!!r.plan,dispatch:r.dispatch,access:q?.access||r.access,extras:q?.extras||r.extras,reported:r.reported})
+ }
+ const checking=['requestPreview','requestApprove'].includes(x.action)
  db.exec('BEGIN IMMEDIATE')
  const jobs=db.prepare('SELECT details FROM trips WHERE day=?').all(String(x.day)).map(r=>JSON.parse(r.details))
- const p=build(x,day,cal,jobs),j=p.j
+ const p=build(x,day,cal,jobs,checking),j=p.j
  if(db.prepare("SELECT id FROM work WHERE lower(json_extract(data,'$.invoice'))=lower(?)").get(j.invoice))throw Error('Invoice already recorded.')
+ if(checking){
+  desk.load(x)
+  if(x.action==='requestPreview'){db.exec('ROLLBACK');return send(200,p)}
+  if(x.signature!==p.signature)throw Error('The plan changed. Check the schedule again.')
+  const result=desk.approve(x,u,j)
+  db.exec('COMMIT')
+  return send(200,result)
+ }
+ if(x.requestId){
+  desk.validate(x,j)
+  p.signature=digest(j)
+ }
  if(x.action==='preview22'){db.exec('ROLLBACK');return send(200,p)}
- if(x.signature!==p.signature||x.verified!==true)throw Error('Preview again and confirm the exact details.')
+ if(x.action!=='confirm22'||x.signature!==p.signature||x.verified!==true)throw Error('Preview again and confirm the exact details.')
  const id=randomUUID(),at=Date.now(),by=u.name
  const existing=x.caseId&&db.prepare('SELECT * FROM cases21 WHERE id=?').get(String(x.caseId))
  const prev=existing&&JSON.parse(existing.data)

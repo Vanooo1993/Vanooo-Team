@@ -29,7 +29,7 @@ const $=id=>document.getElementById(id),guest=location.pathname==='/control/trac
 const add=(parent,tag,t='',cls='')=>{const e=document.createElement(tag);e.textContent=t;e.className=cls;parent.append(e);return e}
 const note=t=>$('note').textContent=t,time=t=>new Date(t).toLocaleTimeString('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'})
 async function api(x){
- const r=await fetch(location.pathname,{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify(x),signal:AbortSignal.timeout(x.action==='hubAsk'?95000:12000)})
+ const r=await fetch(location.pathname,{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify(x),signal:AbortSignal.timeout(x.action==='hubAsk'?95000:x.action?.startsWith('deposit')?70000:12000)})
  const data=await r.json()
  if(!r.ok)throw Error(data.message||(guest?'Tracking has ended or the link has expired.':'Check your sign-in and driver assignment.'))
  return data
@@ -173,6 +173,8 @@ async function refresh(){
  note('');const c=$('location');c.replaceChildren()
  add(c,'h2',d.eta?'Estimated arrival '+time(d.eta)+' UK':'Driver location');map(c,d.fix,'guest')
  }else{
+ const badge=$('badge')
+ if(badge){badge.hidden=!d.pending;badge.textContent=d.pending||''}
  if(!d.jobs.some(j=>j.mine))halt();for(const id of links.keys())if(!d.jobs.some(j=>j.id===id&&j.mine))links.delete(id)
  draw(d)
  window.dispatchEvent(new CustomEvent('teamRefresh',{detail:d}))

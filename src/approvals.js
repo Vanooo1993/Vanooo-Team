@@ -14,7 +14,7 @@ export function approvals(db,c,sync){
  if(!cal.fresh||j.day<cal.start||j.day>=cal.end||cal.busy.some(([van,a,b])=>van===j.van&&a<j.day+'T'+j.end&&b>j.day+'T'+j.start))throw Error('Check fresh availability and any conflicting calendar entries.')
  if(data.done||!j.sign||['name','invoice','total','paid','deposit','depositDate','phone'].some(k=>data[k]!==j[k]))throw Error('Review changed job details or signing link.')
  const month=new Date(j.day).toLocaleDateString('en-GB',{month:'short',year:'2-digit',timeZone:'UTC'})
- const events=j.events.map(e=>({...e,description:e.kind==='Returning Home'?'':'<b>'+[j.sign,j.name+' · +'+j.phone,'£'+(j.total/100).toFixed(2)+' · £'+((j.total-j.paid)/100).toFixed(2)+' remaining · '+j.method,e.kind==='Collection'?j.items:'',e.address,e.location].filter(Boolean).map(esc).join('<br><br>')+'</b>'}))
+ const events=j.events.map(e=>({...e,description:e.kind==='Returning Home'?'':'<b>'+[(j.requestId?'Job Confirmation Form – Customer signature · ':'')+j.sign,j.name+' · +'+j.phone,'£'+(j.total/100).toFixed(2)+' · £'+((j.total-j.paid)/100).toFixed(2)+' remaining · '+j.method,e.kind==='Collection'?j.items:'',e.address,e.location].filter(Boolean).map(esc).join('<br><br>')+'</b>'}))
  const row=[j.day,'Private',j.invoice,j.name,'WhatsApp','From '+events[0].location+' to '+events[1].location+'\nItems: '+j.inventory,Number(j.crew),'','',j.depositDate,j.deposit/100,'',j.total/100,j.paid/100]
  return {day:j.day,van:j.van,start:j.start,end:j.end,invoice:j.invoice,depositDate:j.depositDate,month,events,row,tier:j.tier}
  }

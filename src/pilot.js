@@ -14,6 +14,8 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
  let sentTo='',state='waiting',sentId='',recent=[],answer='none'
  let selfSeen=false,sharedSeen=false,confirmations=Promise.resolve(),receipt='waiting',ackID='',ackFor=''
  const clock=c.clock||Date.now
+ // Recover the last missed handoff, without sending a reply or booking anything.
+ if(gate?.inbox?.bookings&&c.APP_SECRET)try{gate.inbox.bookings.recover(memory(dir,c).load())}catch{}
  const limited=()=>{
   const cutoff=clock()-3600000
   recent=recent.filter(t=>t>cutoff)
@@ -105,13 +107,22 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
  try{
  if(image)body+=' '+await photo(m,c)
  const ctx=context(saved,body,Number(m.timestamp))
- const response=await ai(ctx,c,to===owner&&!!gate?.inbox)
+ const booking=to===owner&&!image&&allowed()&&gate?.inbox?.bookings?.capture({body,ref,job:saved.job})
+ const response=await Promise.resolve(ai(ctx,c,to===owner&&!!gate?.inbox)).catch(err=>{
+  if(!booking)throw err
+  return {silent:true}
+ })
  if(response.silent){answer='silent';state='held';mark('silent');return}
- const result=openings(gate?.inbox?.schedule,ctx,compose(response,ctx))
+ const ar=/[ء-ي]/.test(body)
+ const notice=booking&&(booking.paid?
+   (ar?'سيراجع الفريق الدفعة قبل تأكيد الحجز.':'The team will check the payment before confirming your booking.'):
+   booking.tier?(ar?'طلبك قيد المراجعة للتأكد من السعر والتوفر. لم يتم تأكيد الحجز بعد.':'Your booking request is in review. The team will check the price and availability before confirming.'):
+   (ar?'طلبك قيد المراجعة. هل تريد الخيار العادي أم الاقتصادي؟':'Your request is in review. Would you like to go ahead with Standard or Affordable?'))
+ const result=booking?{record:ctx.previous,text:notice,review:true}:openings(gate?.inbox?.schedule,ctx,compose(response,ctx))
  answer=result.review?'review':'model'
  text=result.text
  updated={record:result.record,review:result.review,history:[...ctx.history,{...ctx.incoming,sent:text}].slice(-18)}
- if(to===owner&&gate?.inbox&&allowed())try{updated.job=gate.inbox.pair(response,result,saved,to)}catch{answer='quote-review'}
+ if(to===owner&&gate?.inbox&&allowed())try{updated.job=booking?saved.job:gate.inbox.pair(response,result,saved,to)}catch{answer='quote-review'}
  }catch(err){
  answer='fallback'
  text=handoff(/[ء-ي]/.test(body))

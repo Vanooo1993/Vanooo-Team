@@ -9,6 +9,7 @@
 <nav id="quick22" aria-label="Team sections"></nav>
 <details id="book22"><summary>Confirm a booking</summary>
 <small>Fixed-price moves · one van · up to two trips. Check the agreed scope, payment, addresses and road times first. Preview makes no changes.</small>
+<div id="requestInfo" role="status"></div>
 <form id="fast22">
 <label class="wide">Start from a customer<select id="customer22"><option value="">New booking</option></select></label>
 <label>Customer<input required name="name"></label><label>WhatsApp with country code<input required type="tel" name="phone"></label>
@@ -50,7 +51,92 @@ const q=id=>document.getElementById(id)
 function init(){
  const f=q('fast22'),e=f.elements,p=q('out22'),save=q('save22'),select=q('customer22')
  function reset(){save.hidden=true;preview=null;p.replaceChildren()}
- const values=()=>({...Object.fromEntries(new FormData(f)),inventory:e.inventory.value.trim().replace(/\s+/g,' '),phone:e.phone.value.replace(/[ ()-]/g,''),caseId:record?.id,rev:record?.rev})
+ let requestData=null,checking=false
+ const intro=q('requestInfo')
+ async function openRequest(){
+  f.hidden=true
+  q('book22').open=true
+  q('book22').scrollIntoView()
+  try{
+   requestData=JSON.parse(sessionStorage.getItem('bookingReview'))
+   if(!requestData?.requestId)throw Error('Choose a request in Reviews.')
+   const d=await api({...requestData,action:'requestLoad'})
+   checking=!d.approved
+   const j=d.form
+   select.closest('label').hidden=true
+   for(const [key,v] of Object.entries(j)){
+    const el=e.namedItem(key)
+    if(!el)continue
+    el.value=v
+    if(!checking||['phone','inventory','total','deposit','tier','volume'].includes(key)||key==='day'&&v){
+     if(el.tagName==='SELECT')el.disabled=true
+     else el.readOnly=true
+    }
+   }
+   for(const key of ['items','sign','depositDate','paid']){
+    e[key].disabled=checking;e[key].closest('label').hidden=checking
+   }
+   f.querySelector('button').textContent=checking?'Preview availability & deposit':'Preview verified payment and booking'
+   save.textContent=checking?'Approve price, date & availability':'Verify payment and book in Team'
+   intro.replaceChildren()
+   add(intro,'h2',checking?'Booking review':'Verify the holding deposit')
+   add(intro,'p',j.tier+' · £'+j.total+' · Deposit £'+j.deposit)
+   add(intro,'small',[d.access,d.extras].filter(Boolean).join(' · '))
+   if(d.reported)add(intro,'p','Payment reported. Match it to the invoice before confirming. Do not request another payment.')
+   if(d.dispatch)add(intro,'p',d.dispatch)
+   if(checking)add(intro,'p','Check the customer’s selection, complete addresses, crew, van, departure and travel times. Approval does not reserve the date.')
+   if(!checking&&!d.dispatch&&!d.reported){
+    const label=add(intro,'label','Agreed invoice due date'),due=add(label,'input')
+    due.type='date';due.max=j.day
+    const panel=add(intro,'div')
+    due.oninput=()=>panel.replaceChildren()
+    button(intro,'Preview deposit invoice & WhatsApp',async()=>{
+     if(!due.value)return note('Enter the agreed due date.')
+     panel.replaceChildren()
+     const v={...requestData,due:due.value}
+     const a=await api({...v,action:'depositPreview'})
+     if(v.due!==due.value)return
+     const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(a.file),s=>s.charCodeAt(0))],{type:'application/pdf'}))
+     const open=add(panel,'a','Open deposit PDF · '+j.invoice)
+     open.href=url;open.target='_blank';open.rel='noopener'
+     add(panel,'p',a.message).style.whiteSpace='pre-wrap'
+     let seen=false
+     open.onclick=()=>{seen=true}
+     button(panel,'Approve & send deposit invoice',async()=>{
+      if(!seen)return note('Open and review the PDF first.')
+      if(!confirm('Send this £'+j.deposit+' deposit invoice and payment message to private WhatsApp ending '+j.phone.slice(-4)+'?'))return
+      const result=await api({...v,action:'depositSend',approve:true,proof:a.proof})
+      requestData.requestRev++
+      sessionStorage.setItem('bookingReview',JSON.stringify(requestData))
+      panel.replaceChildren();due.disabled=true
+      add(intro,'p',result.message)
+     },'primary')
+    })
+   }
+   f.hidden=false
+  }catch(err){intro.textContent=err.message}
+  link(intro,'Return to Reviews','/control/#reviews')
+ }
+ if(location.hash==='#booking-review')openRequest()
+ async function finish(id,j){
+  add(p,'h2','Booking saved · next steps')
+  wa(p,j,'Review WhatsApp confirmation',j.message)
+  try{
+   if(!j.sign){
+    const seal=await api({action:'sealPreview',id})
+    if(!confirm([seal.name,...Object.entries(seal.values).map(([k,v])=>k+' · '+v),'Create this DocuSeal signing link without email or SMS?'].join('\n')))return
+    await api({action:'sealApprove',id,hash:seal.hash,approve:true})
+   }
+   const {job,hash,connected}=await api({action:'writerPreview',id})
+   if(!connected)throw Error('Google booking connection offline.')
+   const details=job.events.map(a=>a.kind+' '+a.start+'–'+a.end+' '+a.location)
+   if(!confirm([j.day+' · '+j.driver+' · '+j.van,...details,job.row.join(' · '),'Approve these Google Calendar events and booking sheet entry?'].join('\n')))return
+   await api({action:'writerApprove',id,hash,approve:true})
+   add(p,'p','Submitted to Google. Check the move for Google saved before making any manual changes.')
+  }catch(err){add(p,'p',err.message)}
+  finally{add(p,'small','Continue any outstanding steps on the move below.');await refresh()}
+ }
+ const values=()=>({...Object.fromEntries(new FormData(f)),...requestData,tier:e.tier.value,van:e.van.value,driver:e.driver.value,method:e.method.value,inventory:e.inventory.value.trim().replace(/\s+/g,' '),phone:e.phone.value.replace(/[ ()-]/g,''),caseId:record?.id,rev:record?.rev})
  window.addEventListener('customers22',ev=>{
  customers=ev.detail.filter(r=>!r.job&&r.stage!=='Closed')
  if(select.value)return
@@ -67,7 +153,7 @@ function init(){
  f.onsubmit=async ev=>{
  ev.preventDefault();reset()
  try{
- const v=values(),r=await api({...v,action:'preview22'})
+ const v=values(),r=await api({...v,action:checking?'requestPreview':'preview22'})
  if(JSON.stringify(v)!==JSON.stringify(values()))return
  preview=r
  const j=r.j
@@ -75,15 +161,30 @@ function init(){
  add(p,'small','Available vans by calendar · '+r.available.join(' and ')+'. Verify crew and capacity.')
  for(const b of j.events)add(p,'p',b.start+'–'+b.end+'   '+b.title+' · '+b.location+(b.handling?' · '+b.handling+' min handling':''))
  for(const w of r.warnings)add(p,'p',w,'alert')
- add(p,'p',j.message)
- add(p,'small','Confirm only after checking the accepted quote, payment and links. Saves the customer, invoice and move together. No message sent.')
+ if(checking)add(p,'p','Review '+j.tier+' · £'+(j.total/100).toFixed(2)+' · Deposit £'+(j.deposit/100).toFixed(2)+' · '+j.driver+' · '+j.crew+' movers')
+ else add(p,'p',j.message)
+ if(!checking)add(p,'small','Confirm only after checking the accepted quote, payment and links. Saves the customer, invoice and move together. No message sent.')
  save.hidden=false;p.scrollIntoView()
  }catch(err){p.textContent=err.message}
  }
  save.onclick=async()=>{
  if(!preview)return
  save.disabled=true
- try{const r=await api({...values(),action:'confirm22',signature:preview.signature,verified:true})
+ try{
+ if(checking){
+  if(!confirm('I verified the customer’s exact choice, date, scope, price, addresses, prior payments, van and crew. Prepare the deposit step?'))return
+  const result=await api({...values(),action:'requestApprove',signature:preview.signature,checked:true})
+  requestData.requestRev=result.rev
+  sessionStorage.setItem('bookingReview',JSON.stringify(requestData))
+  reset();await openRequest();return
+ }
+ if(requestData&&!confirm('I verified the full deposit against the original payment record for this exact move. Confirm a real booking?'))return
+ const j=preview.j
+ const r=await api({...values(),action:'confirm22',signature:preview.signature,verified:true,paymentVerified:!!requestData})
+ if(requestData){
+  sessionStorage.removeItem('bookingReview');reset();f.hidden=true;intro.replaceChildren()
+  p.textContent=r.message;await finish(r.id,j);return
+ }
  reset();record=null;f.reset();p.textContent=r.message;await refresh()
  }catch(err){reset();p.textContent=err.message}finally{save.disabled=false}
  }

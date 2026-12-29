@@ -1,3 +1,4 @@
+import {deposit} from './deposit.js'
 import {seal} from './seal.js'
 import {post} from './meta.js'
 import {booking} from './booking.js'
@@ -85,12 +86,13 @@ export function moves(db,access,c={}){
   if(typeof x.action==='string'&&x.action.startsWith('hub'))return desk(x,u,day,send,()=>access(key))
   if(typeof x.action==='string'&&x.action.startsWith('ops'))return ops.handle(x,u,now,day,send)
   if(typeof x.action==='string'&&x.action.startsWith('writer')&&c.writer)return c.writer.action(x,u,send)
-  if(['preview22','confirm22'].includes(x.action))return confirm(x,u,day,send)
+  if(['depositPreview','depositSend'].includes(x.action))return deposit(x,c,c.inbox.bookings,()=>access(key),send)
+  if(['preview22','confirm22','requestPreview','requestApprove','requestClose','requestLoad'].includes(x.action))return confirm(x,u,day,send)
   if(x.action==='list'){
    const jobs=db.prepare('SELECT * FROM trips WHERE day>=? ORDER BY day').all(day).map(r=>({
     ...JSON.parse(r.details),external:c.writer?.status(r.id),done:!!one("SELECT id FROM work WHERE id=? AND json_extract(data,'$.done')=1",r.id),test:armed.has(r.id),id:r.id,active:r.until>now,mine:r.device===key,fix:fresh(r,now),eta:r.eta,notices:JSON.parse(r.notices)
    }))
-   return send(200,{jobs,day,driver:driver(u)})
+   return send(200,{jobs,day,driver:driver(u),pending:c.inbox?.bookings?.count()})
   }
   if(x.action==='book'){
    const j={}
