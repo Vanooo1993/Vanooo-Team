@@ -649,6 +649,11 @@ function showBookings(rows){
    note(card,'h3',(q.day||q.window)+' · '+q.inventory)
    note(card,'p',q.from+' → '+q.to)
    note(card,'small',[q.access,q.crew,q.extras].filter(Boolean).join(' · '))
+   if(!q.delivered){
+    note(card,'p','Awaiting quotation delivery · Standard £'+q.standard+' · Affordable £'+q.affordable)
+    note(card,'small','Check the price and availability. The owner must approve and send both PDFs. Confirm the customer’s choice before taking a deposit.')
+    continue
+   }
    if(!r.tier)note(card,'p','Confirm the customer’s choice before proceeding.')
    if(q.day&&q.day<new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/London'})){
     note(card,'p','This date has passed. Agree a new date and update the quotation.')
@@ -1305,19 +1310,7 @@ function privateSend(card,item,refs,path){
  info.setAttribute('role','status');send.className='primary privateSend'
  const note=document.createElement('small')
  note.textContent='Private WhatsApp ending __PRIVATE_LABEL_10__ only.'
- if(item.delivery){
-  const status=document.createElement('div')
-  status.className='sendProgress'
-  const title=document.createElement('strong')
-  title.textContent=item.receipts?.every(s=>['Delivered','Read'].includes(s))?'Both PDFs delivered':item.receipts?.some(s=>s.startsWith('Failed'))?'Delivery failed for one or more PDFs':item.delivery
-  status.append(title)
-  item.receipts?.forEach((text,i)=>{
-   const line=document.createElement('small')
-   line.textContent=(i?'Affordable':'Standard')+' · '+text
-   status.append(line)
-  })
-  card.append(status)
-  if(item.receipts?.every(s=>['Delivered','Read'].includes(s))){
+  if(refs.whatsappSender||item.receipts?.every(s=>['Delivered','Read'].includes(s))){
    const addReview=document.createElement('button')
    addReview.textContent='Add missed booking request'
    addReview.onclick=async()=>{
@@ -1331,6 +1324,18 @@ function privateSend(card,item,refs,path){
    }
    card.append(addReview)
   }
+ if(item.delivery){
+  const status=document.createElement('div')
+  status.className='sendProgress'
+  const title=document.createElement('strong')
+  title.textContent=item.receipts?.every(s=>['Delivered','Read'].includes(s))?'Both PDFs delivered':item.receipts?.some(s=>s.startsWith('Failed'))?'Delivery failed for one or more PDFs':item.delivery
+  status.append(title)
+  item.receipts?.forEach((text,i)=>{
+   const line=document.createElement('small')
+   line.textContent=(i?'Affordable':'Standard')+' · '+text
+   status.append(line)
+  })
+  card.append(status)
   if(!item.retryBoth&&!item.canResend){card.append(note);return}
  }
  const pending=['Standard','Affordable'].filter(kind=>!item.opened?.includes(kind.toLowerCase()))

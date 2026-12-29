@@ -126,3 +126,15 @@ test('Team can recover a missed request only for a delivered current pair',t=>{
  assert.equal(desk.restore('test',7),false)
  assert.equal(desk.count(),1)
 })
+test('A private draft can alert staff but only a delivered pair unlocks the booking form',t=>{
+ const {desk,db}=fixture(t)
+ db.exec("DELETE FROM priceReceipts")
+ assert.equal(desk.restore('test',7),true)
+ const [r]=desk.list()
+ assert.equal(r.choices[0].delivered,false)
+ const x={requestId:r.id,requestRev:r.rev,quoteId:'test',quoteRev:7,tier:'Standard'}
+ assert.throws(()=>desk.load(x))
+ db.exec("INSERT INTO priceReceipts VALUES('a',1,'delivered',0),('b',1,'read',0)")
+ assert.equal(desk.load(x).form.total,'320.00')
+ assert.equal(desk.list()[0].choices[0].delivered,true)
+})
