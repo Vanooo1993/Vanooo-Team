@@ -1,4 +1,5 @@
 import {serviceStatus,confirmationReceipt} from './team-status.js'
+import {verifiedTemplate} from './call-intake.js'
 import {callDesk,callReceiver,callBytes} from './call-desk.js'
 import {customers} from './customers.js'
 import {requests} from './requests.js'
@@ -138,7 +139,9 @@ export function controls(c,root=tmpdir()){
    const chat=get('SELECT * FROM gates WHERE k=?',scope(n))
    return !!(mode.enabled&&at>=mode.changed&&all&&!all.paused&&at>=all.changed&&(!chat||!chat.paused&&at>=chat.changed))
   }
-  inbox.calls=callDesk({c,store:memory(dir,c,'call-enquiries'),tx,excluded,blocked,smsActive:(n,at)=>inbox.recorder.status().ready&&callActive(n,at),own:inbox.own})
+  inbox.calls=callDesk({c,store:memory(dir,c,'call-enquiries'),tx,excluded,blocked,
+   allow:(n,at)=>inbox.recorder.status().ready&&callActive(n,at)&&!inbox.customers.hasThread(n),
+   smsActive:(n,at)=>inbox.recorder.status().ready&&callActive(n,at),own:inbox.own})
   inbox.recorder=callReceiver(c,inbox.calls,memory(dir,c,'recording-input'),tx)
   inbox.customers=customers({db,c:{...c,callDesk:inbox.calls,callActive:(n,at)=>inbox.recorder.status().ready&&callActive(n,at),market:queue.compare},store:memory(dir,c,'customer-inbox'),tx,scope,permit,change,claim,own:inbox.own,
    sync,writer,access:review.access,...inbox.bookingTools,
@@ -210,6 +213,12 @@ export function controls(c,root=tmpdir()){
  }
  if(path.startsWith('/control/calls/')){
   if(!review.access(key)?.admin||!inbox.calls)return send(403,{})
+  if(path==='/control/calls/template'){
+   try{
+    const checked=await verifiedTemplate(c)
+    return send(200,{ready:!!checked})
+   }catch{return send(503,{})}
+  }
   const sms=path.match(/^\/control\/calls\/(reserve-sms|finish-sms)\/([a-f0-9-]{36})$/)
   if(sms){
    const ok=sms[1]==='reserve-sms'?inbox.calls.reserveSms(sms[2]):inbox.calls.finishSms(sms[2])

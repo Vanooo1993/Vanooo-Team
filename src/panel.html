@@ -257,6 +257,8 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <details id="callsBox" hidden>
 <summary id="callsSummary">Phone enquiries</summary>
 <p id="callSource"></p>
+<button id="checkCallTemplate" type="button">Check WhatsApp template</button>
+<p id="callTemplateStatus" role="status"></p>
 <div id="callsList"></div>
 <details id="connectCalls">
 <summary>Connect a Drive folder</summary>
@@ -1272,6 +1274,18 @@ $('disconnectCalls').onclick=async()=>{
  if(res.ok)await request()
 }
 
+$('checkCallTemplate').onclick=async()=>{
+ const btn=$('checkCallTemplate'),status=$('callTemplateStatus'),gen=callGeneration
+ btn.disabled=true
+ status.textContent='Checking with WhatsApp…'
+ try{
+  const result=await fetch('/control/calls/template',{method:'POST',headers:{'X-Vanooo':'control'}})
+  if(!result.ok)throw Error()
+  const {ready}=await result.json()
+  if(gen===callGeneration)status.textContent=ready?'Approved utility message verified. Team can start eligible chats.':'The approved utility message is unavailable. Ask callers to send Hi.'
+ }catch{if(gen===callGeneration)status.textContent='Unable to verify the template with Meta. Ask callers to send Hi.'}
+ finally{btn.disabled=false}
+}
 function showCalls(info){
  const box=$('callsBox'),list=$('callsList')
  box.hidden=!info
@@ -1280,14 +1294,14 @@ function showCalls(info){
  }
  $('connectCalls').hidden=!!info?.ready
  $('disconnectCalls').hidden=!info?.ready
- if(!info){callGeneration++;callSig='';box.open=false;list.replaceChildren();$('callUpload').reset();$('callFeedback').textContent='';$('callSource').textContent='';$('callsSummary').textContent='Phone enquiries';return}
+ if(!info){callGeneration++;$('callTemplateStatus').textContent='';callSig='';box.open=false;list.replaceChildren();$('callUpload').reset();$('callFeedback').textContent='';$('callSource').textContent='';$('callsSummary').textContent='Phone enquiries';return}
  const sig=JSON.stringify([info,!!info.completed&&Date.now()-info.completed>900000])
  if(sig===callSig)return
  callSig=sig
  list.replaceChildren()
  const rows=info.rows||[]
  $('callsSummary').textContent='Phone enquiries · '+rows.length
- $('callSource').textContent=info.unavailable?'Call review unavailable.':(info.ready?(info.completed?(Date.now()-info.completed>900000?'Drive scan overdue. Last completed ':'Drive scan completed ')+clock(info.completed)+'.':info.last?'Drive connected. Waiting for a completed scan.':'Waiting for the first Drive check.'):'Automatic recording input is not connected.')+(info.unmatched?' '+info.unmatched+' recent recordings need a number or a file check.':'')+' For a new enquiry, ask the caller to send a word such as “Hi” to our WhatsApp from the same number during the call or within one hour of its start. With Drive and customer replies enabled, Team waits up to 30 minutes for the recording. Check unmatched calls here.'
+ $('callSource').textContent=info.unavailable?'Call review unavailable.':(info.ready?(info.completed?(Date.now()-info.completed>900000?'Drive scan overdue. Last completed ':'Drive scan completed ')+clock(info.completed)+'.':info.last?'Drive connected. Waiting for a completed scan.':'Waiting for the first Drive check.'):'Automatic recording input is not connected.')+(info.unmatched?' '+info.unmatched+' recent recordings need a number or a file check.':'')+' With an approved template, Team can start a new chat if the caller explicitly asks for WhatsApp follow-up. Otherwise ask them to send a word such as “Hi” from the same number during the call or within one hour of its start. With Drive and customer replies enabled, Team waits up to 30 minutes for the recording. Check unmatched calls here.'
  for(const r of rows){
   const card=customerNode(list,'section','','estimateCard')
   customerNode(card,'small',clock(r.at)+' · '+r.stage)

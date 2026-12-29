@@ -139,27 +139,32 @@ test('An unsolicited invitation cannot be triggered by a phone number or agent s
  }
 })
 test('Require a matching approved utility message before initiating any WhatsApp chat',async()=>{
- const sample={name:templateName,category:'UTILITY',status:'APPROVED',language:'en_GB',components:[{type:'BODY',text:templateText}]}
+ const sample={name:templateName,category:'UTILITY',status:'APPROVED',language:'en',components:[{type:'BODY',text:templateText}]}
  const check=change=>verifiedTemplate({WA_PILOT_TOKEN:'fake'},async()=>Response.json({data:[{...sample,...change}]}))
  for(const bad of [{status:'PENDING'},{category:'MARKETING'},{language:'fr'},{name:'another_template'},{components:[{type:'BODY',text:'changed'}]}])assert.equal(await check(bad),undefined)
- assert.equal((await check({})).language,'en_GB')
+ assert.equal((await check({})).language,'en')
 })
 test('One permitted call sends one template only, with no personal details or automatic SMS on delivery errors',async()=>{
  for(const mode of ['allowed','manual','global stop','template missing','unconfirmed','SMS','no number']){
   let state={},sent=[]
   const desk=callDesk({store:{load:()=>structuredClone(state),save:v=>{state=structuredClone(v)}},c:{},tx:f=>f(),clock:()=>now,excluded:()=>false,blocked:()=>false,
    allow:()=>mode!=='global stop',speech:async()=>speech,extract:async()=>({...callSummary(facts,speech,now),channel:mode==='SMS'?'SMS':'WhatsApp'}),
-   template:async()=>mode==='template missing'?undefined:{language:'en_GB',token:'fake'},transport:async(url,token,msg)=>{sent.push(msg);if(mode==='unconfirmed')throw Error();return {messages:[{id:'example'}]}}})
+   template:async()=>mode==='template missing'?undefined:{language:'en',token:'fake'},transport:async(url,token,msg)=>{sent.push(msg);if(mode==='unconfirmed')throw Error();return {messages:[{id:'example'}]}}})
   const add=()=>desk.ingest({audio:testAudio,caller:mode==='no number'?null:'07700900123',at:now,permitted:true,sourceId:mode==='manual'?undefined:'source'},()=>true)
   await add();await add()
   assert.equal(sent.length,['allowed','unconfirmed'].includes(mode)?1:0)
   if(sent.length){
    assert.equal(sent[0].type,'template')
+   assert.deepEqual(sent[0].template,{name:'vanooo_quote_after_call',language:{code:'en'}})
    assert.equal(sent[0].to,'447700900123')
    assert.doesNotMatch(JSON.stringify(sent[0]),/sofa|NR1|CB1/)
    desk.receipt('447700900123','example','failed')
    assert.match(desk.list()[0].delivery,/failed|unknown/)
    assert.equal(sent.length,1)
+  }
+  if(['allowed','template missing'].includes(mode)){
+   assert.equal(desk.match('447700900123','Hello',now)?.facts.inventory,'one sofa')
+   assert.equal(desk.list()[0].delivery,undefined)
   }
  }
 })
