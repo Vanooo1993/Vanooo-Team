@@ -1,5 +1,6 @@
+import {calendar} from './calendar.js'
 import {formFacts} from './facts.js'
-import {documents,estimate,journey,comparison,routePostcodes} from './engine.js'
+import {documents,estimate,journey,routePostcodes} from './engine.js'
 import {createHash} from 'node:crypto'
 import {render,fields} from './quotation.js'
 import {request} from './check.js'
@@ -39,6 +40,7 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
  db.exec('CREATE TABLE IF NOT EXISTS testQuotes(id TEXT PRIMARY KEY,rev INTEGER,updated INTEGER,move TEXT,refs TEXT,standard BLOB,affordable BLOB)')
  db.exec(`CREATE TABLE IF NOT EXISTS priceViews(id TEXT,rev INTEGER,device TEXT,kind TEXT,hash TEXT,PRIMARY KEY(id,rev,device,kind));
  CREATE TABLE IF NOT EXISTS priceSends(id TEXT,rev INTEGER,approved INTEGER,actor TEXT,state TEXT,standard TEXT,affordable TEXT,PRIMARY KEY(id,rev));`)
+ const checks=calendar(db,c)
  const purge=()=>{
   run('DELETE FROM testQuotes WHERE updated<?',Date.now()-7*86400000)
   run('DELETE FROM priceViews WHERE NOT EXISTS (SELECT 1 FROM testQuotes t WHERE t.id=priceViews.id AND t.rev=priceViews.rev)')
@@ -49,8 +51,8 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
   if(row?.refs){
    const p=JSON.parse(row.refs)
    if(p?.engine)row.display=formFacts(JSON.parse(row.move))
-   if(p?.engine&&!p.journey){
-    p.journey=journey(JSON.parse(row.move),p.inputs||{},p.t)
+   if(p?.engine&&p.journey?.totalMiles===undefined){
+    p.journey=journey(JSON.parse(row.move),p.inputs||{},p.t,p.m)
     row.refs=JSON.stringify(p)
    }
   }
@@ -60,8 +62,9 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
  const list=k=>{
   if(!access(k)?.admin)return
   purge()
+  const rows=checks.recent.all()
   return db.prepare('SELECT id,rev,updated,move,refs,(SELECT state FROM priceSends s WHERE s.id=t.id AND s.rev=t.rev) AS delivery FROM testQuotes t ORDER BY updated DESC LIMIT 30').all().map(withJourney).map(row=>{
-   row.comparison=comparison(JSON.parse(row.refs||'null'),row.display)
+   row.comparison=checks.compare(JSON.parse(row.refs||'null'),row.display,rows)
    return row
   })
  }
@@ -168,6 +171,25 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
     return send(200,{miles,minutes})
    }catch{return send(502,{error:'Route estimate unavailable. Enter miles and hours manually.'})}
   }
+  if(path==='/control/pricing/observe'){
+   try{
+    const data=await payload(req)
+    if(!current())return send(403,{})
+    let p,move
+    if(data.id!==undefined){
+     purge()
+     const row=status(data.id)
+     if(!row||row.rev!==data.rev)return send(409,{error:'This quotation changed. Refresh before saving.'})
+     p=JSON.parse(row.refs)
+     move=row.display
+    }else{
+     move={pickup:'',dropoff:'',inventory:data.single===true?'1 sofa':''}
+     p=estimate(move,data.inputs)
+    }
+    const result=await checks.save(p,move,data)
+    return current()?send(200,result):send(403,{})
+   }catch{return send(400,{error:'Check the price, date and move details.'})}
+  }
   if(path==='/control/pricing/calculate'){
    try{
     const {pickup,dropoff,inputs,inventory=''}=await payload(req)
@@ -176,7 +198,7 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
     const price=estimate({pickup,dropoff},inputs)
     if(price.source==='Planning estimate')price.source='Entered route'
     price.warnings=price.warnings.filter(s=>!s.startsWith('AI route'))
-    return send(200,{...price,comparison:comparison(price,{inventory:typeof inventory==='string'?inventory:''})})
+    return send(200,{...price,comparison:checks.compare(price,{inventory:typeof inventory==='string'?inventory:''})})
    }catch{return send(400,{error:'Check the route, quantities, floors and volume.'})}
   }
   purge()

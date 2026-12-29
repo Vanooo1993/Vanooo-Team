@@ -30,12 +30,12 @@ function fixture(t,{failAt=0,uploadFails=false}={}){
  const {rev}=queue.status(id)
  const act=async(action,body={},key='owner')=>{
   const req=Readable.from([JSON.stringify(body)])
-  const path='/control/pricing/'+(action==='calculate'?'':id+'/'+rev+'/')+action
+  const path='/control/pricing/'+(['calculate','observe'].includes(action)?'':id+'/'+rev+'/')+action
   const res={writeHead(){},end(bytes){return [200,bytes]}}
   return queue.handle(req,res,path,key,(status,data)=>[status,data])
  }
  const preview=async()=>{await act('standard');await act('affordable')}
- return {act,preview,calls,queue,state,save}
+ return {act,preview,calls,queue,state,save,id,rev,db}
 }
 test('Manual calculator matches private estimates including extras, stairs and lifts',async t=>{
  const {act}=fixture(t)
@@ -97,7 +97,7 @@ test('Review panel scripts parse and include private pricing controls',()=>{
 test('Travel includes both home legs without increasing the removal price',async t=>{
  const x={...inputs,toPickup:12,toBase:76}
  const p=estimate(move,x)
- assert.deepEqual(p.journey,{toPickup:18,toBase:76,drive:165})
+ assert.deepEqual(p.journey,{toPickup:18,toBase:76,drive:165,toPickupMiles:8,toBaseMiles:null,totalMiles:null})
  assert.equal(p.standard.load+p.standard.unload+p.journey.drive,282)
  assert.equal(p.standard.total,refs.standard.total)
  assert.equal(p.affordable.total,refs.affordable.total)
@@ -143,7 +143,7 @@ test('Owner comparison matches study anchors and keeps Vanooo extras separate',a
  assert.equal(queue.list('guest'),undefined)
  assert.deepEqual(queue.list('owner')[0].comparison,comparison(refs))
  assert.equal(refs.removal,346)
- assert.deepEqual([comparison(refs).one,comparison(refs).two],[136,182])
+ assert.deepEqual([comparison(refs).one,comparison(refs).two],[115,155])
  assert.equal(comparison(refs).provisional,true)
  for(const [beds,amount] of [[1,162],[3,211],[5,270],[10,420]]){
   const x={...inputs,beds,wardrobes:0,boxes:0}
@@ -165,7 +165,7 @@ test('Sofa comparison uses customer journey and access only, with independent Va
  const p=estimate(move,x)
  const original=JSON.stringify(p)
  const c=comparison(p,{inventory})
- assert.equal(c.amount,153)
+ assert.equal(c.amount,139)
  assert.equal(c.single,true)
  assert.equal(p.standard.total,'245.00')
  assert.equal(JSON.stringify(p),original)
@@ -188,11 +188,11 @@ test('Customer route lookup is admin-only and passes only postcodes to the provi
  assert.deepEqual(await ask('owner'),[200,{miles:45,minutes:75}])
  assert.deepEqual(calls,[{from:'NR11AA',to:'IP11AA'}])
 })
-test('Both crew estimates reproduce the sampled calendar medians and ignore depot time and service fees',()=>{
+test('Both crew estimates reproduce the sampled calendar lows and ignore depot time and service fees',()=>{
  for(const [miles,minutes,sofas,beds,floor,one,two] of [
-  [108,121,1,0,1,112,153],[108,121,2,0,1,132,176],[108,121,4,0,1,188,253],
-  [108,121,1,0,0,98,139],[67,72,1,0,0,81,116],[67,72,1,1,0,92,130],
-  [67,72,0,1,0,79,114],[67,72,0,5,0,143,191]
+  [108,121,1,0,1,102,139],[108,121,2,0,1,120,160],[108,121,4,0,1,171,230],
+  [108,121,1,0,0,89,126],[67,72,1,0,0,67,96],[67,72,1,1,0,77,108],
+  [67,72,0,1,0,66,95],[67,72,0,5,0,121,163]
  ]){
   const sample={...inputs,miles,minutes,sofas,beds,wardrobes:0,boxes:0,fromFloor:floor,toFloor:floor}
   const c=comparison(estimate(move,sample))
@@ -210,4 +210,65 @@ test('Interpolated prices keep the two-person option higher and flag extrapolati
    last=c.one
   }
  }
+})
+
+import {calendar} from './src/calendar.js'
+test('Mileage needs both home legs and never changes customer pricing',()=>{
+ const manual={pickup:'',dropoff:''}
+ const p=estimate(manual,{...inputs,toPickupMiles:12.5,toBaseMiles:75})
+ assert.equal(p.journey.totalMiles,154.5)
+ assert.equal(comparison(p).miles,67)
+ assert.equal(p.standard.total,refs.standard.total)
+ assert.equal(estimate(manual,{...inputs,toPickupMiles:undefined}).journey.totalMiles,null)
+ assert.equal(estimate({...move,dropoff:'Example IP1 1AA'},inputs).journey.totalMiles,120)
+ assert.throws(()=>estimate(manual,{...inputs,toBaseMiles:-1}))
+})
+test('Calendar checks persist per crew, validate the quote and learn from similar moves only',async t=>{
+ const {act,id,rev,queue,db}=fixture(t)
+ const body={id,rev,crew:'one',prices:[12600,9800,14500],day:'2030-01-01'}
+ assert.equal((await act('observe',body,'guest'))[0],403)
+ assert.equal((await act('observe',{...body,rev:rev+1}))[0],409)
+ for(const patch of [{prices:[]},{prices:[0]},{prices:['9000']},{crew:'other'},{day:'2030-02-30'}])
+  assert.equal((await act('observe',{...body,...patch}))[0],400)
+ const result=await act('observe',body)
+ assert.equal(result[0],200)
+ assert.deepEqual(result[1].saved,{one:{price:98,day:body.day,synced:false}})
+ await act('observe',body)
+ assert.equal(db.prepare('SELECT count(*) n FROM calendarChecks').get().n,1)
+ await act('observe',{...body,day:'2030-01-02',prices:[13300]})
+ assert.equal(queue.list('owner')[0].comparison.saved.one.price,98)
+ const nearby=estimate(move,{...inputs,miles:70})
+ const revised=calendar(db,{}).compare(nearby)
+ assert.ok(revised.one<comparison(nearby).one)
+ assert.equal(revised.two,comparison(nearby).two)
+ assert.equal(revised.saved,undefined)
+ const different=estimate(move,{...inputs,fromFloor:1})
+ assert.deepEqual(calendar(db,{}).compare(different),comparison(different))
+ await act('observe',{inputs,crew:'two',prices:[14050,18000]})
+ const row=queue.list('owner')[0]
+ assert.equal(row.comparison.saved.two.price,140.5)
+ assert.equal(row.comparison.saved.one.price,98)
+ assert.equal(JSON.parse(row.refs).standard.total,refs.standard.total)
+ db.exec('DELETE FROM testQuotes')
+ assert.equal(calendar(db,{}).compare(refs).saved.one.price,98)
+})
+test('Only anonymised price features go to the designated Notion child, with retry after failure',async t=>{
+ const {db}=fixture(t)
+ const calls=[],target=randomUUID()
+ let available=false
+ const checks=calendar(db,{NOTION_KB_TOKEN:'dummy',calendarFetch:async(url,options)=>{
+  if(!available)throw Error('offline')
+  if(options.method==='GET')return {ok:true,json:()=>({results:[{type:'child_page',child_page:{title:'AnyVan calendar lows'},id:target}]})}
+  calls.push([url,options.body])
+  return {ok:true,json:()=>({})}
+ }})
+ const data={crew:'two',prices:[14900,12850]}
+ assert.equal((await checks.save(refs,move,data)).saved.two.synced,false)
+ available=true
+ assert.equal((await checks.save(refs,move,data)).saved.two.synced,true)
+ await checks.save(refs,move,data)
+ assert.equal(calls.length,1)
+ assert.equal(calls[0][0],'https://api.notion.com/v1/blocks/'+target+'/children')
+ assert.match(calls[0][1],/£128.50/)
+ assert.doesNotMatch(calls[0][1],/Example|NR1|CB2|dummy|Test inventory/)
 })

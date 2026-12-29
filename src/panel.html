@@ -164,7 +164,7 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <button type="button" id="estimateRoad">Estimate customer journey</button>
 <small id="roadNote" role="status">Optional AI estimate using the two postcodes only. Uses API credits. You can enter miles and hours manually.</small>
 <div class="calcGrid" id="roadFields"></div>
-<details><summary>Vanooo working time · optional</summary>
+<details><summary>Home legs · miles and hours</summary>
 <div class="calcGrid" id="homeFields"></div>
 <small>Enter decimal hours (1.5 means one and a half hours). Include stops in the customer route. Enter zero for a leg that starts and ends at home.</small></details>
 <div class="calcTitle">Inventory</div>
@@ -594,7 +594,7 @@ const fieldGroup=(id,labels)=>{
   field.name=name;field.type=check?'checkbox':'number';inputMap[name]=field
   if(check){label.className='check';label.append(field,text)}
   else{
-   const decimal=['miles','minutes','otherM3','toPickup','toBase'].includes(name)
+   const decimal=['miles','minutes','otherM3','toPickup','toBase','toPickupMiles','toBaseMiles'].includes(name)
    field.inputMode=decimal?'decimal':'numeric';field.min=0;field.max=name.endsWith('Floor')?100:3000
    field.step=decimal?'any':'1';field.placeholder='0'
    if(id==='roadFields'){field.min='0.01';field.required=true}
@@ -605,13 +605,14 @@ const fieldGroup=(id,labels)=>{
  }
 }
 fieldGroup('roadFields',{miles:'Customer route (mi)',minutes:'Customer route (h)'})
-fieldGroup('homeFields',{toPickup:'Home to pickup (h)',toBase:'Delivery to home (h)'})
+fieldGroup('homeFields',{toPickup:'Home to pickup (h)',toBase:'Delivery to home (h)',toPickupMiles:'Home to pickup (mi)',toBaseMiles:'Delivery to home (mi)'})
 fieldGroup('stockFields',{beds:'Double beds',wardrobes:'Double wardrobes',boxes:'Moving boxes',chests:'Chests of drawers',bedsides:'Bedside tables',sofas:'3-seat sofas',otherM3:'Other volume (m³)'})
 fieldGroup('floorFields',{fromFloor:'Collection floor',toFloor:'Delivery floor',fromLift:'Lift at collection',toLift:'Lift at delivery'})
 fieldGroup('extraFields',{smallPack:'Small boxes packed',largePack:'Large boxes packed',smallWrap:'Small items wrapped',largeWrap:'Large items wrapped',bedTasks:'Bed tasks',doubleTasks:'Double wardrobe tasks',tripleTasks:'Triple wardrobe tasks',tableTasks:'Table tasks',slidingDismantle:'Sliding doors removed'})
 fieldGroup('reviewFields',{extraStops:'Extra stops',needsReview:'Special access or services'})
 const duration=n=>Number((n/60).toFixed(2))+' h'
-function showComparison(root,c,row,p,move){
+const selectedCrews=new Map()
+function showComparison(root,c,row,p,move,item){
  const differences=(el,reference)=>{
   el.replaceChildren()
   for(const [name,tier] of [['Standard',p.standard],['Affordable',p.affordable]]){
@@ -635,47 +636,88 @@ function showComparison(root,c,row,p,move){
   return
  }
  row(box,'small',c.miles+' mi · '+duration(c.minutes)+' · Collection to delivery only')
- row(box,'small','Typical prices across dates. Availability and actual prices vary.'+(c.single?' Assumes a three-seater.':'')+(c.outside?' Outside the sampled range.':c.provisional?' Limited data for these items.':''))
+ row(box,'small','Estimated lowest prices across dates. Actual availability and prices vary.'+(c.single?' Assumes a three-seater.':'')+(c.outside?' Outside the sampled range.':c.provisional?' Limited data for these items.':''))
  row(box,'small','Access included. '+(p.extras?'Vanooo totals include £'+p.extras.toFixed(2)+' of extras excluded here.':'No optional extras.'))
  const choice=row(box,'label','Compare Vanooo with')
  const crew=row(choice,'select','')
  crew.className='crewCompare'
- for(const [label,value] of [['1 person',c.one],['2 people',c.two]])row(crew,'option',label+' · £'+value.toFixed(2)).value=value
- crew.selectedIndex=1
+ for(const [name,key] of [['1 person','one'],['2 people','two']])row(crew,'option',name).value=key
+ crew.value=selectedCrews.get(item?.id)||'two'
  const gaps=row(box,'div','')
  gaps.setAttribute('aria-live','polite')
- differences(gaps,c.two*100)
  const details=row(box,'details','')
  row(details,'summary','Compare with website price')
- row(details,'small','Match the selected crew, route, items and floors without extras. This comparison stays on screen only.')
- const label=row(details,'label','AnyVan website price (£)')
- const input=row(label,'input','')
- input.type='text';input.inputMode='decimal';input.autocomplete='off';input.placeholder='0.00'
+ row(details,'small','Match the crew, route, items and floors without extras. Enter the lowest price across dates or paste prices separated by spaces. Leaving the price field saves the lowest for this crew and date. The cheapest saved date wins. An undated entry replaces the previous undated check.')
+ const day=row(row(details,'label','Lowest date (optional)'),'input','')
+ day.type='date'
+ const input=row(row(details,'label','AnyVan website price (£)'),'input','')
+ input.type='text';input.inputMode='decimal';input.autocomplete='off';input.placeholder='e.g. 139'
+ const save=row(details,'button','Save lowest price')
+ save.type='button'
  const result=row(details,'output',''),actualDiff=row(details,'div','')
- input.oninput=e=>{
-  e.stopPropagation()
-  actualDiff.replaceChildren()
-  const value=input.value.trim().replace(',','.')
-  if(!value){result.textContent='';return}
-  if(!/^\d{1,6}(?:\.\d{1,2})?$/.test(value)||!(+value>0)){
-   result.textContent='Enter a positive price in pounds.';return
+ function refresh(){
+  const key=crew.value,saved=c.saved?.[key]
+  for(const [i,k] of ['one','two'].entries()){
+   const entry=c.saved?.[k]
+   const cell=prices.children[i]
+   cell.querySelector('small')?.remove()
+   if(entry)row(cell,'small','Saved low £'+entry.price.toFixed(2))
+   crew.options[i].textContent=(i?'2 people':'1 person')+' · £'+(entry?.price??c[k]).toFixed(2)+(entry?' saved':' estimated')
   }
-  const actual=Math.round(+value*100),diff=Number(crew.value)*100-actual
-  differences(actualDiff,actual)
-  result.textContent=diff?'Estimate is £'+(Math.abs(diff)/100).toFixed(2)+' ('+(Math.abs(diff)*100/actual).toFixed(1)+'%) '+(diff>0?'above':'below')+' the website price.':'Estimate matches the website price.'
+  gaps.replaceChildren()
+  row(gaps,'small',saved?'Saved website low · £'+saved.price.toFixed(2)+(saved.day?' · '+saved.day:'')+(saved.synced?' · Notion updated':' · Notion sync pending'):'Estimated calendar low')
+  differences(row(gaps,'div',''),Math.round((saved?.price??c[key])*100))
  }
+ refresh()
+ const values=()=>{
+  const list=input.value.trim().split(/[\s;]+/).map(v=>v.replace(/^£/,'').replace(',','.'))
+  if(list.length>100||list.some(v=>!/^\d{1,5}(?:\.\d{1,2})?$/.test(v)||+v<1||+v>10000))return []
+  return list.map(v=>Math.round(+v*100))
+ }
+ function previewLow(){
+  actualDiff.replaceChildren()
+  const prices=values()
+  if(!prices.length){result.textContent=input.value?'Enter prices between £1 and £10,000.':'';return}
+  const actual=Math.min(...prices),diff=c[crew.value]*100-actual
+  differences(actualDiff,actual)
+  result.textContent='Lowest £'+(actual/100).toFixed(2)+' · '+(diff?'Estimate is £'+(Math.abs(diff)/100).toFixed(2)+' ('+(Math.abs(diff)*100/actual).toFixed(1)+'%) '+(diff>0?'above':'below')+' the website price.':'Estimate matches the website price.')
+ }
+ async function record(){
+  const prices=values()
+  if(save.disabled||!prices.length)return
+  const target=item?{id:item.id,rev:item.rev}:{inputs:p.inputs,single:c.single}
+  save.disabled=crew.disabled=input.disabled=day.disabled=true
+  result.textContent='Saving…'
+  try{
+   const res=await fetch('/control/pricing/observe',{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify({...target,crew:crew.value,prices,day:day.value}),signal:AbortSignal.timeout(18000)})
+   const data=await res.json()
+   if(!res.ok){result.textContent=data.error||'Check your sign-in and try again.';return}
+   c=data
+   refresh()
+   previewLow()
+   result.textContent+=c.synced?' Saved in Team and Notion.':' Saved in Team. Notion sync pending. Save again to retry.'
+  }catch{result.textContent='Save unconfirmed. Check your connection and retry.'}
+  finally{save.disabled=crew.disabled=input.disabled=day.disabled=false}
+ }
+ details.oninput=e=>e.stopPropagation()
+ input.oninput=previewLow
+ input.onchange=record
+ day.onchange=record
+ save.onclick=record
  crew.oninput=e=>e.stopPropagation()
  crew.onchange=()=>{
-  differences(gaps,Number(crew.value)*100)
-  input.value='';result.textContent='';actualDiff.replaceChildren()
+  if(item)selectedCrews.set(item.id,crew.value)
+  refresh()
+  input.value=day.value=result.textContent=''
+  actualDiff.replaceChildren()
  }
- input.onkeydown=e=>{if(e.key==='Enter')e.preventDefault()}
+ input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();input.blur()}}
 }
-function renderEstimate(root,p,comparison,move){
+function renderEstimate(root,p,comparison,move,item){
  const row=(el,tag,text)=>{const n=document.createElement(tag);n.textContent=text;el.append(n);return n}
  const drive=p.journey?.drive
- const summary=row(root,'p',p.volume+' m³ · '+p.m+' customer miles'+(drive>0?' · Round trip '+duration(drive):''))
- if(drive>0)row(root,'small','Home → collection → delivery → home')
+ const summary=row(root,'p',p.volume+' m³ · '+(p.journey?.totalMiles>0?'≈ '+p.journey.totalMiles+' miles total journey':'Total mileage pending')+(drive>0?' · Round trip '+duration(drive):''))
+ if(drive>0||p.journey?.totalMiles>0)row(root,'small','Home → collection → delivery → home')
  summary.className='route'
  const tiers=row(root,'div','');tiers.className='tierPrices'
  for(const title of ['Standard','Affordable']){
@@ -683,7 +725,7 @@ function renderEstimate(root,p,comparison,move){
   row(box,'b',r.total?'£'+r.total:'Review needed')
   if(drive>0)row(box,'small','Total '+duration(r.load+r.unload+drive))
  }
- if(comparison!==undefined)showComparison(root,comparison,row,p,move)
+ if(comparison!==undefined)showComparison(root,comparison,row,p,move,item)
  if(p.standard.total){
   row(root,'p','Removal £'+p.removal.toFixed(2)+' / £'+(p.removal*.8).toFixed(2)+' · Extras £'+p.extras.toFixed(2))
   row(root,'small','Includes £'+p.stairs+' access charge before the Affordable discount. Extras stay at full price.')
@@ -693,7 +735,7 @@ function renderEstimate(root,p,comparison,move){
 let calculation=0,comparisonInventory=''
 const routeHelp=$('roadNote').textContent
 const clearLegs=()=>{
- for(const k of ['miles','minutes','toPickup','toBase']){inputMap[k].value='';delete inputMap[k].dataset.original}
+ for(const k of ['miles','minutes','toPickup','toBase','toPickupMiles','toBaseMiles']){inputMap[k].value='';delete inputMap[k].dataset.original}
  $('roadNote').textContent=routeHelp
 }
 $('compareFrom').oninput=$('compareTo').oninput=clearLegs
@@ -734,6 +776,7 @@ function loadEstimate(p,move){
    if(time!=null)field.dataset.original=time
    continue
   }
+  if(k.endsWith('Miles')){field.value=p.journey?.[k]??'';continue}
   const v=k==='miles'?p.m:p.inputs[k]
   if(field.type==='checkbox')field.checked=!!v
   else field.value=v||''
@@ -750,7 +793,7 @@ calculator.onsubmit=async e=>{
  const move={pickup:$('compareFrom').value.trim(),dropoff:$('compareTo').value.trim()}
  const inputs=Object.fromEntries(Object.entries(inputMap).map(([key,f])=>[key,f.type==='checkbox'?f.checked:Number(f.value)]))
  for(const k of ['minutes','toPickup','toBase'])inputs[k]=Number(inputMap[k].dataset.original??(Math.round(inputs[k]*60000)/1000))
- for(const k of ['toPickup','toBase'])if(!inputMap[k].value)delete inputs[k]
+ for(const k of ['toPickup','toBase','toPickupMiles','toBaseMiles'])if(!inputMap[k].value)delete inputs[k]
  if(!['beds','wardrobes','boxes','chests','bedsides','sofas','otherM3'].some(k=>inputs[k]>0)){
   root.textContent='Enter at least one item or a volume in cubic metres.';return
  }
@@ -812,7 +855,7 @@ function showTestQuotes(root,items){
   info.setAttribute('role','status')
   if(refs){
    if(refs.engine){
-    renderEstimate(card,refs,root===$('privateQuotes')?item.comparison:undefined,move)
+    renderEstimate(card,refs,root===$('privateQuotes')?item.comparison:undefined,move,item)
     if(root===$('privateQuotes')&&refs.inputs){
      add('button','Use in calculator').onclick=()=>loadEstimate(refs,{...move,inventory:facts?.inventory||move.inventory})
     }
@@ -1018,7 +1061,7 @@ async function request(path='status',body,tab){
  showReviews(d)
  $('priceTool').hidden=!Array.isArray(d.pricing)
  const signature=JSON.stringify(d.pricing||[])
- if(signature!==priceSignature){priceSignature=signature;showTestQuotes($('privateQuotes'),d.pricing||[])}
+ if(signature!==priceSignature&&(!d.pricing||!document.activeElement?.closest('#privateQuotes .comparison input'))){priceSignature=signature;showTestQuotes($('privateQuotes'),d.pricing||[])}
  if(!working&&waitingForDraft&&editing&&!preview){
  const latest=d.reviews.find(r=>r.id===waitingForDraft.id)?.draft
  if(latest&&latest.token!==waitingForDraft.previous){
