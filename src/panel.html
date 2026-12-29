@@ -680,12 +680,36 @@ $('submitReview').onclick=async()=>{
  await action('new',new Blob([JSON.stringify({recipient,title,total1,total2,size:s.size})+'\n',s,a]))
  $('submitReview').disabled=false
 }
+// One queue for Activity, the Reviews badge and the WhatsApp action filter.
+// A linked booking already has its own task. Keep exceptions visible.
+function inboxRank(r){
+ if(r.closed)return 99
+ if(r.flag==='Urgent')return 0
+ if(r.state==='Check delivery'||r.flag==='Interrupted message · check WhatsApp')return 1
+ if(r.hold)return 2
+ if(r.state==='Price review')return 3
+ if(r.reminder)return 4
+ if(r.flag&&!['Non-customer','Acknowledgement'].includes(r.flag))return 5
+ return 99
+}
+function inboxAction(r){return inboxRank(r)<99}
+function inboxOrder(a,b){
+ const rank=inboxRank(a)
+ return rank-inboxRank(b)||(rank===99?0:a.at-b.at)
+}
+function inboxVisible(r,filter){
+ if(filter==='All')return true
+ if(filter==='Action')return inboxAction(r)
+ if(filter==='Follow-ups')return !r.closed&&!!r.reminder
+ if(filter==='Unassigned')return !r.closed&&r.hold&&!r.assigned
+ return !r.closed&&(!['Non-customer','Booked'].includes(r.state)||inboxAction(r))
+}
 let lastActivity=''
 function showActivity(d){
  const root=$('activityDesk')
  const rows=d?.customer?.rows||[]
  const jobs=[...(d?.bookings||[]),...(d?.customer?.bookings||[])]
- const cards=rows.filter(r=>!r.closed&&(!r.booking||r.flag==='Urgent')&&(r.hold||r.reminder||r.state==='Price review'||r.state==='Check delivery'||r.flag&&r.flag!=='Non-customer')).sort((a,b)=>Number(b.flag==='Urgent')-Number(a.flag==='Urgent'))
+ const cards=rows.filter(inboxAction).sort(inboxOrder)
  const notices=d?.bookingNotices||[]
  const stamp=JSON.stringify([d?.services,jobs,cards,notices,d?.customer?.enabled,d?.all?.paused])
  if(stamp===lastActivity)return
@@ -696,7 +720,7 @@ function showActivity(d){
  note('h2','Team activity')
  note('p',d.all.paused?'Global stop is active':d.customer?.enabled?'Customer replies are on':'Customer replies are off')
  const metrics=note('div','','activityStats')
- for(const [name,n] of [['Needs attention',cards.length],['Booking requests',jobs.length],['Upcoming confirmations',notices.length]]){
+ for(const [name,n] of [['WhatsApp actions',cards.length],['Booking requests',jobs.length],['Upcoming confirmations',notices.length]]){
   const box=customerNode(metrics,'div')
   customerNode(box,'strong',String(n))
   customerNode(box,'small',name)
@@ -707,7 +731,7 @@ function showActivity(d){
   customerNode(line,'small',text)
  }
  for(const r of cards.slice(0,6)){
-  const text=r.reminder?r.reminder+'h follow-up due':r.flag||r.state
+  const text=r.flag==='Urgent'?'Urgent':r.reminder?r.reminder+'h follow-up due':r.flag||r.state
   show(text,'WhatsApp •'+r.phone.slice(-4)+' · '+clock(r.at)+(r.assigned?' · '+r.assigned:''))
  }
  for(const b of jobs.slice(0,6)){
@@ -715,7 +739,14 @@ function showActivity(d){
   const date=b.plan?.day||b.quick?.day||b.choices?.[0]?.day
   show(text,[b.recipient?'Customer •'+b.recipient.slice(-4):'Private WhatsApp',date,b.tier,b.delivery].filter(Boolean).join(' · '))
  }
- if(cards.length||jobs.length)customerButton(root,'Go to Reviews',()=>{location.hash='reviews';view();window.scrollTo(0,0)},'primary')
+ if(cards.length)customerButton(root,'Review WhatsApp actions',()=>{
+  if(!data?.customer||data.testOnly)return
+  customerFilter='Action'
+  showCustomers(data.customer)
+  location.hash='reviews';view()
+  $('customerInbox').querySelector('select')?.scrollIntoView({block:'center'})
+ },'primary')
+ if(jobs.length)customerButton(root,'Go to Reviews',()=>{location.hash='reviews';view();window.scrollTo(0,0)},'primary')
  if(notices.length){
   note('h3','Confirmed moves')
   for(const msg of notices)note('p',msg,'activityLine')
@@ -865,16 +896,19 @@ function showCustomers(info){
  },info.enabled?'stop':'primary')
  const rows=info.rows
  if(!rows.length&&!info.enabled)return
- const needed=r=>!r.closed&&(r.reminder||r.hold||r.state==='Price review'||r.state==='Check delivery'||r.flag&&!['Non-customer','Acknowledgement'].includes(r.flag))
- const visible=rows.filter(r=>customerFilter==='All'||(customerFilter==='Action'?needed(r):!r.closed&&!['Non-customer','Booked'].includes(r.state)))
+ const needed=inboxAction
+ const visible=rows.filter(r=>inboxVisible(r,customerFilter))
  const head=customerNode(root,'div','','row')
  customerNode(head,'h2','Customer inbox')
  const select=customerNode(head,'select')
  select.setAttribute('aria-label','Customer inbox filter')
- for(const k of ['Open','Action','All'])select.add(new Option(k==='Action'?'Action needed ('+rows.filter(needed).length+')':k,k))
+ for(const k of ['Open','Action','Follow-ups','Unassigned','All']){
+  const count=rows.filter(r=>inboxVisible(r,k)).length
+  select.add(new Option((k==='Action'?'Action needed':k)+' ('+count+')',k))
+ }
  select.value=customerFilter;select.onchange=()=>{customerFilter=select.value;showCustomers(info)}
  if(!visible.length)customerNode(root,'small',!rows.length?'New WhatsApp enquiries will appear here.':'Nothing in this view.')
- for(const r of visible.sort((a,b)=>Number(!!needed(b))-Number(!!needed(a)))){
+ for(const r of visible.sort(inboxOrder)){
   const card=customerNode(root,'section','','estimateCard customerCard')
   customerNode(card,'small',clock(r.at)+' · '+(r.active?'Reply window open':'Replies held'))
   customerNode(card,'h3',(r.name?r.name+' · ':'')+'+'+r.phone)
@@ -1114,7 +1148,7 @@ function showReviews(d){
  showCustomers(d.customer)
  const requests=d.bookings?[...d.bookings,...(d.customer?.bookings||[])]:null
  showBookings(requests,d.bookingNotices)
- const pending=(d.calls?.rows||[]).filter(r=>r.stage!=='Continued on WhatsApp').length+d.reviews.filter(r=>r.state==='Review requested').length+(requests?.length||0)+(d.customer?.rows||[]).filter(r=>!r.closed&&!r.booking&&(r.reminder||r.hold||['Price review','Check delivery'].includes(r.state)||r.flag&&r.flag!=='Non-customer')).length
+ const pending=(d.calls?.rows||[]).filter(r=>r.stage!=='Continued on WhatsApp').length+d.reviews.filter(r=>r.state==='Review requested').length+(requests?.length||0)+(d.customer?.rows||[]).filter(r=>!r.booking&&inboxAction(r)).length
  $('badge').hidden=!pending;$('badge').textContent=pending
  $('relink').hidden=d.named;$('tools').hidden=!d.named
  const sig=JSON.stringify([d.named,d.quoteReady,d.reviews])
