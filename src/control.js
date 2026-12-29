@@ -114,12 +114,19 @@ export function controls(c,root=tmpdir()){
  inbox.confirmationReceipt=(to,mid,status)=>confirmationReceipt(db,to,mid,status)
  inbox.own=mid=>claim('out:'+mid)
  inbox.enabled=()=>!!permit(Date.now()/1000,owner)
+ inbox.windowTicket=j=>{
+  if(j.phone!==owner)return inbox.customers?.windowTicket(j)
+  const last=inbox.recent()[0]
+  if(!last||last.status==='processing'||Date.now()-last.stamp>=23.8*3600000)return
+  const ticket=permit(last.stamp/1000,owner)
+  return ticket&&[ticket,last.stamp]
+ }
  inbox.schedule=schedule(db,sync)
  if(c.APP_SECRET)inbox.bookings=requests({db,tx,owner,store:memory(dir,c,'booking-requests')})
  const trips=moves(db,review.access,{...c,sync,writer,inbox,botStatus:()=>liveBot?.status(),reserve:()=>liveBot?.reserveTest(),backup:()=>({...copies?.status(),persistent})})
  if(persistent&&c.APP_SECRET){
   copies=snapshots(db,dir)
-  inbox.customers=customers({db,c,store:memory(dir,c,'customer-inbox'),tx,scope,permit,change,claim,own:inbox.own,
+  inbox.customers=customers({db,c:{...c,market:queue.compare},store:memory(dir,c,'customer-inbox'),tx,scope,permit,change,claim,own:inbox.own,
    sync,writer,access:review.access,...inbox.bookingTools,
    excluded:n=>n===phone||n==='__PRIVATE_BUSINESS_NUMBER__'||!!role(n)||isTester(n)||Object.hasOwn(c.team||{},n)})
  }

@@ -35,6 +35,18 @@ export function moves(db,access,c={}){
  const one=(q,...a)=>db.prepare(q).get(...a)
  const driver=u=>u?.name==='__PRIVATE_LABEL_1__'?'__PRIVATE_LABEL_1__':u?.name==='__PRIVATE_LABEL_2__'?'__PRIVATE_LABEL_0__':''
  const fresh=(r,now)=>r?.until>now&&r.fix&&JSON.parse(r.fix).at>now-120000?JSON.parse(r.fix):null
+ function reviewWindow(r,j,now){
+  if(!j.events||!j.requestId||!j.invoice||!j.crew||!j.van||!j.driver||!/^[1-9]\d{6,14}$/.test(j.phone)||r.day!==j.day)return {}
+  const body=windowMessage(j,now)
+  if(!body||JSON.parse(r.notices).windowSend)return {}
+  const work=one('SELECT data FROM work WHERE id=?',r.id)
+  if(!work)return {}
+  const w=JSON.parse(work.data)
+  if(w.done||['phone','day','invoice','window','driver','van','crew','from','to'].some(k=>w[k]!==j[k]))return {}
+  let ticket
+  try{ticket=c.inbox?.windowTicket?.(j)}catch{}
+  return {windowDraft:body,windowProof:ticket?hash(JSON.stringify([r.id,r.details,work.data,ticket,body])):''}
+ }
  const armed=new Set()
  const stop=id=>run('UPDATE trips SET share=NULL,until=0,fix=NULL,eta=NULL,device=NULL WHERE id=?',id)
  async function notices(){
@@ -107,10 +119,10 @@ export function moves(db,access,c={}){
   if(['depositPreview','depositSend'].includes(x.action))return deposit(x,c,c.inbox.bookings,()=>access(key),send)
   if(['preview22','confirm22','requestPreview','requestApprove','requestClose','requestLoad'].includes(x.action))return confirm(x,u,day,send)
   if(x.action==='list'){
-   const jobs=db.prepare("SELECT id,details,until,device,fix,eta,json_remove(notices,'$.pdf') notices FROM trips WHERE day>=? ORDER BY day").all(day).map(r=>{
+   const jobs=db.prepare("SELECT id,day,details,until,device,fix,eta,json_remove(notices,'$.pdf') notices FROM trips WHERE day>=? ORDER BY day").all(day).map(r=>{
     const j=JSON.parse(r.details)
     const preview=j.events&&j.window?confirmation(j,day):j.message
-    return {...j,preview,windowDraft:j.events?windowMessage(j,now):'',canRepair:!!u.admin,checklist:checks(j.inventory),
+    return {...j,preview,...reviewWindow(r,j,now),canRepair:!!u.admin,checklist:checks(j.inventory),
      locations:j.events?.map(e=>e.address?full(e.address+', '+e.location):e.location),external:c.writer?.status(r.id),done:!!one("SELECT id FROM work WHERE id=? AND json_extract(data,'$.done')=1",r.id),test:armed.has(r.id),id:r.id,active:r.until>now,mine:r.device===key,fix:fresh(r,now),eta:r.eta,notices:JSON.parse(r.notices)}
    })
    return send(200,{jobs,day,driver:driver(u),pending:c.inbox?.bookings?.count()})
@@ -139,6 +151,26 @@ export function moves(db,access,c={}){
   const r=one('SELECT * FROM trips WHERE id=?',x.id)
   if(!r)return send(404,{})
   const j=JSON.parse(r.details)
+  if(x.action==='approveWindow'){
+   const {windowDraft:body,windowProof}=reviewWindow(r,j,Date.now())
+   if(!u.name||x.approved!==true||!windowProof||x.proof!==windowProof)return send(409,{message:'Review the latest booking, chat and WhatsApp reply window in Moves.'})
+   const token=c.quoteToken?.()||c.replyToken?.()||c.WA_PILOT_TOKEN
+   if(!token)return error('Check WhatsApp access.')
+   const mark={by:u.name,at:Date.now(),status:'pending',window:j.window}
+   const claim=run("UPDATE trips SET notices=json_set(notices,'$.windowSend',json(?)) WHERE id=? AND details=? AND json_extract(notices,'$.windowSend') IS NULL",JSON.stringify(mark),r.id,r.details)
+   if(!claim.changes)return send(409,{message:'Already submitted. Check WhatsApp.'})
+   try{
+    const data=await (c.testPost||post)('https://graph.facebook.com/v27.0/__PRIVATE_PHONE_ID__/messages',token,{messaging_product:'whatsapp',recipient_type:'individual',to:j.phone,type:'text',text:{body}})
+    const mid=data?.messages?.[0]?.id
+    if(!mid)throw Error()
+    run("UPDATE trips SET notices=json_set(notices,'$.windowSend.mid',?,'$.windowSend.status','accepted') WHERE id=?",mid,r.id)
+    c.inbox.own(mid)
+    return send(200,{message:'WhatsApp accepted the collection update. Check Moves for delivery.'})
+   }catch{
+    run("UPDATE trips SET notices=json_set(notices,'$.windowSend.status','unconfirmed') WHERE id=? AND json_extract(notices,'$.windowSend.status')='pending'",r.id)
+    return send(409,{message:'Delivery uncertain. Check WhatsApp before following up.'})
+   }
+  }
   if(x.action==='tick'){
    if(!u.name||r.day<day||typeof x.checked!=='boolean'||!Number.isInteger(x.index)||checks(j.inventory)[x.index]!==x.label||!x.label)return send(409,{})
    if(one("SELECT id FROM work WHERE id=? AND json_extract(data,'$.done')=1",r.id))return error('Job completed.')

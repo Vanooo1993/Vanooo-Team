@@ -1,3 +1,4 @@
+import {thanks} from './compose.js'
 import {openings} from './availability.js'
 import {photo,video,voiceNote} from './reception.js'
 import {context,compose,handoff} from './compose.js'
@@ -125,7 +126,7 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
  const ar=/[ء-ي]/.test(body)
  const notice=booking&&(booking.paid?
    (ar?'سيراجع الفريق الدفعة قبل تأكيد الحجز.':'The team will check the payment before confirming your booking.'):
-   booking.tier?(ar?'طلبك قيد المراجعة للتأكد من السعر والتوفر. لم يتم تأكيد الحجز بعد.':'Your booking request is in review. The team will check the price and availability before confirming.'):
+   booking.tier?thanks(ar):
    (ar?'طلبك قيد المراجعة. هل تريد الخيار العادي أم الاقتصادي؟':'Your request is in review. Would you like to go ahead with Standard or Affordable?'))
  const result=booking?{record:ctx.previous,text:notice,review:true}:openings(gate?.inbox?.schedule,ctx,compose(response,ctx))
  answer=result.review?'review':'model'

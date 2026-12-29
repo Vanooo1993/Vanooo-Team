@@ -5,6 +5,7 @@ export function context(s,body,seconds){
  const relativeMoveDate=relative(body,seconds)
  return {previous:s.record||{},history:(s.history||[]).slice(-18),incoming:{body,receivedUK:dayAt(seconds),tomorrowUK:dayAt(seconds,1),relativeMoveDate}}
 }
+export const thanks=ar=>ar?'شكراً لتزويدنا بالمعلومات. سيراجع فريقنا التفاصيل ويتواصل معك قريباً.':'Thank you for providing the information. Our team will review the details and get back to you shortly.'
 export function compose(a,ctx){
  const {body,relativeMoveDate}=ctx.incoming
  const ar=/[ء-ي]/.test(body)
@@ -13,6 +14,8 @@ export function compose(a,ctx){
  const r=a.record
  if(relativeMoveDate&&!a.packageComparison)r.dateISO=relativeMoveDate
  if(r.dateISO&&!/^\d{4}-\d\d-\d\d$/.test(r.dateISO))r.dateISO=''
+ if(!a.packageComparison&&!/payment|deposit|cancel|complaint|refund|\?/i.test(body)&&
+  (a.quoteReady||/^(?:yes|correct|confirmed|that.s right)[.! ]*$/i.test(body)&&r.inventory&&r.pickup&&r.dropoff&&/van and crew|crew availability|check availability/i.test(t)))t=thanks(ar)
  const unsafe=/[£$€]|\b(?:GBP|pounds?|booked you|we are available|we can definitely|booking is confirmed|you.re booked|slot is yours)\b|https?:|تم تأكيد الحجز|جنيه|حجزنالك/i
  if(!a.packageComparison&&clockTime(t)&&/arriv|collect|pick.?up|deliver|availab|slot|what time|when will|what hour|استلام|وصول|توصيل|الساعة/i.test(body+' '+t)){
   t=ar?'الاستلام صباحاً أو بعد الظهر والتوصيل في نفس اليوم. منرسل فترة وصول مدتها ثلاث ساعات بعد الظهر أو مساء اليوم السابق للنقلة.':'At booking we agree morning or afternoon collection, with same-day delivery. We’ll send a three-hour collection window the afternoon or evening before your move.'

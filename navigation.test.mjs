@@ -57,3 +57,38 @@ test('Staff ticks persist across devices without exposing PDF bytes or modifying
  assert.equal(saved.ticks.i0,0)
  assert.equal(saved.pdf,'internal')
 })
+
+import {confirmationReceipt} from './src/team-status.js'
+test('Confirmed day-before window requires one current staff check and sends once',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.parse('2032-07-02T11:00:00Z')})
+ const db=new DatabaseSync(':memory:')
+ t.after(()=>db.close())
+ let ticket='active'
+ const messages=[]
+ const app=moves(db,key=>key==='staff'?{name:'Driver'}:null,{
+  inbox:{windowTicket:()=>ticket,own(){}},replyToken:()=>1,
+  testPost:async(_url,_token,payload)=>{messages.push(payload);return {messages:[{id:'fake'}]}}
+ })
+ const job={day:'2032-07-03',phone:'441234567890',requestId:'example',invoice:'test',events:[],driver:'Example',van:'Test',crew:2,window:'08:00–11:00'}
+ db.prepare("INSERT INTO trips(id,day,details,notices) VALUES('j',?,?,'{}')").run(job.day,JSON.stringify(job))
+ db.prepare("INSERT INTO work VALUES('j',1,?)").run(JSON.stringify(job))
+ const post=(data,key='staff')=>app({method:'POST',headers:{origin:'https://pristine-blueviolet-manatee-98.hostingersite.com','x-vanooo':'control'},setEncoding(){},async *[Symbol.asyncIterator](){yield JSON.stringify(data)}},{},'/control/moves',key,(status,body)=>({status,body}))
+ const list=async()=>(await post({action:'list'})).body.jobs[0]
+ const proof=(await list()).windowProof
+ assert.ok(proof)
+ const data={action:'approveWindow',approved:true,proof,id:'j'}
+ assert.equal((await post(data,'guest')).status,403)
+ assert.equal((await post({...data,approved:false})).status,409)
+ for(ticket of [null,'new chat'])assert.equal((await post(data)).status,409)
+ ticket='active'
+ db.exec("UPDATE trips SET details=json_set(details,'$.driver','Changed')")
+ assert.equal((await post(data)).status,409)
+ db.prepare("UPDATE trips SET details=?").run(JSON.stringify(job))
+ assert.equal(messages.length,0)
+ assert.deepEqual((await Promise.all([post(data),post(data)])).map(r=>r.status).sort(),[200,409])
+ assert.equal(messages.length,1)
+ assert.equal(messages[0].to,job.phone)
+ assert.match(messages[0].text.body,/08:00–11:00/)
+ confirmationReceipt(db,job.phone,'fake','read')
+ assert.equal((await list()).notices.windowSend.status,'read')
+})

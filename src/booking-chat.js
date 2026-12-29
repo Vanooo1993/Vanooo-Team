@@ -204,10 +204,10 @@ export function bookingChat(db,c,confirm,signing){
   }catch(e){return send(409,{message:e.code?'Refresh Reviews.':e.message})}
  }
  function notices(){
-  return db.prepare("SELECT id,details FROM trips WHERE day>=? AND json_extract(details,'$.requestId') IS NOT NULL ORDER BY day").all(today()).map(({id,details})=>{
+  return db.prepare("SELECT id,details,json_extract(notices,'$.windowSend.status') sent FROM trips WHERE day>=? AND json_extract(details,'$.requestId') IS NOT NULL ORDER BY day").all(today()).map(({id,details,sent})=>{
    const j=JSON.parse(details)
    const tomorrow=dayAt(Date.now()/1000,1)
-   const hint=j.day===today()?'Today · verify driver ETA and 30-minute notices':j.day===tomorrow?(updateDue(j)?'Tomorrow · check chat and send the three-hour window once in Moves':'Tomorrow · send the three-hour window this afternoon or evening'):''
+   const hint=sent?'Collection update · '+sent:j.day===today()?'Today · verify driver ETA and 30-minute notices':j.day===tomorrow?(updateDue(j)?'Tomorrow · review and approve the three-hour window in Moves':'Tomorrow · review the three-hour window in Moves from noon'):''
    return [j.day,j.invoice,'Confirmed in Team',hint,j.window,j.confirmation||'Check WhatsApp',c.writer?.status(id)?.state||'Check DocuSeal and Google in Moves'].filter(Boolean).join(' · ')
   })
  }

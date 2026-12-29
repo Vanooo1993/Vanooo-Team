@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto'
 import {formFacts} from './facts.js'
-import {estimate,comparison,routePostcodes} from './engine.js'
+import {estimate,comparison,marketRef,routePostcodes} from './engine.js'
 import {render} from './quotation.js'
 import {quotationCaptions} from './captions.js'
 import {dayAt} from './dates.js'
@@ -29,7 +29,7 @@ export function prepareQuote(move,metrics,id,now=Date.now(),phone=''){
  if(!p.standard.total||!p.affordable.total||!p.journey.drive||p.volume>20||p.inputs.extraStops||p.inputs.needsReview)throw Error('Review scope and route.')
  const printed=[move.customerName,move.pickup,move.dropoff,f.inventory,f.crew,f.extras,f.access].filter(Boolean).join(' ')
  if(/[<>\[\]{}@]|https?:|(?:\d[ -]?){8,}|bank account|sort code|anyvan|internal|unknown|not specified|unconfirmed|tbc|AI test/i.test(printed))throw Error('Check the customer copy.')
- return {id,rev:1,move,p,contact:move.customerName||(phone?'+'+phone:''),original:[p.standard.total,p.affordable.total],comparison:comparison(p,move)}
+ return {id,rev:1,marketCode:true,move,p,contact:move.customerName||(phone?'+'+phone:''),original:[p.standard.total,p.affordable.total],comparison:comparison(p,move)}
 }
 export function adjusted(q,prices){
  if(!Array.isArray(prices)||prices.length!==2||prices.some(s=>typeof s!=='string'||!/^\d{1,6}(?:\.\d{1,2})?$/.test(s)||Number(s)<=q.p.extras)||q.approved)throw Error('Check both total prices including extras.')
@@ -51,7 +51,7 @@ export function customerFile(q,kind){
   'Included services':f.extras||'',
   Exclusions:m.accessNotes?'Access: '+m.accessNotes:'','Optional extras':'',
   'Terms and conditions':'Subject to availability and the agreed move details.'
- },t.total,{estimate:true,customerCopy:true,reference,volume:p.volume,trip:hours(p.journey.drive),total:hours(p.journey.drive+t.load+t.unload),fromAccess:f.fromAccess,toAccess:f.toAccess})
+ },t.total,{estimate:true,customerCopy:true,marketRef:q.marketCode||!q.approved?marketRef(q.comparison):"",reference,volume:p.volume,trip:hours(p.journey.drive),total:hours(p.journey.drive+t.load+t.unload),fromAccess:f.fromAccess,toAccess:f.toAccess})
 }
 export function envelopes(row,guide){
  const q=row.quote

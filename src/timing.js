@@ -18,7 +18,7 @@ export function windowMessage(j,now=Date.now()){
 }
 export function bookingAnswer(j,now){
  const date=new Date(j.day+'T12:00:00Z').toLocaleDateString('en-GB',{dateStyle:'long',timeZone:'Europe/London'})
- return windowMessage(j,now)||'Your collection is planned for the '+period(j.window)+' of '+date+', with delivery the same day. '+timingNote(j,dayAt(now/1000),now)
+ return 'Your collection is planned for the '+period(j.window)+' of '+date+', with delivery the same day. '+timingNote(j,dayAt(now/1000),now)
 }
 export function clockTime(text){
  const s=String(text).replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632))

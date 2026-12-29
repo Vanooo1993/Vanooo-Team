@@ -34,7 +34,7 @@ const $=id=>document.getElementById(id),guest=location.pathname==='/control/trac
 const add=(parent,tag,t='',cls='')=>{const e=document.createElement(tag);e.textContent=t;e.className=cls;parent.append(e);return e}
 const note=t=>$('note').textContent=t,time=t=>new Date(t).toLocaleTimeString('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'})
 async function api(x){
- const r=await fetch(location.pathname,{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify(x),signal:AbortSignal.timeout(x.action==='hubAsk'?95000:x.action?.startsWith('deposit')?70000:12000)})
+ const r=await fetch(location.pathname,{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify(x),signal:AbortSignal.timeout(x.action==='hubAsk'?95000:x.action?.startsWith('deposit')?70000:x.action==='approveWindow'?30000:12000)})
  const data=await r.json()
  if(!r.ok)throw Error(data.message||(guest?'Tracking has ended or the link has expired.':'Check your sign-in and driver assignment.'))
  return data
@@ -153,10 +153,18 @@ function draw(d){
  add(c,'small',j.confirmation||'Check WhatsApp before sending')
  button(c,'Preview full confirmation',()=>alert(j.preview))
  wa(c,j,'Booking confirmation draft',j.preview)
- if(j.windowDraft){
+ const sent=j.notices.windowSend
+ if(sent)add(c,'p','Collection update · '+sent.window+' · '+sent.status+' · approved by '+sent.by+(['pending','failed','unconfirmed'].includes(sent.status)?' · Check WhatsApp':''))
+ if(j.windowDraft&&!j.done){
   add(c,'p','Tomorrow’s collection · '+j.window+' UK time')
   add(c,'small','Check the latest route, crew and chat. Send this once if the customer hasn’t already received the window.')
-  wa(c,j,'Three-hour window draft',j.windowDraft)
+  add(c,'p',j.windowDraft)
+  if(j.windowProof)button(c,'Approve & send window',async()=>{
+   if(!confirm('I checked the route, crew and chat. This window has not already been sent.\n\n'+j.name+' · +'+j.phone+' · '+j.day+'\n'+j.windowDraft+'\n\nApprove this WhatsApp update?'))return
+   try{const result=await act('approveWindow',{approved:true,proof:j.windowProof});alert(result.message)}
+   finally{await refresh()}
+  },'primary')
+  else add(c,'small','Automatic sending unavailable. Check the booking, chat pauses and recent customer messages before following up in WhatsApp.')
  }
  if(j.canRepair&&j.external&&(j.external.state.startsWith('Sheet check - ')||j.external.state==='Events created · check sheet'||j.external.state==='Processing'&&Date.now()-j.external.at>900000)){
   button(c,'Reconcile booking sheet',async()=>{

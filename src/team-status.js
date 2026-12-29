@@ -21,6 +21,10 @@ export function serviceStatus(c,sync,writer,db,copies){
 // touch calendar approvals, quoted amounts, payments or an unrelated move.
 export function confirmationReceipt(db,phone,mid,status){
  if(typeof mid!=='string'||!mid||typeof phone!=='string'||!/^\d{7,15}$/.test(phone)||!['sent','read','delivered','failed'].includes(status))return
+ db.prepare(`UPDATE trips SET notices=json_set(notices,'$.windowSend.status',?)
+ WHERE json_extract(notices,'$.windowSend.mid')=? AND json_extract(details,'$.phone')=?
+ AND json_extract(notices,'$.windowSend.status') NOT IN ('read','failed')
+ AND (json_extract(notices,'$.windowSend.status')!='delivered' OR ?='read')`).run(status,mid,phone,status)
  const text={sent:'Confirmation sent',read:'Confirmation read',delivered:'Confirmation delivered',failed:'Confirmation failed · check WhatsApp'}
  db.prepare(`UPDATE trips SET details=json_set(details,'$.confirmation',?,'$.confirmationStatus',?)
  WHERE json_extract(details,'$.confirmationMid')=? AND json_extract(details,'$.phone')=?
