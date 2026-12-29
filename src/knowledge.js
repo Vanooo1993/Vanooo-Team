@@ -5,7 +5,7 @@ export const knowledgeStatus=()=>({knowledge:status,revision})
 export function selectGuide(raw){
  if(!raw||raw.truncated!==false||!Array.isArray(raw.unknown_block_ids)||raw.unknown_block_ids.length||typeof raw.markdown!=='string'||raw.markdown.length>220000)throw Error('incomplete')
  if(raw.id&&raw.id.replaceAll('-','')!==page.replaceAll('-',''))throw Error('wrong-page')
- const doc=raw.markdown.replace(/\r/g,'')
+ const doc=raw.markdown.replace(/\r/g,'').replace(/<page [^>]*>\s*AnyVan calendar lows\s*<\/page>/g,'')
  if(!/Vanooo Removals customer replies/i.test(doc)||!/staff takeover/i.test(doc)||!/Enquiries, availability/i.test(doc))throw Error('unexpected-page')
  // Keep service guidance, exclude private calculation, contact and payment templates.
  let skip=false,section=0,seen=new Set()
