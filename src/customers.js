@@ -1,3 +1,4 @@
+import {thanks} from './compose.js'
 import {period,bookingAnswer} from './timing.js'
 import {randomUUID} from 'node:crypto'
 import {amounts,requests} from './requests.js'
@@ -132,13 +133,13 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
   if(row.proposed&&row.history.at(-2)?.sent&&yes.test(body.toLowerCase().replace(/[’']/g,'').trim())){
    if(row.proposed.move.dateISO<dayAt(clock()/1000)){hold(row,'Check the date');return}
    const fresh=update(row.id,r=>{r.quote=r.proposed;delete r.proposed;r.flag=''})
-   return reply(fresh,'Thank you. Your move details are ready for our team to review before we send your quotation.',ch)
+   return reply(fresh,thanks(false),ch)
   }
   const ctx=context({record:row.record,history:row.history.filter(h=>h.at>(row.restartAt||0)&&!h.pending&&h.ref!==row.latest).map(({body,sent})=>({body,sent}))},body,row.last/1000)
   const response=await ai(ctx,c,true,true)
   if(!ch.current()||find(row.id)?.latest!==row.latest)return
   if(response.silent){update(row.id,r=>{r.flag='Check enquiry'});return}
-  const result=compose(response,ctx)
+  const result=compose({...response,quoteReady:false},ctx)
   if(result.review||!safeReply(result.text)){
    hold(row,'Needs a team reply')
    return
@@ -150,6 +151,7 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
     const pcs=s=>s.toUpperCase().match(/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/g)?.map(k=>k.replace(/\s/g,''))||[]
     const mentioned=pcs(row.history.filter(m=>m.at>(row.restartAt||0)).map(m=>m.body).join(' '))
     if([quote.move.pickup,quote.move.dropoff].some(v=>pcs(v).length!==1||!mentioned.includes(pcs(v)[0])))throw Error('Check the original postcodes.')
+    if(c.market)quote.comparison=c.market(quote.p,quote.move)
     for(const kind of kinds)customerFile(quote,kind)
    }catch{hold(row,'Check route, access or quotation');return}
   }
@@ -252,7 +254,7 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
     ch.desk.capture({body:chosen?'Please book '+chosen:'Please book it',ref:row.latest,job:row.quote.id})
     const request=ch.desk.list()[0]
     if(!request||request.conflict){hold(row,'Check service choice');return}
-    return reply(row,request.tier?'Thank you. Our team will check the date, van and crew before requesting a deposit. Your booking isn’t confirmed yet.':'Would you like to go ahead with Standard or Affordable?',ch)
+    return reply(row,request.tier?thanks(false):'Would you like to go ahead with Standard or Affordable?',ch)
    }
    if(/\b(?:how much|price|cost|total|deposit|balance)\b/i.test(body)&&delivered(row.quote)&&!/\b(?:change|extra|discount|add|different|more|cheaper)\b/i.test(body)){
     const p=row.quote.p
@@ -509,6 +511,7 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    }
    if(!uploads.every(Boolean)||!current()?.admin||!ch.current())return fail('Check WhatsApp before sending.')
    checked(r.id,x,row=>{
+    row.quote.marketCode=true
     row.quote.approved=clock()
     row.quote.by=user.name
     row.quote.docs={}
@@ -539,5 +542,11 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    return await action(x,key,send)
   }catch{return send(409,{message:'Customer review unavailable.'})}
  }
- return {list,mode,handle,action,receive,drain,receipt}
+ function windowTicket(j){
+  const r=read().find(a=>a.phone===j.phone)
+  if(!r||r.pending||r.working||r.flag==='Urgent'||!r.bookings.some(b=>b.id===j.requestId&&b.plan?.invoice===j.invoice&&b.plan.day===j.day&&b.plan.phone===r.phone))return
+  const ticket=allowed(r)
+  return ticket&&[ticket,r.latest,r.rev]
+ }
+ return {list,mode,handle,action,receive,drain,receipt,windowTicket}
 }

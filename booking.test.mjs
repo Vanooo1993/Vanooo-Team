@@ -307,7 +307,7 @@ test('Only the separate day-before update shares a three-hour window, from noon 
   assert.doesNotMatch(bookingAnswer(job,at-1),/12:00|15:00/)
   assert.equal(windowMessage(job,at-1),'')
   assert.match(windowMessage(job,at),/12:00–15:00 UK time/)
-  assert.match(bookingAnswer(job,at+7*3600000),/12:00–15:00/)
+  assert.doesNotMatch(bookingAnswer(job,at+7*3600000),/12:00–15:00/)
   assert.equal(windowMessage(job,at+86400000),'')
   assert.equal(windowMessage({...job,window:'12:00–14:30'},at),'')
   assert.doesNotMatch(confirmation(job,day),/12:00|15:00|evening before/)
@@ -323,4 +323,11 @@ test('Availability and AI replies do not promise clock times',()=>{
  const reply=openings(()=>({fresh:true,start:'2032-02-01',end:'2032-02-05',busy}),ctx,result).text
  assert.match(reply,/afternoon/)
  assert.doesNotMatch(reply,/13:00|16:00/)
+})
+
+test('Move confirmation acknowledges review without disclosing dispatch checks',()=>{
+ const a={quoteReady:true,record:{inventory:'Table'},reply:'Thanks for confirming. We still need to check van and crew availability.'}
+ const r=compose(a,{incoming:{body:'Correct'},history:[]})
+ assert.match(r.text,/Our team will review the details and get back to you shortly/)
+ assert.doesNotMatch(r.text,/crew|availability/)
 })

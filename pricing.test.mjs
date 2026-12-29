@@ -506,3 +506,24 @@ test('The WhatsApp document payload carries the reviewed caption, never a separa
  assert.deepEqual(posted.map(m=>m.document.caption),pair)
  assert.deepEqual(posted.map(m=>m.document.filename),['Vanooo-Standard.pdf','Vanooo-Affordable.pdf'])
 })
+
+import {marketRef} from './src/engine.js'
+test('House access and team proxy preserve explicit floors and both original tariffs',()=>{
+ const both=formFacts({...move,access:'Both house-to-house',collectionAccess:'',deliveryAccess:''})
+ assert.deepEqual([both.fromAccess,both.toAccess],['House','House'])
+ assert.match(formFacts({...move,collectionAccess:'House first floor, no lift'}).fromAccess,/First floor/)
+ const p=estimate(move,{...inputs,boxes:45,sofas:2,chests:2})
+ const before=JSON.stringify(p),c=comparison(p)
+ assert.ok(c.houseProxy&&c.provisional&&c.two>c.one)
+ assert.equal(marketRef({...c,saved:{one:{price:111},two:{price:222}}}),'Reference M111 MM222')
+ assert.equal(JSON.stringify(p),before)
+})
+test('Owner can correct unsent access without repurposing the WhatsApp number',async t=>{
+ const {act,queue}=fixture(t)
+ assert.equal((await act('details',{houses:true},'guest'))[0],403)
+ assert.equal((await act('details',{houses:true}))[0],200)
+ const row=queue.list('owner')[0]
+ assert.equal(row.display.fromAccess,'House')
+ assert.equal(row.display.toAccess,'House')
+ assert.equal((await act('details',{name:'Example Person'}))[0],409)
+})

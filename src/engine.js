@@ -117,14 +117,32 @@ export function comparison(p,move={}){
  const single=volume===1.5&&(x.sofas===1||x.otherM3===1.5&&/^(?:one|1) (?:three[- ]seater |3[- ]seater )?sofa[.]?$/i.test(move.inventory?.trim()||''))
  const outside=m<67||m>108||volume<1.42||volume>7.1||x.fromFloor>1||x.toFloor>1||x.fromLift||x.toLift
  const provisional=outside||!(single||x.beds||x.sofas)||Boolean(x.wardrobes||x.boxes||x.chests||x.bedsides||(!single&&x.otherM3))
- return {...crewLows(x,m,t,volume),provisional,outside,single,miles:m,minutes:t}
+ const lows=crewLows(x,m,t,volume)
+ // A Standard house removal has no selectable crew. Keep its observed low
+ // separate. For large mixed domestic loads blend towards that team proxy,
+ // retaining the crew ratio as an estimate only. No change to our tariff.
+ const house=volume>7.1&&x.boxes>=10&&(x.beds||x.wardrobes)&&(x.sofas||x.chests)
+ if(house){
+  const weight=Math.min(1,(volume-7.1)/11.8)
+  const team=598+1.07*(m-45)+lows.access
+  const two=Math.round(lows.two+weight*(team-lows.two))
+  lows.one=Math.round(two*lows.one/lows.two)
+  lows.two=lows.amount=two
+  lows.houseProxy=true
+ }
+ return {...lows,provisional,outside,single,miles:m,minutes:t}
 }
 export function routePostcodes(pickup,dropoff){
  const from=pc(pickup),to=pc(dropoff)
  if(!from||!to||from===to)throw Error('postcode')
  return {from,to}
 }
-export function documents(move,p){
+export function marketRef(c){
+ const amount=k=>c?.saved?.[k]?.price??c?.[k]
+ const one=amount('one'),two=amount('two')
+ return [one,two].every(n=>Number.isFinite(n)&&n>0)?'Reference M'+one+' MM'+two:''
+}
+export function documents(move,p,market=comparison(p,move)){
  const facts=formFacts(move)
  return ['Standard','Affordable'].map(kind=>{
  const standard=kind==='Standard',r=p[kind.toLowerCase()]
@@ -141,6 +159,6 @@ export function documents(move,p){
  Exclusions:standard?'Check cover and exclusions before approval.':'Please note that this option does not include furniture protection. Consequently, any scratches or damage that may occur to your items during transit due to the absence of protective wrapping would not be covered by our insurance.',
  'Optional extras':'Only confirmed tasks included. Check scope and rates.',
  'Terms and conditions':'Review only. Availability, terms and price require approval. '+p.warnings.join(' ')
- },r.total||'',{test:true,estimate:true,trip:drive===null?'':hours(drive),total,breakdown:r.total&&p.extras?'Removal £'+(Number(r.total)-p.extras).toFixed(2)+' + extras £'+p.extras.toFixed(2):'',volume:p.volume,fromAccess:facts.fromAccess,toAccess:facts.toAccess,access:clean(facts.access),crew:clean(facts.crew),extras:clean(facts.extras)})
+ },r.total||'',{test:true,estimate:true,marketRef:marketRef(market),trip:drive===null?'':hours(drive),total,breakdown:r.total&&p.extras?'Removal £'+(Number(r.total)-p.extras).toFixed(2)+' + extras £'+p.extras.toFixed(2):'',volume:p.volume,fromAccess:facts.fromAccess,toAccess:facts.toAccess,access:clean(facts.access),crew:clean(facts.crew),extras:clean(facts.extras)})
  })
 }

@@ -46,6 +46,7 @@ export function design(kind,v,price,opts={}){
  if(price&&(!opts.test||opts.estimate))text(201,188+dy,'£'+price,price.length>8?12:14,true,purple)
  if(opts.estimate&&!price)text(201,188+dy,'Review needed',10,true,purple)
  if(opts.estimate){
+  if(opts.marketRef)text(201,200+dy,opts.marketRef,8,true,purple)
   box(18,204+dy,300,16)
   if(opts.breakdown)text(22,216+dy,opts.breakdown,9,true,purple)
  }

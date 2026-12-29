@@ -852,6 +852,7 @@ function showBookings(rows,notices=[]){
   const el=document.createElement(tag);el.textContent=text;parent.append(el);return el
  }
  for(const message of notices)note(root,'p',message)
+ if(notices.some(v=>v.includes('review and approve the three-hour window')))note(root,'a','Review collection windows in Moves').href='/control/moves'
  if(!rows){note(root,'p','Booking requests unavailable. Check the private chat.');return}
  if(!rows.length)return
  note(root,'h2','Booking requests · '+rows.length)
@@ -1313,7 +1314,7 @@ function showComparison(root,c,row,p,move,item){
  if(move?.pickup&&move.dropoff)row(box,'small',move.pickup+' → '+move.dropoff)
  const prices=row(box,'div','')
  prices.className='crewGrid'
- for(const [label,amount] of [['1 person',c?.one],['2 people',c?.two]]){
+ for(const [label,amount] of [['1 person',c?.saved?.one?.price??c?.one],['2 people',c?.saved?.two?.price??c?.two]]){
   const cell=row(prices,'div',label)
   row(cell,'b',Number.isFinite(amount)?'£'+amount.toFixed(2):'—')
  }
@@ -1321,6 +1322,7 @@ function showComparison(root,c,row,p,move,item){
   row(box,'small','Check the route, items, stops and access before comparing prices.')
   return
  }
+ if(c.houseProxy)row(box,'small','Large house move · based on a £598 Standard team quote for a similar load at 45 miles. Crew sizes are estimates. Check the website before relying on them.')
  row(box,'small',c.miles+' mi · '+duration(c.minutes)+' · Collection to delivery only')
  row(box,'small','Estimated lowest prices across dates. Actual availability and prices vary.'+(c.single?' Assumes a three-seater.':'')+(c.outside?' Outside the sampled range.':c.provisional?' Limited data for these items.':''))
  row(box,'small','Access included. '+(p.extras?'Vanooo totals include £'+p.extras.toFixed(2)+' of extras excluded here.':'No optional extras.'))
@@ -1655,6 +1657,21 @@ function showTestQuotes(root,items){
    line('small','Private quotation')
    line('h3',item.contact||date)
    if(item.contact)line('span',date)
+   if(refs?.engine&&!item.delivery){
+    const fix=async data=>{
+     const res=await fetch(path+'details',{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify(data)}).catch(()=>null)
+     if(res?.ok)await request()
+     else alert('Check the name, floor information and current quotation. Refresh Reviews.')
+    }
+    const name=add('button','Edit display name')
+    name.type='button'
+    name.onclick=()=>{const value=prompt('Customer name for Reviews only',refs.displayName||move.customerName||'');if(value?.trim())return fix({name:value.trim()})}
+    if(/unconfirmed/i.test(item.display?.fromAccess+item.display?.toAccess)){
+     const house=add('button','House at both addresses')
+     house.type='button'
+     house.onclick=()=>{if(confirm('Did the customer confirm house to house? Update both PDFs without changing prices or sending anything.'))return fix({houses:true})}
+    }
+   }
    if(item.canLinkSender){
     const link=add('button','Link my private WhatsApp number')
     link.type='button'
