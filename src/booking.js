@@ -15,7 +15,7 @@ export function build(x,day,cal,booked,checking=false){
  j[k]=s.trim()
  }
  j.phone=j.phone.replace(/^\+/,'')
- if(!/^\d{8,15}$/.test(j.phone)||!dateOK(j.day)||j.day<day||!checking&&(!dateOK(j.depositDate)||j.depositDate>day)||!['Transit','Luton'].includes(j.van)||!['__PRIVATE_LABEL_1__','__PRIVATE_LABEL_0__'].includes(j.driver)||!['Standard','Affordable'].includes(j.tier)||!/^\d$/.test(j.crew)||!['Cash','Bank','Card'].includes(j.method)||![j.sign,j.items].filter(Boolean).every(s=>/^https:\/\/[^\s<>"]+$/i.test(s))||[j.name,j.invoice,j.inventory].some(s=>/^[=+@-]/.test(s)))throw Error('Check the booking details and verified links.')
+ if(!/^\d{8,15}$/.test(j.phone)||!dateOK(j.day)||j.day<day||!checking&&(!dateOK(j.depositDate)||j.depositDate>day)||!['Transit','Luton'].includes(j.van)||!['__PRIVATE_LABEL_1__','__PRIVATE_LABEL_0__'].includes(j.driver)||!['Standard','Affordable'].includes(j.tier)||!/^\d$/.test(j.crew)||!['Cash','Bank','Card','Unspecified'].includes(j.method)||![j.sign,j.items].filter(Boolean).every(s=>/^https:\/\/[^\s<>"]+$/i.test(s))||[j.name,j.invoice,j.inventory].some(s=>/^[=+@-]/.test(s)))throw Error('Check the booking details and verified links.')
  if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(j.start))throw Error('Check departure.')
  const pc=[postcode(j.from),postcode(j.to)]
  if(!pc.every(Boolean))throw Error('Finish each address with its UK postcode.')
@@ -41,6 +41,9 @@ export function build(x,day,cal,booked,checking=false){
  events.push({kind,start:a,end:time(at),handling,title:ret?kind:[j.van,j.name,kind,trips>1?i+1:'',j.tier,'('+j.crew+'-people)'].filter(Boolean).join(' '),location:ret?'__PRIVATE_LABEL_9__':pc[d],address:ret?'':(d?j.to:j.from).slice(0,-pc[d].length).replace(/[, ]+$/,''),colour:ret?'8':j.tier==='Affordable'?'#795548':''})
  }
  j.arrival=time(at+pickup+out)
+ const earliest=Math.max(420,Math.floor((at+pickup+out)/30)*30)
+ if(earliest+180>=1440)throw Error('Review late arrival manually.')
+ j.window=time(earliest)+'–'+time(earliest+180)
  for(let i=0;i<trips;i++){
  const size=Math.min(capacity,volume-i*capacity),load=Math.max(30,Math.round(size*12/30)*30)+60*stairs
  event('Collection',round(i?back:out+pickup)+load+(i?0:round(extra)),i,load)
@@ -56,7 +59,7 @@ export function build(x,day,cal,booked,checking=false){
  if(booked.some(p=>p.driver===j.driver&&p.start<j.end&&p.end>j.start))throw Error('Driver already booked.')
  if(checking)return {j,available,warnings,signature:digest(j)}
  const date=new Date(j.day).toLocaleDateString('en-GB',{timeZone:'UTC',dateStyle:'long'})
- j.message=['Hi '+j.name+', thank you for booking with Vanooo Removals.',date+' · Same-day delivery','Estimated arrival '+j.arrival+' UK time. We’ll confirm in the late afternoon the day before and update you 30 minutes before arrival.',j.from+' → '+j.to,j.inventory,j.tier+' · '+j.crew+' movers',gb(j.total)+' total · '+gb(j.total-j.paid)+' remaining by '+j.method.toLowerCase()+'.','Please arrange parking at both addresses and pack loose items securely.'].join('\n')
+ j.message=['Hi '+j.name+', thank you for booking with Vanooo Removals.',date+' · Same-day delivery','Collection window '+j.window+' UK time. '+(day<j.day?'We’ll confirm the window in the late afternoon the day before. ':'')+'We’ll update you 30 minutes before arrival.',j.from+' → '+j.to,j.inventory,j.tier+' · '+j.crew+' movers',gb(j.total)+' total · '+gb(j.total-j.paid)+' remaining'+(j.method==='Unspecified'?'':' by '+j.method.toLowerCase())+'.','Please arrange parking at both addresses and pack loose items securely.'].join('\n')
  return {j,available,warnings,signature:digest(j)}
 }
 export function booking(db,c,ops){

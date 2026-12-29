@@ -62,7 +62,7 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
   if(s.status==='failed')receipt='failed'
   else if(['delivered','read'].includes(s.status))receipt='delivered'
  }
- for(const s of v.statuses||[])if(s.recipient_id===owner)gate?.inbox?.receipt(s.id,s.status,s.errors?.[0]?.code)
+ for(const s of v.statuses||[])if(s.recipient_id===owner){gate?.inbox?.receipt(s.id,s.status,s.errors?.[0]?.code);gate?.inbox?.bookings?.receipt?.(s.id,s.status,s.errors?.[0]?.code)}
  for(const s of v.statuses||[])if(sentId&&s.id===sentId&&s.recipient_id===sentTo&&['sent','delivered','read','failed'].includes(s.status)){
   if(s.status==='failed')state='failed-'+failure(0,s.errors?.[0])
   else if(['accepted','sent','delivered','read'].indexOf(s.status)>['accepted','sent','delivered','read'].indexOf(state)&&!state.startsWith('failed'))state=s.status
@@ -95,7 +95,10 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
  answer='command'
  if(Date.now()/1000-Number(m.timestamp)>200){state='stale';mark('stale');return}
  let text,updated
- if(/^reset$/i.test(body)){
+ const direct=to===owner&&!image&&allowed()&&await gate?.inbox?.bookingChat?.incoming(body,allowed,ref)
+ if(direct===true){state='accepted';mark('accepted');return}
+ if(direct)text=direct
+ else if(/^reset$/i.test(body)){
    mem.clear()
    text='Your private test history has been cleared. Send a new move enquiry when ready.'
  }else{
@@ -136,7 +139,7 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
  state='sending'
  const r=await testSend(token=>{
  if(!allowed()||Date.now()/1000-Number(m.timestamp)>200)return null
- const deliver=()=>send('https://graph.facebook.com/v27.0/'+phone+'/messages',token,{messaging_product:'whatsapp',recipient_type:'individual',to,type:'text',text:{body:'[Vanooo AI test] '+text}})
+ const deliver=()=>send('https://graph.facebook.com/v27.0/'+phone+'/messages',token,{messaging_product:'whatsapp',recipient_type:'individual',to,type:'text',text:{body:direct?text:'[Vanooo AI test] '+text}})
  return gate?gate.dispatch(ticket,m.timestamp,deliver,to):deliver()
  },to===owner)
  if(!r){state='held';answer='cancelled';mark('cancelled');return}

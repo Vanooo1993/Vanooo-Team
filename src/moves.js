@@ -1,3 +1,4 @@
+import {bookingChat} from './booking-chat.js'
 import {deposit} from './deposit.js'
 import {seal} from './seal.js'
 import {post} from './meta.js'
@@ -26,6 +27,7 @@ export function moves(db,access,c={}){
  const ops=operations(db),signing=seal(db,c)
  const desk=hub(db,c)
  const confirm=booking(db,c,ops)
+ if(c.inbox?.bookings)c.inbox.bookingChat=bookingChat(db,c,confirm,signing)
  const run=(q,...a)=>db.prepare(q).run(...a)
  const one=(q,...a)=>db.prepare(q).get(...a)
  const driver=u=>u?.name==='__PRIVATE_LABEL_1__'?'__PRIVATE_LABEL_1__':u?.name==='__PRIVATE_LABEL_2__'?'__PRIVATE_LABEL_0__':''
@@ -82,6 +84,7 @@ export function moves(db,access,c={}){
   const u=access(key)
   if(!u)return send(403,{})
   sweep()
+  if(c.inbox?.bookingChat&&['quickPreview','quickApprove','quickVerify','quickInvoice'].includes(x.action))return c.inbox.bookingChat.action(x,u,day,send,()=>access(key))
   if(typeof x.action==='string'&&x.action.startsWith('seal'))return signing(x,u,send,()=>access(key))
   if(typeof x.action==='string'&&x.action.startsWith('hub'))return desk(x,u,day,send,()=>access(key))
   if(typeof x.action==='string'&&x.action.startsWith('ops'))return ops.handle(x,u,now,day,send)

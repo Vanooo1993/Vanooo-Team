@@ -34,8 +34,8 @@ export function openings(get,ctx,result,now=Date.now()){
  for(const d of days){
  const label=display(d,ar)
  for(const v of ['Transit','Luton']){
- let a=d+'T'+(d===dayAt(now/1000)&&uk>'08:00'?uk:'08:00'),end=d+'T18:00'
- const gap=b=>{if(Date.parse(b+'Z')-Date.parse(a+'Z')>=7200000)options.push({label,v,a:a.slice(-5),b:b.slice(-5),full:a.endsWith('08:00')&&b===end})}
+ let a=d+'T'+(d===dayAt(now/1000)&&uk>'07:00'?uk:'07:00'),end=d+'T18:00'
+ const gap=b=>{if(Date.parse(b+'Z')-Date.parse(a+'Z')>=10800000)options.push({label,v,a:a.slice(-5),b:new Date(Date.parse(a+'Z')+10800000).toISOString().slice(11,16),full:a.endsWith('07:00')&&b===end})}
  for(const [van,b,c] of cal.busy.filter(x=>x[0]===v&&x[2]>a&&x[1]<end).sort((x,y)=>x[1].localeCompare(y[1]))){
  if(b>a)gap(b)
  if(c>a)a=c
@@ -45,7 +45,7 @@ export function openings(get,ctx,result,now=Date.now()){
  }
  const both=[...new Set(options.filter(x=>x.full&&options.some(y=>y.full&&y.v!==x.v&&y.label===x.label)).map(x=>x.label))]
  const heard=both.length?both.join(ar?'، ':', '):[...new Set(options.map(x=>x.label+' '+x.a+'–'+x.b))].slice(0,5).join(ar?'، ':', ')
- if(!heard)return fail(ar?'تأكدت من التوفر. ما في وقت مناسب بين ٨ صباحاً و٦ مساءً. بيناسبك يوم تاني؟':'I’ve checked availability. We don’t have a two-hour slot free between 8 am and 6 pm. Would another day work?')
+ if(!heard)return fail(ar?'تأكدت من التوفر. ما في وقت مناسب بين ٧ صباحاً و٦ مساءً. بيناسبك يوم تاني؟':'I’ve checked availability. We don’t have a three-hour slot free between 7 am and 6 pm. Would another day work?')
  const question=days.length>1?(ar?'أي يوم بناسبك؟':'Which day works for you?'):!result.record.pickup||!result.record.dropoff?(ar?'شو رمزي البريد للاستلام والتسليم؟':'What are the collection and delivery postcodes?'):(ar?'أي وقت بناسبك؟':'What time would suit you?')
  const text=ar?'تأكدت من التوفر. '+(both.length?'عنا سيارتين متاحتين خلال النهار يوم ':'عنا توفر في الأوقات التالية: ')+heard+'. التأكيد حسب حجم النقلة والطريق وتوفر الفريق. '+question:'I’ve checked availability. '+(both.length?'We’ve got two vans available during the day on ':'We have openings on ')+heard+'. We’ll confirm once we check the load, travel time and crew. '+question
  return {...result,text}

@@ -49,6 +49,7 @@ export function requests({db,store,tx,owner,now=Date.now}){
    r.at=at;r.rev++;r.refs.push(ref);r.text=body.slice(0,500)
    if(intent.paid)r.reported=true
    if(r.plan&&intent.tier&&r.tier!==intent.tier)r.conflict=true
+   if(r.quick&&intent.tier&&intent.tier!==r.quick.tier)r.conflict=true
    if(!r.plan&&intent.tier&&intent.tier!==r.tier){
     r.tier=intent.tier
     r.stage='Review'
@@ -75,11 +76,22 @@ export function requests({db,store,tx,owner,now=Date.now}){
   if(!r||r.rev!==x.requestRev)throw Error('This booking request changed. Reopen Reviews.')
   return r
  }
+ function update(x,fn){
+  return tx(()=>{
+   const r=check(x)
+   const rows=read(),row=rows.find(a=>a.id===r.id)
+   fn(row,rows)
+   row.rev++;row.at=now()
+   write(rows)
+   return row
+  })
+ }
  function load(x){
   const r=check(x)
   if(r.conflict)throw Error('Service choice changed. Reconcile the approved invoice and contact the customer before proceeding.')
   if(r.plan)return {r,form:r.plan}
-  const q=options().find(a=>a.id===x.quoteId&&a.rev===x.quoteRev&&a.delivered&&(r.quoteId===a.id||a.approved<=r.at))
+  if(r.quick&&(!r.quick.confirmed||r.reported||fields.some(k=>String(x[k]??'')!==String(r.quick[k]??''))))throw Error('Check WhatsApp details first.')
+  const q=options().find(a=>a.id===x.quoteId&&a.rev===x.quoteRev&&(a.delivered||r.quick&&r.quick.confirmed&&r.quick.tier===x.tier)&&(r.quoteId===a.id||a.approved<=r.at))
   if(!q||r.quoteId&&(q.id!==r.quoteId||q.rev!==r.quoteRev)||!['Standard','Affordable'].includes(x.tier)||r.tier&&x.tier!==r.tier)throw Error('Confirm the delivered quotation and selected option in Reviews.')
   const p=JSON.parse(db.prepare('SELECT refs FROM testQuotes WHERE id=? AND rev=?').get(q.id,q.rev).refs)
   const move=JSON.parse(db.prepare('SELECT move FROM testQuotes WHERE id=? AND rev=?').get(q.id,q.rev).move)
@@ -131,10 +143,10 @@ export function requests({db,store,tx,owner,now=Date.now}){
    write(rows)
   })
  }
- function accepted(id){
+ function accepted(id,mid){
   tx(()=>{
    const rows=read(),r=rows.find(a=>a.id===id)
-   if(r?.dispatch){r.dispatch='Invoice accepted by WhatsApp';write(rows)}
+   if(r?.dispatch){r.invoiceMid=mid;r.dispatch='Invoice accepted by WhatsApp';write(rows)}
   })
  }
  function restore(id,rev){
@@ -142,5 +154,16 @@ export function requests({db,store,tx,owner,now=Date.now}){
   if(!q||pending().some(r=>r.quoteId===id&&(r.plan||r.quoteRev===rev))||db.prepare("SELECT id FROM trips WHERE json_extract(details,'$.quoteId')=?").get(id))return false
   return !!capture({body:'Please review the request to proceed with this quotation (added by owner).',job:id,ref:hash('manual:'+id+rev)})
  }
- return {restore,list,capture,recover,close,load,validate,approve,reserve,accepted,count:()=>pending().length}
+ function receipt(mid,status,code){
+  if(!mid||!['sent','delivered','read','failed'].includes(status))return
+  tx(()=>{
+   const rows=read(),r=rows.find(a=>a.quick?.mid===mid||a.invoiceMid===mid)
+   if(!r)return
+   const dest=r.invoiceMid===mid?r:r.quick
+   if(dest.delivery==='read'||dest.delivery==='delivered'&&status!=='read')return
+   dest.delivery=status==='failed'?'failed '+(Number(code)||''):status
+   write(rows)
+  })
+ }
+ return {owner,receipt,check,update,restore,list,capture,recover,close,load,validate,approve,reserve,accepted,count:()=>pending().length}
 }

@@ -96,6 +96,11 @@ function draw(d){
  const c=add(root,'article'),act=(action,other={})=>api({action,id:j.id,...other})
  add(c,'strong',j.day+' · '+j.start+'–'+j.end+' · '+j.name)
  add(c,'p',j.from+' → '+j.to)
+ if(j.requestId){
+  c.id='inventory-'+j.requestId
+  add(c,'p','Confirmed inventory · '+j.inventory)
+  if(location.hash==='#'+c.id&&!window.inventorySeen){window.inventorySeen=true;c.scrollIntoView()}
+ }
  add(c,'small',j.driver+' · '+j.van+' · '+j.crew+' movers · '+j.tier+' · '+j.phone)
  if(j.events){
  add(c,'small',j.invoice+' · Return to base '+j.deliveryEnd+'–'+j.end)

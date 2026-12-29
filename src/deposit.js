@@ -82,7 +82,8 @@ export async function deposit(x,c,desk,current,send){
   try{
    const mid=await service.send(p.phone,media,'Deposit',message)
    if(!mid)throw Error()
-   desk.accepted(x.requestId)
+   c.inbox?.own?.(mid)
+   desk.accepted(x.requestId,mid)
    return send(200,{message:'WhatsApp accepted the deposit invoice. Verify receipt separately.'})
   }catch{return send(409,{message:'Check WhatsApp before any further action. Repeat sending blocked.'})}
  }catch{return send(409,{message:'Invoice paused. Reopen Reviews and check the due date, Notion payment template and booking details.'})}
