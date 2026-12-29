@@ -871,3 +871,28 @@ test('A matched call only continues after an inbound WhatsApp, confirming the fa
  assert.equal(f.row().state,'Price review')
  assert.equal(f.sent.some(x=>x.type==='document'),false)
 })
+test('Inbound MOVE may precede the recording, with no duplicate, stale or opted-out replies',async t=>{
+ let ready=false
+ const callDesk={match:(n,b)=>ready&&b==='MOVE'?{draft:'Please check your move details.',facts:{}}:null}
+ const f=fixture(t,{c:{WA_PILOT_TOKEN:'fake',callDesk,callActive:()=>true}})
+ await f.enable()
+ await f.inbound('MOVE')
+ await f.inbound('MOVE',other)
+ await f.inbound('STOP',other)
+ assert.equal(f.sent.length,0)
+ assert.equal(f.desk.hasConversation(sender),false)
+ assert.equal(f.desk.hasConversation(other),true)
+ ready=true
+ await f.desk.resumeCalls()
+ await f.desk.resumeCalls()
+ assert.equal(f.sent.length,1)
+ assert.equal(f.sent[0].to,sender)
+ assert.equal(f.sent[0].text.body,'Please check your move details.')
+ assert.equal(f.desk.hasConversation(sender),true)
+ ready=false
+ await f.inbound('MOVE','447700900444')
+ f.cfg.now+=1800001
+ ready=true
+ await f.desk.resumeCalls()
+ assert.equal(f.sent.length,1)
+})

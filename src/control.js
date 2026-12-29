@@ -133,14 +133,14 @@ export function controls(c,root=tmpdir()){
   copies=snapshots(db,dir)
   const excluded=n=>n===phone||n==='__PRIVATE_BUSINESS_NUMBER__'||!!role(n)||isTester(n)||Object.hasOwn(c.team||{},n)
   const blocked=n=>!!get('SELECT paused FROM gates WHERE k=?',scope(n))?.paused||inbox.customers.hasConversation(n)
-  const allow=(n,at)=>{
+  const callActive=(n,at)=>{
    const mode=inbox.customers.mode(),all=status().all
    const chat=get('SELECT * FROM gates WHERE k=?',scope(n))
    return !!(mode.enabled&&at>=mode.changed&&all&&!all.paused&&at>=all.changed&&(!chat||!chat.paused&&at>=chat.changed))
   }
-  inbox.calls=callDesk({c,store:memory(dir,c,'call-enquiries'),tx,excluded,blocked,allow,own:inbox.own})
+  inbox.calls=callDesk({c,store:memory(dir,c,'call-enquiries'),tx,excluded,blocked,own:inbox.own})
   inbox.recorder=callReceiver(c,inbox.calls,memory(dir,c,'recording-input'),tx)
-  inbox.customers=customers({db,c:{...c,callDesk:inbox.calls,market:queue.compare},store:memory(dir,c,'customer-inbox'),tx,scope,permit,change,claim,own:inbox.own,
+  inbox.customers=customers({db,c:{...c,callDesk:inbox.calls,callActive:(n,at)=>inbox.recorder.status().ready&&callActive(n,at),market:queue.compare},store:memory(dir,c,'customer-inbox'),tx,scope,permit,change,claim,own:inbox.own,
    sync,writer,access:review.access,...inbox.bookingTools,
    excluded})
  }
@@ -148,7 +148,10 @@ export function controls(c,root=tmpdir()){
  async function handle(req,res,path,bot){
  const secure="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; img-src 'self' data:; media-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
  const send=(n,data,html=false)=>{res.writeHead(n,{'Content-Type':html?'text/html; charset=utf-8':'application/json','Content-Security-Policy':secure,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex'});res.end(html?data:JSON.stringify(data))}
- if(path.startsWith('/control/incoming-recording')&&inbox.recorder)return inbox.recorder.receive(req,send,path)
+ if(path.startsWith('/control/incoming-recording')&&inbox.recorder)return inbox.recorder.receive(req,(status,data)=>{
+  send(status,data)
+  if(status===201||status===200&&path.endsWith('/ping'))inbox.customers.resumeCalls().catch(()=>{})
+ },path)
  if(path==='/control/approved-moves')return writer.receive(req,send)
  if(path==='/control/calendar-in')return sync.receive(req,send)
  if(path==='/control/moves'||path==='/control/track'){

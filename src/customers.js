@@ -369,8 +369,9 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    if(!claim('customer-in:'+ref))return
    const rows=read()
    let row=rows.find(r=>r.key===key)
+   const keyword=/^MOVE$/i.test(raw)&&!row&&rows.length<500&&!booked({phone})&&permit(stamp/1000,phone)&&c.callActive?.(phone,stamp)
    const invitation=/^MOVE [A-F0-9]{12}$/i.test(raw)
-   const enquiry=invitation&&!row&&rows.length<500&&permit(stamp/1000,phone)&&c.callDesk?.match(phone,raw,stamp)
+   const enquiry=(keyword||invitation)&&!row&&rows.length<500&&permit(stamp/1000,phone)&&c.callDesk?.match(phone,raw,stamp)
    if(invitation&&!enquiry)return
    const caption=String(m[kind]?.caption||'').trim()
    const attachment=!raw&&['audio','image','video'].includes(kind)&&!row?.hold&&
@@ -378,16 +379,18 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    const captionTag=caption&&triage(caption,true)
    // A caption asking us to stop takes precedence even when the file is
    // unsupported. A quick "thanks" must not discard an in-flight walkthrough.
-   let tag=enquiry?'Enquiry':raw?triage(raw,!!row?.phoneEnquiry||!!row?.visual||!!row?.record||!!row?.quote||row?.pending||!!row?.working):
+   let tag=enquiry||keyword?'Enquiry':raw?triage(raw,!!row?.phoneEnquiry||!!row?.visual||!!row?.record||!!row?.quote||row?.pending||!!row?.working):
     attention.includes(captionTag)||captionTag==='Non-customer'?captionTag:attachment?'Enquiry':'Attachment for review'
    if(tag==='Acknowledgement'&&(row?.pending||row?.working)&&row.history.some(h=>h.media))tag='Enquiry'
    if(!row&&tag==='Acknowledgement')return
    if(!row){
     if(rows.length>=500&&!attention.includes(tag))return
     row={phone,key,id:randomUUID(),rev:0,history:[],bookings:[],at:clock()}
+    if(keyword&&!enquiry)row.waitCall=ref
     if(enquiry)row.phoneEnquiry={...enquiry,first:ref}
     rows.unshift(row)
    }
+   if(row.waitCall&&row.waitCall!==ref)delete row.waitCall
    if(row.last>stamp&&!attention.includes(tag)){
     if(row.last-stamp<180000&&!['Non-customer','Acknowledgement'].includes(tag)){
      row.rev++;row.hold=true;row.flag='Out-of-order message · check WhatsApp'
@@ -403,7 +406,10 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    row.history=[...row.history,{body,ref,at:stamp}].slice(-14)
    if(attachment&&tag==='Enquiry')row.history.at(-1).media={type:kind,id:m[kind].id}
    if(row.ackPending){row.ackPending=false;row.hold=true;change(key,true,'Team requested')}
-   if(attention.includes(tag)){
+   if(row.waitCall){
+    row.pending=false
+    row.flag='Waiting for the call recording'
+   }else if(attention.includes(tag)){
     if(tag==='Team requested'&&row.quote&&/change|cancel|postpone|reschedule/i.test(raw))row.quote.blocked=true
     const canAcknowledge=['Urgent','Team requested'].includes(tag)&&!row.hold&&!row.closed&&!row.acknowledged&&!row.optOut&&allowed(row)&&
      (row.history.some(m=>m.sent)||booked(row))&&!/do not reply|no reply|dont reply|do not respond|stop|unsubscribe/i.test(raw)
@@ -642,6 +648,31 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
   const ticket=allowed(r)
   return ticket&&[ticket,r.latest,r.rev]
  }
- const hasConversation=phone=>read().some(r=>r.phone===phone)||booked({phone})
- return {list,mode,handle,action,receive,drain,receipt,windowTicket,hasConversation}
+ const waiting=r=>r.waitCall&&r.waitCall===r.latest&&r.history.length===1&&!!allowed(r)&&!booked(r)
+ const hasConversation=phone=>read().some(r=>r.phone===phone&&!waiting(r))||booked({phone})
+ async function resumeCalls(){
+  for(const item of read().filter(r=>r.waitCall)){
+   const start=tx(()=>{
+    const row=find(item.id)
+    if(!row?.waitCall)return
+    if(!waiting(row)||clock()-row.last>1800000||!c.callActive?.(row.phone,row.last)){
+     patch(row.id,r=>{delete r.waitCall;r.hold=true;r.flag='Check the call and WhatsApp'})
+     return
+    }
+    const enquiry=c.callDesk.match(row.phone,'MOVE',row.last)
+    if(!enquiry)return
+    patch(row.id,r=>{
+     delete r.waitCall
+     r.phoneEnquiry={...enquiry,first:r.latest}
+     r.flag=''
+     r.pending=true
+     r.history[0].pending=true
+     r.history[0].body='Please continue my phone quotation on WhatsApp.'
+    })
+    return true
+   })
+   if(start)await drain(item.id)
+  }
+ }
+ return {list,mode,handle,action,receive,drain,receipt,windowTicket,hasConversation,resumeCalls}
 }

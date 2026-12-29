@@ -41,7 +41,7 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,speech=tran
    }
    if(rows.length>=150||rows.filter(r=>clock()-r.received<3600000).length>=20)throw Error('busy')
    const held=!!phone&&(blocked(phone)||rows.some(r=>r.phone===phone&&r.stage!=='Closed'))
-   rows.unshift({id,at,phone,received:clock(),fingerprint,ref,stage:held?'Check existing conversation':'Analysing'})
+   rows.unshift({id,at,phone,received:clock(),fingerprint,ref,automatic:!!sourceId,stage:held?'Check existing conversation':'Analysing'})
    return {id,held}
   })
   if(result.duplicate||result.held)return result
@@ -114,11 +114,13 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,speech=tran
  // real message from the same number and the exact short-lived invitation.
  function match(phone,body,stamp){
   const token=/^MOVE ([A-F0-9]{12})$/i.exec(body)?.[1]?.toUpperCase()
-  if(!token||excluded(phone)||blocked(phone))return
+  const keyword=/^MOVE$/i.test(body)
+  if((!keyword&&!token)||excluded(phone)||blocked(phone))return
   const rows=read(),matches=rows.filter(r=>r.phone===phone&&r.stage!=='Closed')
   if(matches.length!==1)return
   const r=matches[0]
-  if(!r.draft||r.code!==token||r.stage!=='Check details'||stamp<r.at||clock()-r.at>=day)return
+  if(keyword&&(!r.automatic||r.delivery||!r.code||stamp-r.at>3600000||clock()-stamp>1800000))return
+  if(!r.draft||(!keyword&&r.code!==token)||r.stage!=='Check details'||stamp<r.at||clock()-r.at>=day)return
   delete r.code
   r.stage='Continued on WhatsApp'
   store.save({rows})
