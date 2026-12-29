@@ -148,7 +148,7 @@ export function documents(move,p,market=comparison(p,move)){
  const facts=formFacts(move)
  return ['Standard','Affordable'].map(kind=>{
  const standard=kind==='Standard',r=p[kind.toLowerCase()]
- const {drive}=journey(move,p.inputs||{},p.t)
+ const {drive,totalMiles}=journey(move,p.inputs||{},p.t,p.m)
  const total=drive===null?'':hours(drive+r.load+r.unload)
  const clean=v=>String(v).replace(/[^ -~\xa0-\xff]/g,' ').replace(/anyvan|sort code|bank account|internal cost/gi,'[review]').replace(/(\S{45})/g,'$1 ')
  return render(kind,{
@@ -161,6 +161,6 @@ export function documents(move,p,market=comparison(p,move)){
  Exclusions:standard?'Check cover and exclusions before approval.':'Please note that this option does not include furniture protection. Consequently, any scratches or damage that may occur to your items during transit due to the absence of protective wrapping would not be covered by our insurance.',
  'Optional extras':'Only confirmed tasks included. Check scope and rates.',
  'Terms and conditions':'Review only. Availability, terms and price require approval. '+p.warnings.join(' ')
- },r.total||'',{test:true,estimate:true,marketRef:marketRef(market),trip:drive===null?'':hours(drive),total,breakdown:r.total&&p.extras?'Removal £'+(Number(r.total)-p.extras).toFixed(2)+' + extras £'+p.extras.toFixed(2):'',volume:p.volume,fromAccess:facts.fromAccess,toAccess:facts.toAccess,access:clean(facts.access),crew:clean(facts.crew),extras:clean(facts.extras)})
+ },r.total||'',{test:true,estimate:true,miles:p.journey?.totalMiles??totalMiles,marketRef:marketRef(market),trip:drive===null?'':hours(drive),total,breakdown:r.total&&p.extras?'Removal £'+(Number(r.total)-p.extras).toFixed(2)+' + extras £'+p.extras.toFixed(2):'',volume:p.volume,fromAccess:facts.fromAccess,toAccess:facts.toAccess,access:clean(facts.access),crew:clean(facts.crew),extras:clean(facts.extras)})
  })
 }

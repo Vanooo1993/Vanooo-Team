@@ -14,7 +14,7 @@ import {triage,explicitChoice,safeReply} from './src/customer-intent.js'
 import {booking} from './src/booking.js'
 import {operations} from './src/ops.js'
 import {hub} from './src/hub.js'
-import {metrics} from './src/engine.js'
+import {metrics,estimate,documents} from './src/engine.js'
 import {pilot} from './src/pilot.js'
 import {phone,account,owner} from './src/control.js'
 
@@ -32,7 +32,7 @@ const guide=[
 const sender='447700900111',other='447700900222',staff='447700900333'
 const date='2032-04-13'
 const metric=Object.fromEntries(Object.entries(metrics.properties).map(([k,t])=>[k,t.type==='number'?0:false]))
-Object.assign(metric,{miles:72,minutes:90,toBase:95,toPickup:20,sofas:1})
+Object.assign(metric,{miles:72,toBaseMiles:70,minutes:90,toBase:95,toPickup:20,sofas:1})
 const move={dateISO:date,pickup:'NR1 1AA',dropoff:'CB1 2AB',inventory:'1 sofa',crew:'Two movers',collectionAccess:'Ground floor, no lift',deliveryAccess:'First floor, no lift',access:'Ground to first floor',customerName:'Example Person'}
 const answer={record:move,metrics:metric,quoteReady:true,reply:'Thank you for the move details.'}
 function fixture(t,overrides={}){
@@ -138,7 +138,9 @@ test('Customer mode is owner only, off by default and isolates two conversations
  const x={proof:view.proof,confirm:true,readBoth:true,recipient:sender}
  assert.equal((await f.doIt('dispatch',x,'admin',other)).status,409)
  assert.equal((await f.doIt('dispatch',{...x,recipient:other})).status,409)
- assert.equal((await f.doIt('price',{prices:['260','205']})).status,200)
+ assert.equal((await f.doIt('price',{prices:['260','205']})).status,409)
+ assert.equal((await f.doIt('price',{prices:['260','208']})).status,200)
+ assert.deepEqual(f.row().quote.prices,['260.00','208.00'])
  assert.equal((await f.doIt('dispatch',x)).status,409)
  assert.equal(f.sent.length,4)
 })
@@ -423,7 +425,9 @@ test('Both customer PDFs keep the reference in the header above the crew and pri
   const ref=Buffer.from('Ref VT-').toString('hex')
   const crew=Buffer.from('Two movers').toString('hex')
   assert.ok(pdf.includes('162 -63 Td <'+ref))
-  assert.ok(pdf.includes('22 -217 Td <'+crew)||pdf.includes('22 -242 Td <'+crew))
+  assert.ok(pdf.includes('22 -225 Td <'+crew)||pdf.includes('22 -250 Td <'+crew))
+  assert.ok(pdf.includes(Buffer.from('Round trip 150 miles').toString('hex')))
+  assert.match(pdf,/22 -(215|240) Td <5265666572656e6365204d/)
   assert.ok(!pdf.includes(Buffer.from('PRIVATE AI TEST').toString('hex')))
  }
 })
@@ -819,4 +823,30 @@ test('A staff country error is shown in Chats without retrying, creating custome
  emit({...input,id:'new-clip',type:'video'})
  assert.match(bot.staffDiagnostic(member).stage,/send a text/)
  assert.equal(sends,1)
+})
+
+test('Customer journey mileage can be completed before PDF approval without changing the price or sending',async t=>{
+ const f=fixture(t,{ai:async()=>structuredClone({...answer,metrics:{...metric,toBaseMiles:0}})})
+ await f.enable()
+ await f.inbound('Please quote for moving my sofa NR1 1AA to CB1 2AB')
+ await f.inbound('YES')
+ const prices=f.row().quote.prices
+ assert.equal((await f.doIt('preview')).status,409)
+ assert.equal((await f.doIt('price',{prices,miles:'72'})).status,409)
+ assert.equal((await f.doIt('price',{prices,miles:'150'})).status,200)
+ assert.deepEqual(f.row().quote.prices,prices)
+ for(const bytes of (await f.doIt('preview')).files)assert.ok(Buffer.from(bytes,'base64').includes(Buffer.from('Round trip 150 miles').toString('hex')))
+ assert.equal(f.sent.some(e=>e.type==='document'),false)
+})
+
+test('Both private PDFs place the compact reference outside the price box and include both depot legs',t=>{
+ fixture(t)
+ const p=estimate(move,metric)
+ const files=documents(move,p,{one:100,two:120})
+ for(const [i,file] of files.entries()){
+  const stream=file.toString('latin1'),offset=i*25
+  assert.ok(stream.includes('22 -'+(215+offset)+' Td <'+Buffer.from('Reference M100 MM120').toString('hex')))
+  assert.ok(stream.includes(Buffer.from('Round trip 150 miles').toString('hex')))
+  assert.ok(stream.includes('201 -'+(188+offset)+' Td <'+Buffer.from('£','latin1').toString('hex')))
+ }
 })

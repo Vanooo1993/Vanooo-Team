@@ -1,3 +1,4 @@
+import {affordableTotal,completeMileage} from './quote-totals.js'
 import {quotationCaptions} from './captions.js'
 import {calendar} from './calendar.js'
 import {formFacts} from './facts.js'
@@ -159,7 +160,7 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents,g
   let body
   try{body=await payload(req)}catch{return fail(400,'Check both prices.')}
   if(!access(key)?.admin)return fail(403,'Owner access required.')
-  if(!body||Object.keys(body).sort().join()!=='affordable,standard'||!kinds.every(k=>money(body[k])))return fail(400,'Enter two positive prices in pounds, with up to two decimal places.')
+  if(!body||!['affordable,standard','affordable,miles,standard'].includes(Object.keys(body).sort().join())||!kinds.every(k=>money(body[k])))return fail(400,'Enter two positive prices in pounds, with up to two decimal places.')
   const row=status(id),p=JSON.parse(row?.refs||'null')
   if(!p?.engine||row.rev!==rev||get('SELECT 1 FROM priceSends WHERE id=? AND rev=?',id,rev))return fail(409,'This quotation changed or was submitted. Refresh Reviews.')
   const move=JSON.parse(row.move)
@@ -167,7 +168,10 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents,g
   try{
    const automatic=verifyTotals(move,p)
    const totals=kinds.map(k=>Number(body[k]).toFixed(2))
-   if(kinds.every((k,i)=>totals[i]===p[k].total))return send(200,{rev})
+   const unchanged=kinds.every((k,i)=>totals[i]===p[k].total)
+   if(unchanged&&body.miles===undefined)return send(200,{rev})
+   if(!unchanged&&totals[1]!==affordableTotal(totals[0])&&!kinds.every((k,i)=>totals[i]===automatic[k]))return fail(400,'Refresh Reviews and check the automatic 20% discount.')
+   try{completeMileage(p,body.miles)}catch(e){return fail(400,e.message)}
    for(const [i,k] of kinds.entries())p[k].total=totals[i]
    if(kinds.every(k=>automatic[k]===p[k].total))delete p.automatic
    else p.automatic=automatic
@@ -197,6 +201,7 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents,g
   const p=JSON.parse(row.refs||'null')
   if(!p?.engine||!p.standard?.total||!p.affordable?.total||p.standard.total!==body.standard||p.affordable.total!==body.affordable)return fail(409,'Check both prices again.')
   const move=JSON.parse(row.move)
+  if(!(p.journey?.totalMiles>0)&&!sentPair(id,rev))return fail(409,'Add full journey miles in Edit prices before sending.')
   let files
   try{
    verifyTotals(move,p)

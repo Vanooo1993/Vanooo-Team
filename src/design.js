@@ -46,19 +46,18 @@ export function design(kind,v,price,opts={}){
  if(price&&(!opts.test||opts.estimate))text(201,188+dy,'£'+price,price.length>8?12:14,true,purple)
  if(opts.estimate&&!price)text(201,188+dy,'Review needed',10,true,purple)
  if(opts.estimate){
-  if(opts.marketRef)text(201,200+dy,opts.marketRef,8,true,purple)
-  box(18,204+dy,300,16)
-  if(opts.breakdown)text(22,216+dy,opts.breakdown,9,true,purple)
+  box(18,204+dy,305,16)
+  if(opts.marketRef)text(22,215+dy,opts.marketRef,9,true,purple)
+  if(opts.breakdown)fit('Breakdown',opts.breakdown,151,215+dy,168,1,8)
  }
  if(opts.customerCopy&&opts.reference)text(162,63,'Ref '+opts.reference,10,true,purple)
  else if(opts.reference){box(19,204+dy,300,19);text(22,216+dy,opts.reference,10,true,purple)}
  const bg='.925 .914 .957'
  if(opts.volume){box(500,93,127,19,bg);text(507,107,'Approx. '+opts.volume+' m³',11,true,purple)}
  box(385,112,242,18,bg)
- if(opts.estimate&&opts.trip){
-  text(394,124,'Round trip '+opts.trip,9,false)
-  text(519,124,'Total '+opts.total,10,true,purple)
- }else text(394,124,'Round trip and total time pending',9,false)
+ const distance=Number.isFinite(opts.miles)&&opts.miles>0?opts.miles+' miles':'miles pending'
+ text(394,124,'Round trip '+distance+(opts.trip?' · '+opts.trip:''),9,false)
+ if(opts.total)text(551,124,'Total '+opts.total,10,true,purple)
  fit('Collection',v.Collection,394,158,231,opts.fromAccess?2:3,10)
  if(opts.fromAccess)text(394,181,opts.fromAccess,9,true,purple)
  fit('Delivery',v.Delivery,394,226,231,opts.toAccess?2:3,10)
@@ -71,12 +70,12 @@ export function design(kind,v,price,opts={}){
   lines(notice,220,8.5).forEach((s,i)=>text(414,457+i*9.5,s,8.5,false))
  }
  if(opts.test){
-  fit('Extras',opts.extras,22,(opts.breakdown?235:231)+dy,305,std?1:2,8)
+  fit('Extras',opts.extras,22,235+dy,305,std?1:2,8)
   fit('Access',opts.access,18,788,615,1,9)
-  if(opts.crew)fit('Crew',opts.crew,opts.breakdown?18:85,opts.breakdown?225+dy:216+dy,300,1,8)
+  if(opts.crew)fit('Crew',opts.crew,22,225+dy,300,1,8)
  }else if(opts.customerCopy){
-  fit('Crew',v['Team and vehicle'],22,217+dy,305,1,9)
-  fit('Services',v['Included services'],22,233+dy,322,std?1:2,8)
+  fit('Crew',v['Team and vehicle'],22,225+dy,305,1,8)
+  fit('Services',v['Included services'],22,235+dy,322,std?1:2,8)
   fit('Notes',v.Exclusions,31,502,360,1,8)
   fit('Terms',v['Terms and conditions'],84,849,555,1,8)
  }else{

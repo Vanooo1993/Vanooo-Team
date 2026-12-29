@@ -576,12 +576,14 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    if(!user.admin||!q||q.approved||r.closed||r.bookings?.length)return send(403,{})
    if(q.move.dateISO<dayAt(clock()/1000))return fail('Confirm a new date.')
    if(x.action==='price'){
-    const copy=adjusted(q,x.prices)
+    let copy
+    try{copy=adjusted(q,x.prices,x.miles)}catch(e){return fail(e.message)}
     for(const k of kinds)customerFile(copy,k)
     checked(r.id,x,row=>{row.quote=copy})
     return send(200,{ok:true})
    }
    if(!['preview','dispatch'].includes(x.action))return send(400,{})
+   if(!(q.p.journey.totalMiles>0))return fail('Add full journey miles in Edit prices before reviewing both PDFs.')
    const guide=await guideReader(c)
    const {files,captions,proof}=envelopes(r,guide)
    if(!current()?.admin||!matches(find(r.id),x)||!ch.current())return fail('Review the current version.')

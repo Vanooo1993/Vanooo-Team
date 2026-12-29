@@ -11,7 +11,7 @@ import {readFileSync} from 'node:fs'
 const move={pickup:'Example NR1 1AA',dropoff:'Example CB2 3AA',inventory:'Test inventory',dateISO:'2030-01-01',access:'Ground floor'}
 const inputs=Object.fromEntries(Object.entries(metrics.properties).map(([key,v])=>[key,v.type==='boolean'?false:0]))
 Object.assign(inputs,{miles:67,minutes:71,beds:2,wardrobes:2,boxes:7,largePack:4,bedTasks:1})
-const refs=estimate(move,inputs)
+const refs=estimate(move,{...inputs,toBaseMiles:75})
 const approval={standard:refs.standard.total,affordable:refs.affordable.total,confirm:true}
 const guide=[
  '## 4. Send approved quotations',
@@ -378,7 +378,7 @@ test('Linking an older confirmed WhatsApp quote is owner-only and preserves quot
 
 test('Owner edits create a new PDF revision, preserve automatic prices and invalidate previews',async t=>{
  const {queue,act,preview,calls,id,rev,db}=fixture(t)
- const totals={standard:'451.25',affordable:'330.10'}
+ const totals={standard:'451.25',affordable:'361.00'}
  await preview()
  assert.deepEqual(queue.list('owner')[0].opened,['affordable','standard'])
  assert.equal((await act('edit-totals',totals,'staff'))[0],403)
@@ -527,4 +527,32 @@ test('Owner can correct unsent access without repurposing the WhatsApp number',a
  assert.equal(row.display.fromAccess,'House')
  assert.equal(row.display.toAccess,'House')
  assert.equal((await act('details',{name:'Example Person'}))[0],409)
+})
+
+import {affordableTotal,completeMileage} from './src/quote-totals.js'
+test('Manual Standard totals discount every penny including extras and reject stale second totals',async t=>{
+ for(const [standard,expected] of [['637','509.60'],['400','320.00'],['500','400.00'],['400.01','320.01'],['400.02','320.02'],['400.03','320.02'],['0.01','0.01'],['',''],['400.009',''],['-6',''],['1e4','']]){
+  assert.equal(affordableTotal(standard),expected)
+ }
+ const {act,queue}=fixture(t)
+ assert.equal((await act('edit-totals',{standard:'400',affordable:'399'}))[0],400)
+ assert.equal((await act('edit-totals',{standard:'400',affordable:'320.00'}))[0],200)
+ const p=JSON.parse(queue.list('owner')[0].refs)
+ assert.deepEqual([p.standard.total,p.affordable.total,p.journey.totalMiles],['400.00','320.00',150])
+})
+test('Incomplete depot distances cannot be replaced by the customer leg or sent for approval',async t=>{
+ const {act,db,preview,queue,calls}=fixture(t)
+ const p=estimate(move,inputs)
+ assert.equal(p.journey.totalMiles,null)
+ db.prepare('UPDATE testQuotes SET refs=?').run(JSON.stringify(p))
+ await preview()
+ assert.equal((await act('approve-send',approval))[0],409)
+ assert.deepEqual(calls,[])
+ for(const n of ['67','-1','0','abc','1e3','130.122'])assert.throws(()=>completeMileage(p,n))
+ const prices={standard:approval.standard,affordable:approval.affordable}
+ assert.equal((await act('edit-totals',{...prices,miles:'155.5'}))[0],200)
+ const saved=JSON.parse(queue.list('owner')[0].refs)
+ assert.equal(saved.journey.totalMiles,155.5)
+ assert.equal(saved.m,67)
+ assert.throws(()=>completeMileage(saved,'88'))
 })
