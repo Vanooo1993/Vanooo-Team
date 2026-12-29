@@ -26,3 +26,4 @@
 !/version.mjs
 !/delivery.test.mjs
 !/pricing.test.mjs
+!/packages.test.mjs

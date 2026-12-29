@@ -12,7 +12,7 @@ export function schedule(db,sync){
  }
 }
 export function openings(get,ctx,result,now=Date.now()){
- if(!get)return result
+ if(!get||result.packageComparison)return result
  const {body,receivedUK,relativeMoveDate}=ctx.incoming
  const ar=/[ء-ي]/.test(body),t=body.toLowerCase()
  const week=/\bnext week\b|(?:الأسبوع|الاسبوع|اسبوع) (?:الجاي|القادم|المقبل)/.test(t)
