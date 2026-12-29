@@ -111,7 +111,7 @@ export function moves(db,access,c={}){
   const u=access(key)
   if(!u)return send(403,{})
   sweep()
-  if(c.inbox?.bookingChat&&['quickPreview','quickApprove','quickVerify','quickInvoice'].includes(x.action))return c.inbox.bookingChat.action(x,u,day,send,()=>access(key))
+  if(c.inbox?.bookingChat&&['quickPreview','quickApprove','quickVerify','quickInvoiceReview','quickInvoice'].includes(x.action))return c.inbox.bookingChat.action(x,u,day,send,()=>access(key))
   if(typeof x.action==='string'&&x.action.startsWith('seal'))return signing(x,u,send,()=>access(key))
   if(typeof x.action==='string'&&x.action.startsWith('hub'))return desk(x,u,day,send,()=>access(key))
   if(typeof x.action==='string'&&x.action.startsWith('ops'))return ops.handle(x,u,now,day,send)

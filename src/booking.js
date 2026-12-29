@@ -81,8 +81,12 @@ export function booking(db,c,ops){
  const p=build(x,day,cal,jobs,checking),j=p.j
  if(db.prepare("SELECT id FROM work WHERE lower(json_extract(data,'$.invoice'))=lower(?)").get(j.invoice))throw Error('Invoice already recorded.')
  if(checking){
-  desk.load(x)
-  if(x.action==='requestPreview'){db.exec('ROLLBACK');return send(200,p)}
+  const {r}=desk.load(x)
+  if(x.action==='requestPreview'){
+   // Check the same constraints as approval without writing a plan.
+   if(r.quick&&!r.plan)desk.approve({...x,signature:p.signature},u,j,true)
+   db.exec('ROLLBACK');return send(200,p)
+  }
   if(x.signature!==p.signature)throw Error('The plan changed. Check the schedule again.')
   const result=desk.approve(x,u,j)
   db.exec('COMMIT')

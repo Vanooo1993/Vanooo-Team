@@ -577,7 +577,7 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    const offlineVerify=x.action==='quickVerify'&&x.manualNotice===true&&clock()-r.last>=23.8*hour&&!r.hold&&!r.closed&&!r.optOut&&
     !!permit(r.last/1000,r.phone)&&mode().enabled&&mode().changed<=r.last
    if(!ch.current()&&!offlineVerify)return fail('Chat paused or outside the reply window. Wait for a new inbound message.')
-   if(['quickPreview','quickApprove','quickVerify','quickInvoice','requestClose'].includes(x.action)){
+   if(['quickPreview','quickApprove','quickVerify','quickInvoiceReview','quickInvoice','requestClose'].includes(x.action)){
     const request=ch.desk.check(x)
     if(x.action==='requestClose'){
      if(request.quick||request.reported)return fail('Reconcile the booking first.')
