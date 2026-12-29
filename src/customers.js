@@ -1,3 +1,4 @@
+import {period,bookingAnswer} from './timing.js'
 import {randomUUID} from 'node:crypto'
 import {amounts,requests} from './requests.js'
 import {bookingChat} from './booking-chat.js'
@@ -159,7 +160,7 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    else delete r.proposed
   })
   const f=quote&&formFacts(quote.move),m=quote?.move
-  const text=quote?['Please check these details before we prepare your quotation.',m.dateISO+(m.window?' · '+m.window:''),'From '+m.pickup+' · '+f.fromAccess,'To '+m.dropoff+' · '+f.toAccess,f.inventory,f.crew,f.extras,f.access,'Reply YES if everything is correct, or send any changes.'].filter(Boolean).join('\n'):safeReply(result.text)
+  const text=quote?['Please check these details before we prepare your quotation.',m.dateISO+(/^(morning|afternoon)$/i.test(m.window)?' · '+m.window+' preferred':''),'From '+m.pickup+' · '+f.fromAccess,'To '+m.dropoff+' · '+f.toAccess,f.inventory,f.crew,f.extras,f.access,'Reply YES if everything is correct, or send any changes.'].filter(Boolean).join('\n'):safeReply(result.text)
   await reply(fresh,text,ch)
  }
  async function process(row,body){
@@ -206,9 +207,9 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    const j=matching.length===1?JSON.parse(matching[0].details):null
    const exact=j?.requestId&&row.bookings.some(b=>b.plan&&b.id===j.requestId&&b.plan.invoice===j.invoice&&b.plan.day===j.day&&b.plan.phone===row.phone)
    const asks=/^(?:hi[, ]+)?(?:what (?:time|day|date) (?:are you (?:coming|arriving)|is (?:my |the )?(?:collection|pickup|move|booking))|when (?:are you (?:coming|arriving)|is (?:my |the )?(?:collection|pickup|move|booking))|what(?:’s|s| is) (?:my |the )?(?:arrival|collection) window)(?: please)?[?!. ]*$/i
-   if(exact&&asks.test(spoken||body.trim())&&/^\d\d:\d\d–\d\d:\d\d$/.test(j.window)&&
+   if(exact&&asks.test(spoken||body.trim())&&period(j.window)&&/^\d\d:\d\d–\d\d:\d\d$/.test(j.window)&&
     j.day>dayAt(clock()/1000)&&!one("SELECT 1 FROM work WHERE json_extract(data,'$.invoice')=? AND json_extract(data,'$.done')=1",j.invoice)){
-    return reply(row,'Your planned collection window is '+j.window+' UK time on '+new Date(j.day+'T12:00:00Z').toLocaleDateString('en-GB',{dateStyle:'long',timeZone:'Europe/London'})+'. We’ll update you about 30 minutes before arrival.',ch)
+    return reply(row,bookingAnswer(j,clock()),ch)
    }
    hold(row,'Existing booking');return
   }
