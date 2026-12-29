@@ -207,6 +207,11 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 #customerInbox select{width:auto;flex:0 1 auto;max-width:50%;font-size:15px}
 #customerInbox .customerMessage{white-space:pre-line;background:#f6f5fa;padding:10px;border-radius:12px}
 #customerInbox .reply{margin-left:18px;background:#eee8fc}
+#callsBox input[type=checkbox]{width:20px;min-height:0;height:20px;vertical-align:middle}
+#callsBox label{display:block;margin:10px 0}
+#callsBox .customerMessage{white-space:pre-wrap;overflow-wrap:anywhere}
+#callsBox input:not([type=checkbox]){display:block;width:100%;box-sizing:border-box}
+#callsBox details{box-shadow:none;margin:10px 0}
 #customerInbox details{margin:12px 0;box-shadow:none}
 .customerPdf{display:inline-block;padding:12px 0;color:var(--brand);font-weight:700}
 </style>
@@ -229,6 +234,37 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <article id="review" data-screen="reviews">
 <div id="bookingRequests" role="status" aria-live="polite"></div>
 <div id="customerInbox"></div>
+<details id="callsBox" hidden>
+<summary id="callsSummary">Phone enquiries</summary>
+<p id="callSource"></p>
+<div id="callsList"></div>
+<details id="connectCalls">
+<summary>Connect a Drive folder</summary>
+<form id="linkCalls" autocomplete="off">
+<label>Groundwire folder link<input type="url" id="callFolder" required></label>
+<label>Filename prefix before _Incoming_ (phone clock UTC+3)<input id="callPrefix" required pattern="[A-Za-z0-9\-]{1,40}"></label>
+<label>Start from (UTC, last 24 hours, blank for now)<input id="callSince" placeholder="YYYY-MM-DDTHH:MM:SSZ" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"></label>
+<label><input type="checkbox" required> Only new incoming company recordings with permission for AI processing.</label>
+<small>Use only a private Apps Script project in your account. Run connectRecordings once within 30 minutes. This script can submit new calls to Team. Keep it private.</small>
+<button type="submit" class="primary">Prepare private connection</button>
+<button type="button" id="copyConnector" hidden>Copy connection script</button>
+</form>
+<p id="callSetupInfo" role="status"></p>
+</details>
+<button type="button" id="disconnectCalls" hidden>Disconnect recording input</button>
+<details>
+<summary>Import a Groundwire call</summary>
+<form id="callUpload" autocomplete="off">
+<label>Caller’s verified mobile number<input type="tel" id="callNumber" required></label>
+<label>Call time on this device<input type="datetime-local" id="callTime" required></label>
+<label>Incoming call recording<input type="file" accept=".wav,.mp3,.m4a,.webm,.ogg,audio/*" id="callAudio" required></label>
+<label><input type="checkbox" id="callNotice" required> This is a company call and I have permission to process it using AI.</label>
+<small>Only import recent enquiries. Audio goes to the transcription service. Team keeps an encrypted summary for up to seven days. No automatic message is sent by an import.</small>
+<button type="submit" id="analyseCall" class="primary">Prepare follow-up</button>
+<p id="callFeedback" role="status"></p>
+</form>
+</details>
+</details>
 <details id="priceTool" hidden>
 <summary>Price calculator</summary>
 <form id="priceForm" autocomplete="off">
@@ -983,11 +1019,102 @@ function showBookings(rows,notices=[]){
   }
  }
 }
+let callSig='',callGeneration=0,connector=''
+$('linkCalls').onsubmit=async event=>{
+ event.preventDefault()
+ const gen=callGeneration,note=$('callSetupInfo'),link=$('callFolder').value.trim().match(/^https:\/\/drive\.google\.com\/drive\/(?:u\/\d+\/)?folders\/([\w-]+)(?:[/?].*)?$/)
+ if(!link){note.textContent='Use the Google Drive folder link.';return}
+ const from=$('callSince').value?new Date($('callSince').value).getTime():Date.now()
+ if(!Number.isFinite(from)||from<Date.now()-86400000||from>Date.now()+60000){note.textContent='Choose a start time within the last 24 hours.';return}
+ try{
+  const res=await fetch('/control/calls/setup',{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify({folder:link[1],account:$('callPrefix').value.trim(),from,confirm:true})})
+  const d=await res.json()
+  if(gen!==callGeneration)return
+  if(!res.ok||!d.script)throw Error()
+  connector=d.script
+  $('copyConnector').hidden=false
+  note.textContent='Ready for a private Apps Script project. Setup expires in 30 minutes.'
+ }catch{note.textContent='Could not create the connection. Refresh and check owner access.'}
+}
+$('copyConnector').onclick=async()=>{
+ try{
+  if(!connector)return
+  await navigator.clipboard.writeText(connector)
+  $('callSetupInfo').textContent='Copied. Paste only into your private project.'
+ }catch{$('callSetupInfo').textContent='Allow clipboard access to copy.'}
+}
+$('disconnectCalls').onclick=async()=>{
+ if(!confirm('Stop accepting new recordings from Drive?'))return
+ const res=await fetch('/control/calls/disconnect',{method:'POST',headers:{'X-Vanooo':'control'},body:'{"confirm":true}'})
+ if(res.ok)await request()
+}
+
+function showCalls(info){
+ const box=$('callsBox'),list=$('callsList')
+ box.hidden=!info
+ if(!info||info.ready){
+  connector='';$('copyConnector').hidden=true;$('linkCalls').reset();$('callSetupInfo').textContent=''
+ }
+ $('connectCalls').hidden=!!info?.ready
+ $('disconnectCalls').hidden=!info?.ready
+ if(!info){callGeneration++;callSig='';box.open=false;list.replaceChildren();$('callUpload').reset();$('callFeedback').textContent='';$('callSource').textContent='';$('callsSummary').textContent='Phone enquiries';return}
+ const sig=JSON.stringify(info)
+ if(sig===callSig)return
+ callSig=sig
+ list.replaceChildren()
+ const rows=info.rows||[]
+ $('callsSummary').textContent='Phone enquiries · '+rows.length
+ $('callSource').textContent=info.unavailable?'Call review unavailable.':(info.ready?(info.last?'Drive last checked '+clock(info.last)+'.':'Waiting for the first Drive check.'):'Automatic recording input is not connected.')+(info.unmatched?' '+info.unmatched+' recent recordings need a number or a file check.':'')+' Only clear WhatsApp requests can receive an approved invitation. Check the delivery status before following up.'
+ for(const r of rows){
+  const card=customerNode(list,'section','','estimateCard')
+  customerNode(card,'small',clock(r.at)+' · '+r.stage)
+  customerNode(card,'h3',r.phone?'+'+r.phone:'Caller number unavailable')
+  if(r.channel)customerNode(card,'small','Requested channel · '+r.channel)
+  if(!r.phone)customerNode(card,'small','Verify the caller in the original call log. No number was inferred from the recording.')
+  if(r.delivery)customerNode(card,'strong',r.delivery)
+  if(r.draft&&r.stage==='Check details'){
+   customerNode(card,'p',r.draft,'customerMessage')
+   customerNode(card,'small','Check the wording and the customer’s permission before using a draft. If already contacted, close this entry.')
+   const actions=customerNode(card,'div','','quoteActions')
+   const copy=(title,value)=>customerButton(actions,title,async button=>{
+    await navigator.clipboard.writeText(value)
+    button.textContent='Copied'
+   })
+   if(r.phone&&!r.delivery)copy('Copy follow-up',r.draft)
+   if(r.code&&!r.delivery)copy('Copy WhatsApp invitation','Thank you for calling Vanooo Removals. To continue your quotation on WhatsApp, open https://wa.me/__PRIVATE_BUSINESS_NUMBER__?text=MOVE%20'+r.code+' and send the prepared message today.')
+  }else if(r.stage!=='Analysing')customerNode(card,'small','Review the original call and existing messages before taking action.')
+  customerButton(card,'Close entry',async()=>{
+   if(!confirm('Close this entry and remove its draft from Reviews?'))return
+   const res=await fetch('/control/calls/close/'+r.id,{method:'POST',headers:{'X-Vanooo':'control'}})
+   if(!res.ok)throw Error('Refresh Reviews.')
+   await request()
+  })
+ }
+}
+$('callUpload').onsubmit=async e=>{
+ e.preventDefault()
+ const generation=callGeneration,btn=$('analyseCall'),note=$('callFeedback')
+ const file=$('callAudio').files[0],phone=$('callNumber').value.trim()
+ if(!file||file.size>24000000||!$('callNotice').checked||!/^\+?[\d ()-]{8,24}$/.test(phone)){note.textContent='Check permission, number and file size (24 MB maximum).';return}
+ btn.disabled=true
+ note.textContent='Checking the recording…'
+ try{
+  const res=await fetch('/control/calls/import',{method:'POST',body:file,headers:{'X-Vanooo':'control','X-Caller':phone,'X-Call-At':String(new Date($('callTime').value).getTime()),'X-Call-Processing':'permitted'},signal:AbortSignal.timeout(180000)})
+  const result=await res.json()
+  if(generation!==callGeneration)return
+  if(!res.ok){note.textContent=result.message||'Check your access and recording.';return}
+  $('callUpload').reset()
+  note.textContent=result.duplicate?'This call was already received.':'Check the result above. No message was sent.'
+  await request()
+ }catch{if(generation===callGeneration)note.textContent='Check Reviews before retrying.'}
+ finally{btn.disabled=false}
+}
 function showReviews(d){
+ showCalls(d.calls)
  showCustomers(d.customer)
  const requests=d.bookings?[...d.bookings,...(d.customer?.bookings||[])]:null
  showBookings(requests,d.bookingNotices)
- const pending=d.reviews.filter(r=>r.state==='Review requested').length+(requests?.length||0)+(d.customer?.rows||[]).filter(r=>!r.closed&&!r.booking&&(r.reminder||r.hold||['Price review','Check delivery'].includes(r.state)||r.flag&&r.flag!=='Non-customer')).length
+ const pending=(d.calls?.rows||[]).filter(r=>r.stage!=='Continued on WhatsApp').length+d.reviews.filter(r=>r.state==='Review requested').length+(requests?.length||0)+(d.customer?.rows||[]).filter(r=>!r.closed&&!r.booking&&(r.reminder||r.hold||['Price review','Check delivery'].includes(r.state)||r.flag&&r.flag!=='Non-customer')).length
  $('badge').hidden=!pending;$('badge').textContent=pending
  $('relink').hidden=d.named;$('tools').hidden=!d.named
  const sig=JSON.stringify([d.named,d.quoteReady,d.reviews])
@@ -1758,6 +1885,7 @@ function showTestQuotes(root,items){
 }
 let testUser='',testBusy=false,testEpoch=0,testActive=false,testTimer
 function forgetTest(){
+ showCalls(null)
  approvalIssues.clear()
  if(totalEditor.open)totalEditor.close()
  calculator.reset();$('priceTool').open=false;$('priceTool').hidden=true

@@ -850,3 +850,24 @@ test('Both private PDFs place the compact reference outside the price box and in
   assert.ok(stream.includes('201 -'+(188+offset)+' Td <'+Buffer.from('£','latin1').toString('hex')))
  }
 })
+
+test('A matched call only continues after an inbound WhatsApp, confirming the facts before quotation review',async t=>{
+ const code='MOVE 1234ABCDFE56',details={facts:{pickup:move.pickup,dropoff:move.dropoff,inventory:move.inventory},day:'2030-01-01',draft:'Please check the details of your move.'}
+ const callDesk={match:(n,b)=>n===sender&&b===code?details:null}
+ const f=fixture(t,{c:{WA_PILOT_TOKEN:'fake',callDesk},ai:async ctx=>{
+  assert.equal(ctx.phoneEnquiry.facts.inventory,move.inventory)
+  return structuredClone(answer)
+ }})
+ await f.enable()
+ await f.inbound(code,other)
+ assert.equal(f.sent.length,0)
+ await f.inbound(code)
+ assert.equal(f.sent[0].text.body,details.draft)
+ assert.equal(f.row().quote,undefined)
+ assert.ok(!JSON.stringify(f.row()).includes(code))
+ await f.inbound('Yes, quote for those items please')
+ assert.equal(f.row().state,'Confirming details')
+ await f.inbound('YES')
+ assert.equal(f.row().state,'Price review')
+ assert.equal(f.sent.some(x=>x.type==='document'),false)
+})
