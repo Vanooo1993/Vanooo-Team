@@ -1,3 +1,4 @@
+import {confirmation,savedPDF} from './driver.js'
 import {randomUUID,createHash} from 'node:crypto'
 const dateOK=s=>/^20\d\d-\d\d-\d\d$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s
 const postcode=s=>s.toUpperCase().match(/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/)?.[0]
@@ -58,8 +59,7 @@ export function build(x,day,cal,booked,checking=false){
  if(!available.includes(j.van))throw Error('Van busy including return. '+(available.join(' ')||'Neither van')+' has no recorded overlap. Check capacity.')
  if(booked.some(p=>p.driver===j.driver&&p.start<j.end&&p.end>j.start))throw Error('Driver already booked.')
  if(checking)return {j,available,warnings,signature:digest(j)}
- const date=new Date(j.day).toLocaleDateString('en-GB',{timeZone:'UTC',dateStyle:'long'})
- j.message=['Hi '+j.name+', thank you for booking with Vanooo Removals.',date+' · Same-day delivery','Collection window '+j.window+' UK time. '+(day<j.day?'We’ll confirm the window in the late afternoon the day before. ':'')+'We’ll update you 30 minutes before arrival.',j.from+' → '+j.to,j.inventory,j.tier+' · '+j.crew+' movers',gb(j.total)+' total · '+gb(j.total-j.paid)+' remaining'+(j.method==='Unspecified'?'':' by '+j.method.toLowerCase())+'.','Please arrange parking at both addresses and pack loose items securely.'].join('\n')
+ j.message=confirmation(j,day)
  return {j,available,warnings,signature:digest(j)}
 }
 export function booking(db,c,ops){
@@ -88,6 +88,7 @@ export function booking(db,c,ops){
  }
  if(x.requestId){
   desk.validate(x,j)
+  j.message=confirmation(j,day)
   p.signature=digest(j)
  }
  if(x.action==='preview22'){db.exec('ROLLBACK');return send(200,p)}
@@ -97,9 +98,11 @@ export function booking(db,c,ops){
  const prev=existing&&JSON.parse(existing.data)
  if(x.caseId&&(!prev||prev.phone!==j.phone||prev.job||existing.rev!==x.rev))throw Error('Customer changed. Refresh before confirming.')
  j.by=by
+ let pdf
+ if(j.quoteId)try{pdf=desk.snapshot(j.quoteId,j.quoteRev)?.file?.(j.tier)||savedPDF(db,j)}catch{}
  const w={...j,form:j.sign,signed:false,done:false,at,history:[{at,by,total:j.total,paid:j.paid,deposit:j.deposit,invoice:j.invoice}]}
  const caseId=x.caseId||randomUUID()
- db.prepare("INSERT INTO trips(id,day,details,until,notices) VALUES(?,?,?,0,'{}')").run(id,j.day,JSON.stringify(j))
+ db.prepare("INSERT INTO trips(id,day,details,until,notices) VALUES(?,?,?,0,?)").run(id,j.day,JSON.stringify(j),JSON.stringify({pdf}))
  db.prepare('INSERT INTO work VALUES(?,1,?)').run(id,JSON.stringify(w))
  db.prepare('INSERT OR REPLACE INTO cases21 VALUES(?,?,?)').run(caseId,(existing?.rev||0)+1,JSON.stringify({...prev,name:j.name,phone:j.phone,date:j.day,stage:'Confirmed',job:id,inventory:j.items,media:prev?.media||'',quote:prev?.quote||'',at,by}))
  db.prepare('INSERT INTO journal21(ref,at,actor,kind,note) VALUES(?,?,?,?,?)').run(caseId,at,by,'Confirmed',j.invoice)

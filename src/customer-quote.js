@@ -13,7 +13,11 @@ export const delivered=q=>!!q?.approved&&kinds.every(k=>arrived(q.docs?.[k]?.sta
 export function forBooking(r){
  const q=r?.quote
  if(!q||!delivered(q)||q.blocked)return
- return {id:q.id,rev:q.rev,approved:q.approved,delivered:true,refs:JSON.stringify({...q.p,whatsappSender:r.phone}),move:JSON.stringify(q.move)}
+ return {file:kind=>{
+  const bytes=customerFile(q,kind)
+  if(q.docs[kind].digest&&hash(bytes)!==q.docs[kind].digest)throw Error('Quotation changed')
+  return Buffer.from(bytes).toString('base64')
+ },id:q.id,rev:q.rev,approved:q.approved,delivered:true,refs:JSON.stringify({...q.p,whatsappSender:r.phone}),move:JSON.stringify(q.move)}
 }
 export function prepareQuote(move,metrics,id,now=Date.now(),phone=''){
  if(!complete(move)||!move.dateISO||move.dateISO<dayAt(now/1000)||new Date(move.dateISO).toISOString().slice(0,10)!==move.dateISO)throw Error('Confirm the exact moving date.')

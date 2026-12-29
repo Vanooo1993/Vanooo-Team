@@ -105,6 +105,10 @@ test('Staff approval checks availability. Only verified payment creates a single
  const [ok,output]=google.action({id:result.id,action:'writerPreview'},user,(s,o)=>[s,o])
  assert.equal(ok,200,output.message)
  assert.deepEqual(output.job.events.map(e=>e.kind),['Collection','Delivery','Returning Home'])
+ assert.match(output.job.events[0].description,/Inventory checklist/)
+ assert.match(output.job.events[1].description,/quotation PDF/)
+ assert.match(output.job.events[1].description,/Google review/)
+ assert.ok(output.job.events[0].location.includes(output.job.events[0].address))
  assert.equal(output.connected,false)
 })
 test('Recovery queues a missed request once, without approving the move',t=>{
@@ -202,4 +206,25 @@ test('Direct Reviews checks the private quote, collects details, requires verifi
  assert.match(chat.notices()[0],/Confirmed in Team/)
  assert.equal(desk.list().length,0)
  assert.equal(details({fromQuote:'NR1 1AA'},'NR1 1AA').from,undefined)
+})
+
+import {sealValues} from './src/seal.js'
+import {checks,confirmation,full,savedPDF} from './src/driver.js'
+test('Move pack preserves addresses, postcode fields, counts and agreed terms',()=>{
+ const job={day:'2032-02-03',window:'09:30–12:30',crew:'2',from:'1 Example Street /, ab12cd',to:'2 Example Lane, XY2 3AB',inventory:'1 sofa, 2 x chairs; 3 seater sofa',total:26000,paid:6500,access:'Ground → First',method:'Unspecified'}
+ assert.equal(full(job.from),'1 Example Street, AB1 2CD')
+ const fields=['Collection Zip Code','Delivery Zip Code','Customer'].map(name=>({name,type:'text'}))
+ assert.deepEqual(sealValues({fields},{Customer:'name'},{...job,name:'Example'}),{'Collection Zip Code':'AB1 2CD','Delivery Zip Code':'XY2 3AB',Customer:'Example'})
+ assert.deepEqual(checks(job.inventory),['1 sofa','chairs · 1 of 2','chairs · 2 of 2','3 seater sofa'])
+ const msg=confirmation(job,'2032-02-02')
+ for(const part of ['09:30–12:30','30 minutes','£195.00','Ground → First','A team of movers','20 metres','Move Details'])assert.ok(msg.includes(part))
+ assert.doesNotMatch(msg,/cash|undefined/)
+ assert.doesNotMatch(confirmation({...job,extras:'Pack desk',paid:26000},job.day),/Not including|to be paid|day before/)
+})
+test('Archived quote uses only the agreed tier, recipient, amount and exact revision',()=>{
+ const pdf=Buffer.from('%PDF-synthetic')
+ const job={quoteId:'synthetic',quoteRev:4,tier:'Affordable',phone:'example',total:25000}
+ const db={prepare:()=>({get:(id,rev)=>rev===4&&{refs:JSON.stringify({whatsappSender:'example',affordable:{total:250}}),affordable:pdf}})}
+ assert.equal(savedPDF(db,job),pdf.toString('base64'))
+ for(const change of [{quoteRev:5},{tier:'Standard'},{total:22000},{phone:'unrelated'}])assert.equal(savedPDF(db,{...job,...change}),undefined)
 })

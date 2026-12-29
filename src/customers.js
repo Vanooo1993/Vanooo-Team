@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto'
 import {amounts,requests} from './requests.js'
 import {bookingChat} from './booking-chat.js'
 import {bookingIntent} from './intent.js'
-import {photo,voiceNote} from './reception.js'
+import {photo,voiceNote,video} from './reception.js'
 import {analyse} from './ai.js'
 import {readGuide} from './knowledge.js'
 import {context,compose} from './compose.js'
@@ -29,7 +29,7 @@ const advance=(obj,status)=>{
 // Only verified webhook senders create threads. No action accepts a phone
 // number, a destination, document bytes or WhatsApp message text from the UI.
 export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,sync,writer,confirm,signing,access,
- describe=photo,transcribe=voiceNote,ai=analyse,guideReader=readGuide,transport=post,media=quotationServices(c),clock=Date.now}){
+ describe=photo,watch=video,transcribe=voiceNote,ai=analyse,guideReader=readGuide,transport=post,media=quotationServices(c),clock=Date.now}){
  const one=(s,...a)=>db.prepare(s).get(...a)
  const mode=()=>one("SELECT enabled,changed FROM shared_cfg WHERE k='customer-inbound'")||{enabled:0,changed:0}
  const read=()=> (store.load().rows||[]).filter(r=>r.at>=clock()-week)
@@ -197,16 +197,16 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    for(const item of attachments){
     if(!ch.current())return
     const {type,id}=item.media
-    const result=type==='image'?await describe({image:{id}},c):await transcribe(id,c)
+    const result=type==='video'?await watch(id,c):type==='image'?await describe({image:{id}},c):await transcribe(id,c)
     if(!ch.current())return
     if(!result||result.length>1200||privateFields.test(result)||attention.includes(triage(result,true))||bookingIntent(result,true)){
      hold(row,'Check attachment with customer');return
     }
-    const note=(type==='image'?'Unconfirmed image. ':'Unconfirmed voice note. ')+result
+    const note=(type==='video'?'Unconfirmed video. ':type==='image'?'Unconfirmed image. ':'Unconfirmed voice note. ')+result
     body+='\n'+note
     update(row.id,r=>{
      const saved=r.history.find(m=>m.ref===item.ref)
-     if(saved){saved.body=note;delete saved.media}
+     if(saved){saved.body=(saved.body+' '+note).slice(0,1800);delete saved.media}
     })
    }
   }
@@ -297,9 +297,10 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    if(!claim('customer-in:'+ref))return
    const rows=read()
    let row=rows.find(r=>r.key===key)
-   const attachment=!raw&&['audio','image'].includes(kind)&&row?.record&&!row.quote&&!row.proposed&&!row.hold&&
-    !row.bookings?.length&&/^\d{1,32}$/.test(m[kind]?.id)&&!m[kind].caption
-   const tag=raw?triage(raw,!!row?.record||!!row?.quote||row?.pending||!!row?.working):attachment?'Enquiry':'Attachment for review'
+   const caption=String(m[kind]?.caption||'').trim()
+   const attachment=!raw&&['audio','image','video'].includes(kind)&&!row?.quote&&!row?.proposed&&!row?.hold&&
+    !row?.bookings?.length&&/^\d{1,32}$/.test(m[kind]?.id)&&caption.length<=500&&!privateFields.test(caption)&&!bookingIntent(caption,true)
+   const tag=raw?triage(raw,!!row?.record||!!row?.quote||row?.pending||!!row?.working):attachment?(caption&&attention.includes(triage(caption,true))?triage(caption,true):'Enquiry'):'Attachment for review'
    if(!row&&tag==='Acknowledgement')return
    if(!row){
     if(rows.length>=500&&!attention.includes(tag))return
@@ -317,7 +318,7 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    row.rate.count++
    const burst=row.history.filter(m=>m.at>=clock()-60000).length
    row.rev++;row.at=clock();row.last=Math.max(row.last||0,stamp);row.latest=ref
-   const body=raw&&!privateFields.test(raw)?raw.slice(0,1800):'['+(raw?'Private information':kind)+']'
+   const body=raw&&!privateFields.test(raw)?raw.slice(0,1800):attachment?'['+kind+'] '+caption:'['+(raw?'Private information':kind)+']'
    row.history=[...row.history,{body,ref,at:stamp}].slice(-14)
    if(attachment)row.history.at(-1).media={type:kind,id:m[kind].id}
    if(row.ackPending){row.ackPending=false;row.hold=true;change(key,true,'Team requested')}
@@ -507,7 +508,7 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
      if(!current()?.admin||!ch.current()||find(r.id)?.latest!==r.latest)throw Error()
      const mid=await ch.document(uploads[i],kind,captions[i])
      update(r.id,row=>{
-      row.quote.docs[kind]={mid,status:'accepted'}
+      row.quote.docs[kind]={mid,status:'accepted',digest:hash(files[kinds.indexOf(kind)])}
       if(i===1){row.quote.sent=clock();row.quote.reply=r.latest}
      })
     }

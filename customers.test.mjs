@@ -195,13 +195,13 @@ test('Urgent handover is acknowledged once, assigned and never reset by another 
  assert.equal(f.sent.length,2)
  assert.equal(f.row().hold,true)
 })
-test('Media counts as unconfirmed input only during a current enquiry',async t=>{
+test('First and later media are unconfirmed input, never payment',async t=>{
  const calls=[]
  const f=fixture(t,{describe:async()=>{calls.push('item');return 'A small table'},transcribe:async()=>{calls.push('voice');return 'I have paid'},ai:async ctx=>({...answer,quoteReady:false,reply:ctx.incoming.body.includes('table')?'Can you confirm the table?':'Which day would you prefer?'})})
  await f.enable()
  await f.inbound('',other,{type:'image',image:{id:'23'}})
- assert.equal(f.row(other).hold,true)
- assert.deepEqual(calls,[])
+ assert.equal(f.sent.at(-1).text.body,'Can you confirm the table?')
+ assert.deepEqual(calls.splice(0),['item'])
  await f.inbound('I need a removal quote')
  await f.inbound('',sender,{type:'image',image:{id:'42'}})
  assert.deepEqual(calls,['item'])
@@ -419,4 +419,12 @@ test('Both customer PDFs keep the reference in the header above the crew and pri
   assert.ok(pdf.includes('22 -217 Td <'+crew)||pdf.includes('22 -242 Td <'+crew))
   assert.ok(!pdf.includes(Buffer.from('PRIVATE AI TEST').toString('hex')))
  }
+})
+test('Captioned video can start an enquiry but cannot approve or issue a quote',async t=>{
+ const f=fixture(t,{watch:async id=>id==='88'?'possible desk':'',ai:async ctx=>({...answer,quoteReady:true,reply:ctx.incoming.body.includes('possible desk')&&ctx.incoming.body.includes('office')?'Is this desk included?':'Which day?'})})
+ await f.enable()
+ await f.inbound('',sender,{type:'video',video:{id:'88',caption:'office'}})
+ assert.equal(f.sent.at(-1).text.body,'Is this desk included?')
+ assert.equal(f.row().quote,undefined)
+ assert.equal(f.list().bookings.length,0)
 })

@@ -1,3 +1,4 @@
+import {full,movesURL,reviewURL} from './driver.js'
 import {createHash,createHmac,timingSafeEqual} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex')
@@ -14,8 +15,19 @@ export function approvals(db,c,sync){
  if(!cal.fresh||j.day<cal.start||j.day>=cal.end||cal.busy.some(([van,a,b])=>van===j.van&&a<j.day+'T'+j.end&&b>j.day+'T'+j.start))throw Error('Check fresh availability and any conflicting calendar entries.')
  if(data.done||!j.sign||['name','invoice','total','paid','deposit','depositDate','phone'].some(k=>data[k]!==j[k]))throw Error('Review changed job details or signing link.')
  const month=new Date(j.day).toLocaleDateString('en-GB',{month:'short',year:'2-digit',timeZone:'UTC'})
- const events=j.events.map(e=>({...e,description:e.kind==='Returning Home'?'':'<b>'+[(j.requestId?'Job Confirmation Form – Customer signature · ':'')+j.sign,j.name+' · +'+j.phone,'£'+(j.total/100).toFixed(2)+' · £'+((j.total-j.paid)/100).toFixed(2)+' remaining · '+j.method,e.kind==='Collection'?j.items:'',e.address,e.location].filter(Boolean).map(esc).join('<br><br>')+'</b>'}))
- const row=[j.day,'Private',j.invoice,j.name,'WhatsApp','From '+events[0].location+' to '+events[1].location+'\nItems: '+j.inventory,Number(j.crew),'','',j.depositDate,j.deposit/100,'',j.total/100,j.paid/100]
+ const events=j.events.map(e=>{
+  if(e.kind==='Returning Home')return {...e,description:''}
+  const location=full(e.kind==='Collection'?j.from:j.to)
+  const anchor=(url,label)=>'<a href="'+esc(url).replaceAll('"','&quot;')+'">'+esc(label)+'</a>'
+  const key=encodeURIComponent(j.requestId||id)
+  const details=[esc(location),anchor(j.sign,'Job Confirmation Form – Customer signature'),
+   esc(j.name+' · +'+j.phone),esc('£'+(j.total/100).toFixed(2)+' · £'+((j.total-j.paid)/100).toFixed(2)+' remaining'+(j.method==='Unspecified'?'':' · '+j.method)),
+   anchor(movesURL+'#inventory-'+key,'Inventory checklist'),!j.requestId&&j.items&&anchor(j.items,'Original inventory'),
+   j.quoteId&&anchor(movesURL+'#quote-'+key,j.tier+' quotation PDF'),
+   anchor(movesURL+'#review','Show Google review QR code after delivery'),anchor(reviewURL,'Share Google review link')]
+  return {...e,location,description:details.filter(Boolean).join('<br><br>')}
+ })
+ const row=[j.day,'Private',j.invoice,j.name,'WhatsApp','From '+j.events[0].location+' to '+j.events[1].location+'\nItems: '+j.inventory,Number(j.crew),'','',j.depositDate,j.deposit/100,'',j.total/100,j.paid/100]
  return {day:j.day,van:j.van,start:j.start,end:j.end,invoice:j.invoice,depositDate:j.depositDate,month,events,row,tier:j.tier}
  }
  const connected=()=>!!one('SELECT n FROM nonce23 WHERE at>?',Date.now()-720000)

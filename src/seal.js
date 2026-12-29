@@ -1,7 +1,23 @@
+import {postcode} from './driver.js'
 import {createCipheriv,createDecipheriv,createHmac,createHash,randomBytes} from 'node:crypto'
 const host='https://docuseal.vanooo.co.uk'
 const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex')
-const fields=['name','day','from','to','inventory','tier','crew','invoice','total','deposit','paid','balance','phone','arrival','method']
+const fields=['name','day','from','to','inventory','tier','crew','invoice','total','deposit','paid','balance','phone','arrival','method','fromPostcode','toPostcode']
+export function sealValues(tpl,map,j){
+ const data={...j,phone:'+'+j.phone,balance:(j.total-j.paid)/100,total:j.total/100,paid:j.paid/100,deposit:j.deposit/100,fromPostcode:postcode(j.from),toPostcode:postcode(j.to)}
+ const values={}
+ for(const f of tpl.fields){
+  if(!['text','phone','number'].includes(f.type)||!f.name)continue
+  const label=f.name.toLowerCase().replace(/[^a-z]/g,'')
+  let key=map[f.name]
+  if(/zip|postcode|postalcode/.test(label)){
+   if(/collect|pickup|origin|from/.test(label))key='fromPostcode'
+   else if(/deliver|drop|destination|^to/.test(label))key='toPostcode'
+  }
+  if(fields.includes(key)&&data[key]!=null&&data[key]!=='')values[f.name]=String(data[key])
+ }
+ return values
+}
 export function seal(db,c){
  db.exec('CREATE TABLE IF NOT EXISTS sealConfig23(id INTEGER PRIMARY KEY,data TEXT); CREATE TABLE IF NOT EXISTS sealLog23(id TEXT PRIMARY KEY,actor TEXT,at INTEGER,state TEXT)')
  const key=createHmac('sha256',c.APP_SECRET||'').update('seal-config-23').digest()
@@ -17,8 +33,8 @@ export function seal(db,c){
  dec.setAuthTag(b.subarray(12,28))
  return JSON.parse(Buffer.concat([dec.update(b.subarray(28)),dec.final()]))
  }
- async function request(token,path,data){
- const res=await (c.sealFetch||fetch)(host+'/api/'+path,{redirect:'error',signal:AbortSignal.timeout(8500),method:data?'POST':'GET',headers:{'X-Auth-Token':token,'Content-Type':'application/json'},body:data?JSON.stringify(data):undefined})
+ async function request(token,path,data,method=data?'POST':'GET'){
+ const res=await (c.sealFetch||fetch)(host+'/api/'+path,{redirect:'error',signal:AbortSignal.timeout(8500),method,headers:{'X-Auth-Token':token,'Content-Type':'application/json'},body:data?JSON.stringify(data):undefined})
  if(!res.ok)throw Error()
  return res.json()
  }
@@ -46,15 +62,32 @@ export function seal(db,c){
  const id=String(x.id),trip=db.prepare('SELECT details FROM trips JOIN bookings22 USING(id) WHERE id=?').get(id)
  if(!trip)return fail('Select a verified booking.')
  const j=JSON.parse(trip.details)
- if(j.sign||db.prepare('SELECT id FROM sealLog23 WHERE id=?').get(id))return fail('Check the existing link or submission before retrying.')
- const data={...j,phone:'+'+j.phone,balance:(j.total-j.paid)/100,total:j.total/100,paid:j.paid/100,deposit:j.deposit/100}
- const values=Object.fromEntries(Object.entries(cfg.map).map(([k,v])=>[k,String(data[v])]))
- const body={template_id:cfg.id,send_email:false,send_sms:false,submitters:[{name:j.name,phone:data.phone,role:cfg.role,external_id:id,values,send_email:false,send_sms:false}]}
+ const repair=['sealCheck','sealFill'].includes(x.action)
+ if(repair&&(!u.admin||!j.sign))return send(403,{})
+ if(!repair&&(j.sign||db.prepare('SELECT id FROM sealLog23 WHERE id=?').get(id)))return fail('Check the existing link or submission before retrying.')
+ const tpl=await request(cfg.token,'templates/'+cfg.id)
+ if(tpl.updated_at!==cfg.version||tpl.id!==cfg.id||!current()||load()?.token!==cfg.token||db.prepare('SELECT details FROM trips WHERE id=?').get(id)?.details!==trip.details)return fail('Template or booking changed. Review again.')
+ const values=sealValues(tpl,cfg.map,j)
+ if(repair){
+  const result=await request(cfg.token,'submitters?external_id='+encodeURIComponent(id))
+  const sub=result.data?.find(a=>a.external_id===id&&(a.embed_src===j.sign||host+'/s/'+a.slug===j.sign))
+  if(!sub||!Number.isSafeInteger(sub.id))return fail('No matching DocuSeal recipient.')
+  const path='submitters/'+sub.id,who=await request(cfg.token,path)
+  if(who.completed_at||who.declined_at||!['opened','sent','pending','awaiting'].includes(who.status)||who.external_id!==id||who.phone?.replace(/[^0-9]/g,'')!==j.phone||!current()?.admin)return fail('Only a matching unsigned form can be filled.')
+  const existing=Object.fromEntries(who.values.map(v=>[v.field,v.value]))
+  const missing=Object.fromEntries(Object.entries(values).filter(([k])=>existing[k]==null||existing[k]===''))
+  const hash=digest([id,who.id,missing,existing])
+  if(x.action==='sealCheck')return ok({missing,hash,names:tpl.fields.map(f=>f.name)})
+  if(x.hash!==hash||!Object.keys(missing).length||db.prepare('SELECT details FROM trips WHERE id=?').get(id)?.details!==trip.details)return fail('Check the form again.')
+  await request(cfg.token,path,{values:missing,send_email:false,send_sms:false},'PUT')
+  const check=await request(cfg.token,path)
+  if(!Object.entries(missing).every(([k,v])=>check.values?.some(a=>a.field===k&&String(a.value)===v)))return fail('Check saved fields in DocuSeal.')
+  return ok({ok:true})
+ }
+ const body={template_id:cfg.id,send_email:false,send_sms:false,submitters:[{name:j.name,phone:"+"+j.phone,role:cfg.role,external_id:id,values,send_email:false,send_sms:false}]}
  const hash=digest([body,trip.details,cfg.version])
  if(x.action==='sealPreview')return ok({values,hash,name:cfg.name})
  if(x.action!=='sealApprove'||x.approve!==true||x.hash!==hash)return fail('Review the new preview first.')
- const tpl=await request(cfg.token,'templates/'+cfg.id)
- if(tpl.updated_at!==cfg.version||tpl.id!==cfg.id||!current()||load()?.token!==cfg.token||db.prepare('SELECT details FROM trips WHERE id=?').get(id)?.details!==trip.details)return fail('Template or booking changed. Review again.')
  db.prepare('INSERT INTO sealLog23 VALUES(?,?,?,?)').run(id,u.name,Date.now(),'Check DocuSeal')
  submitted=true
  const result=await request(cfg.token,'submissions',body)

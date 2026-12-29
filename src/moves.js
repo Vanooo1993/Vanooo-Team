@@ -1,3 +1,4 @@
+import {checks,savedPDF,full} from './driver.js'
 import {bookingChat} from './booking-chat.js'
 import {deposit} from './deposit.js'
 import {seal} from './seal.js'
@@ -66,7 +67,19 @@ export function moves(db,access,c={}){
  return async function(req,res,path,key,send){
   if(req.method==='GET'){
    if(path==='/control/moves'&&!access(key)) {res.writeHead(302,{Location:'/control/','Cache-Control':'no-store'});return res.end()}
-   res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex','Content-Security-Policy':"default-src 'none'; frame-src https://www.openstreetmap.org; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"})
+   const quote=new URL(req.url||path,'https://localhost').searchParams.get('quote')
+   if(path==='/control/moves'&&quote){
+    if(!access(key)?.name||!/^[a-f0-9-]{36}$/.test(quote))return send(403,{})
+    const row=one("SELECT * FROM trips WHERE day>=? AND json_extract(details,'$.requestId')=?",todayUK(),quote)
+    try{
+     const j=JSON.parse(row.details),pdf=JSON.parse(row.notices).pdf||savedPDF(db,j)
+     if(!pdf||!j.quoteId||!['Standard','Affordable'].includes(j.tier))throw Error()
+     run("UPDATE trips SET notices=json_set(notices,'$.pdf',?) WHERE id=? AND json_extract(notices,'$.pdf') IS NULL",pdf,row.id)
+     res.writeHead(200,{'Content-Type':'application/pdf','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Disposition':'inline; filename="Vanooo-'+j.tier+'.pdf"'})
+     return res.end(Buffer.from(pdf,'base64'))
+    }catch{return send(404,'The agreed PDF is unavailable. Check the original WhatsApp document.',true)}
+   }
+   res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex','Content-Security-Policy':"default-src 'none'; img-src data:; frame-src https://www.openstreetmap.org; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"})
    return res.end(path==='/control/moves'?teamPage:html)
   }
   if(req.method!=='POST'||req.headers.origin!=='https://pristine-blueviolet-manatee-98.hostingersite.com'||req.headers['x-vanooo']!=='control')return send(403,{})
@@ -93,8 +106,8 @@ export function moves(db,access,c={}){
   if(['depositPreview','depositSend'].includes(x.action))return deposit(x,c,c.inbox.bookings,()=>access(key),send)
   if(['preview22','confirm22','requestPreview','requestApprove','requestClose','requestLoad'].includes(x.action))return confirm(x,u,day,send)
   if(x.action==='list'){
-   const jobs=db.prepare('SELECT * FROM trips WHERE day>=? ORDER BY day').all(day).map(r=>({
-    ...JSON.parse(r.details),external:c.writer?.status(r.id),done:!!one("SELECT id FROM work WHERE id=? AND json_extract(data,'$.done')=1",r.id),test:armed.has(r.id),id:r.id,active:r.until>now,mine:r.device===key,fix:fresh(r,now),eta:r.eta,notices:JSON.parse(r.notices)
+   const jobs=db.prepare("SELECT id,details,until,device,fix,eta,json_remove(notices,'$.pdf') notices FROM trips WHERE day>=? ORDER BY day").all(day).map(r=>({
+    ...JSON.parse(r.details),canRepair:!!u.admin,checklist:checks(JSON.parse(r.details).inventory),locations:JSON.parse(r.details).events?.map(e=>e.address?full(e.address+', '+e.location):e.location),external:c.writer?.status(r.id),done:!!one("SELECT id FROM work WHERE id=? AND json_extract(data,'$.done')=1",r.id),test:armed.has(r.id),id:r.id,active:r.until>now,mine:r.device===key,fix:fresh(r,now),eta:r.eta,notices:JSON.parse(r.notices)
    }))
    return send(200,{jobs,day,driver:driver(u),pending:c.inbox?.bookings?.count()})
   }
@@ -122,6 +135,12 @@ export function moves(db,access,c={}){
   const r=one('SELECT * FROM trips WHERE id=?',x.id)
   if(!r)return send(404,{})
   const j=JSON.parse(r.details)
+  if(x.action==='tick'){
+   if(!u.name||r.day<day||typeof x.checked!=='boolean'||!Number.isInteger(x.index)||checks(j.inventory)[x.index]!==x.label||!x.label)return send(409,{})
+   if(one("SELECT id FROM work WHERE id=? AND json_extract(data,'$.done')=1",r.id))return error('Job completed.')
+   run("UPDATE trips SET notices=json_set(notices,?,?) WHERE id=?",'$.ticks.i'+x.index,Number(x.checked),r.id)
+   return send(200,{ok:true})
+  }
   if(x.action==='stop'){armed.delete(r.id);stop(r.id);return send(200,{})}
   if(j.events&&x.action==='remove')return error('Linked booking. Review the invoice and schedule before cancellation.')
   if(x.action==='remove'&&(u.admin||j.by===u.name)){run('DELETE FROM trips WHERE id=?',r.id);return send(200,{})}

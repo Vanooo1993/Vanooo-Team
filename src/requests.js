@@ -114,7 +114,7 @@ export function requests({db,store,tx,owner,source,now=Date.now}){
   if(j.paid<j.deposit||j.phone!==owner)throw Error('Verify the payment and recipient.')
   if(db.prepare("SELECT id FROM trips WHERE json_extract(details,'$.quoteId')=?").get(r.quoteId))throw Error('Quotation already booked.')
   j.requestId=r.id;j.quoteId=r.quoteId;j.quoteRev=r.quoteRev;j.checkedBy=r.by;j.checkedAt=r.checkedAt
-  j.message+='\nAccess · '+r.access+'\n'+(r.extras?'Additional services · '+r.extras+'\n':'')+'Please let us know in advance if anything changes. Up to 20 metres of walking distance is included. Extra charges may apply for access restrictions or changes to the inventory.'
+  j.access=r.access;j.extras=r.extras
  }
  function approve(x,u,j){
   const {r,form,q}=load(x)
