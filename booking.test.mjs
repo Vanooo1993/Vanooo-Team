@@ -138,3 +138,68 @@ test('A private draft can alert staff but only a delivered pair unlocks the book
  assert.equal(desk.load(x).form.total,'320.00')
  assert.equal(desk.list()[0].choices[0].delivered,true)
 })
+
+import {bookingChat,details} from './src/booking-chat.js'
+test('Direct Reviews checks the private quote, collects details, requires verified funds and exports once',async t=>{
+ const {db,desk,user,cal,sync}=fixture(t)
+ db.exec('DELETE FROM priceSends')
+ db.exec("UPDATE testQuotes SET refs=json_set(refs,'$.inputs.toBase',90,'$.inputs.toPickup',18)")
+ desk.capture({body:'Please book it',ref:'one',job:'test'})
+ const sent=[],actions=[]
+ t.mock.method(globalThis,'fetch',async(url,x)=>{
+  assert.match(url,/graph.facebook.com/)
+  const m=JSON.parse(x.body)
+  assert.equal(m.to,desk.owner)
+  sent.push(m.text.body)
+  return {ok:true,json:async()=>({messages:[{id:'mock'+sent.length}]})}
+ })
+ const reply=(x,u,send)=>{actions.push(x.action);return send(200,{hash:'mock'})}
+ const c={inbox:{bookings:desk,enabled:()=>true},sync,WA_PILOT_TOKEN:'fixture',writer:{action:reply,status:()=>({state:'Approved'})}}
+ const chat=bookingChat(db,c,booking(db,c,operations(db)),reply)
+ const current=()=>user
+ const call=(action,extra={})=>{
+  const r=desk.list()[0]
+  return chat.action({action,requestId:r?.id,requestRev:r?.rev,tier:'Standard',quoteId:'test',quoteRev:7,...extra},user,'2032-01-01',(s,v)=>({...v,s}),current)
+ }
+ let preview=await call('quickPreview')
+ assert.equal(preview.s,200,preview.message)
+ assert.match(preview.summary,/07:00–/)
+ assert.match(preview.summary,/07:30–10:30/)
+ cal.busy=[['Transit','2032-01-03T07:00','2032-01-03T10:00']]
+ const approve=()=>call('quickApprove',{approve:true,proof:preview.proof})
+ assert.equal((await approve()).s,409)
+ cal.busy=[]
+ assert.equal((await approve()).s,200)
+ assert.equal((await approve()).s,409)
+ assert.equal(sent.length,1)
+ desk.receipt('mock1','delivered')
+ assert.equal(desk.list()[0].quick.delivery,'delivered')
+ const inbound=s=>chat.incoming(s,()=>true,'mock-in')
+ assert.match(await inbound('YES'),/full billing name/)
+ assert.match(await inbound('Example Person\n5 Test Lane NR1 1AA\n4 Test Road ZZ1 1ZZ'),/full delivery address/)
+ assert.match(await inbound('4 Test Road CB1 2AB'),/reply YES/)
+ assert.match(await inbound('YES'),/check the invoice status/)
+ const r=desk.list()[0]
+ assert.ok(r.plan)
+ assert.equal(r.dispatch,undefined)
+ assert.equal((await call('quickVerify')).s,409)
+ desk.reserve({requestId:r.id,requestRev:r.rev},user)
+ desk.accepted(r.id,'mock2')
+ await inbound('I paid')
+ assert.equal(desk.list()[0].reported,true)
+ const funds={paymentVerified:true,invoice:r.plan.invoice,amount:r.plan.deposit}
+ assert.equal((await call('quickVerify',{...funds,amount:'1'})).s,409)
+ cal.busy=[['Transit','2032-01-03T07:00','2032-01-03T10:00']]
+ assert.equal((await call('quickVerify',funds)).s,409)
+ assert.equal(db.prepare('SELECT count(*) n FROM trips').get().n,0)
+ cal.busy=[]
+ const saved=await call('quickVerify',funds)
+ assert.equal(saved.s,200,saved.message)
+ assert.equal((await call('quickVerify',funds)).s,409)
+ assert.deepEqual(actions,['sealPreview','sealApprove','writerPreview','writerApprove'])
+ assert.equal(sent.length,2)
+ assert.match(sent[1],/07:30–10:30/)
+ assert.match(chat.notices()[0],/Confirmed in Team/)
+ assert.equal(desk.list().length,0)
+ assert.equal(details({fromQuote:'NR1 1AA'},'NR1 1AA').from,undefined)
+})

@@ -613,14 +613,15 @@ $('submitReview').onclick=async()=>{
  $('submitReview').disabled=false
 }
 let bookingSignature=''
-function showBookings(rows){
- const root=$('bookingRequests'),signature=JSON.stringify(rows)
+function showBookings(rows,notices=[]){
+ const root=$('bookingRequests'),signature=JSON.stringify([rows,notices])
  if(bookingSignature===signature)return
  bookingSignature=signature
  root.replaceChildren()
  const note=(parent,tag,text)=>{
   const el=document.createElement(tag);el.textContent=text;parent.append(el);return el
  }
+ for(const message of notices)note(root,'p',message)
  if(!rows){note(root,'p','Booking requests unavailable. Check the private chat.');return}
  if(!rows.length)return
  note(root,'h2','Booking requests · '+rows.length)
@@ -628,7 +629,7 @@ function showBookings(rows){
   const card=note(root,'section','')
   card.className='estimateCard';card.style.borderLeft='5px solid var(--brand)'
   const id={requestId:r.id,requestRev:r.rev}
-  note(card,'strong',r.conflict?'Service changed · reconcile with customer':r.reported?'Payment reported · verify receipt':r.plan?'Awaiting deposit':'Waiting for team review')
+  note(card,'strong',r.conflict?'Service changed · reconcile with customer':r.reported?'Payment reported · verify receipt':r.plan?'Awaiting deposit':r.quick?'Waiting for WhatsApp details':'Waiting for team review')
   note(card,'small','Private WhatsApp · '+new Date(r.at).toLocaleString('en-GB',{timeZone:'Europe/London'}))
   note(card,'p',r.text)
   if(r.conflict)continue
@@ -639,28 +640,56 @@ function showBookings(rows){
     location.assign('/control/moves#booking-review')
    }
   }
-  if(r.plan){
+  const api=async data=>{
+   const res=await fetch('/control/moves',{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify({...id,...data})})
+   const reply=await res.json()
+   if(!res.ok)throw Error(reply.message||'Refresh Reviews.')
+   return reply
+  }
+  const button=(label,fn)=>{
+   const b=note(card,'button',label);b.className='primary'
+   b.onclick=async()=>{
+    b.disabled=true
+    try{const reply=await fn();if(reply)alert(reply.message)}
+    catch(e){alert(e.message)}
+    finally{b.disabled=false;await request()}
+   }
+  }
+  if(r.quick){
+   const d=r.quick
+   note(card,'p',d.day+' · '+d.inventory+' · '+d.window+' · '+d.tier+' £'+d.total+' · Deposit £'+d.deposit)
+   note(card,'small','Details request · '+d.delivery+' · '+d.by)
+   if(r.plan){
+    const p=r.plan
+    note(card,'p',p.invoice+' · '+p.name+' · '+(r.dispatch||'Invoice paused')+' '+(r.delivery||''))
+    if(!r.dispatch&&!r.reported)button('Send deposit invoice',()=>confirm('Send this invoice with the approved payment instructions to private WhatsApp?')&&api({action:'quickInvoice',approve:true}))
+    if(r.dispatch==='Invoice accepted by WhatsApp')button('Verify deposit',()=>{
+     if(confirm('Have you checked the payment record and verified £'+p.deposit+' received today for '+p.invoice+'? This confirms the booking, sends WhatsApp confirmation, creates the signature link and submits the calendar and sheet.'))return api({action:'quickVerify',paymentVerified:true,amount:p.deposit,invoice:p.invoice})
+    })
+    continue
+   }
+   note(card,'p',d.confirmed?'Check the schedule and invoice before proceeding.':'Reply in the private WhatsApp chat and confirm the billing details there. The date is not reserved yet.')
+  }else if(r.plan){
    note(card,'p',r.plan.day+' · '+r.tier+' £'+r.plan.total+' · Deposit £'+r.plan.deposit+' · Checked by '+r.by)
    open('Review payment & finish booking',{})
    continue
-  }
-  if(!r.choices.length)note(card,'p','Match this request to a delivered quotation. Check the chat and send a current quotation before taking a deposit.')
-  for(const q of r.choices){
-   note(card,'h3',(q.day||q.window)+' · '+q.inventory)
-   note(card,'p',q.from+' → '+q.to)
-   note(card,'small',[q.access,q.crew,q.extras].filter(Boolean).join(' · '))
-   if(!q.delivered){
-    note(card,'p','Awaiting quotation delivery · Standard £'+q.standard+' · Affordable £'+q.affordable)
-    note(card,'small','Check the price and availability. The owner must approve and send both PDFs. Confirm the customer’s choice before taking a deposit.')
-    continue
-   }
-   if(!r.tier)note(card,'p','Confirm the customer’s choice before proceeding.')
-   if(q.day&&q.day<new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/London'})){
-    note(card,'p','This date has passed. Agree a new date and update the quotation.')
-    continue
-   }
-   for(const tier of r.tier?[r.tier]:['Standard','Affordable']){
-    open('Review '+tier+' · £'+q[tier.toLowerCase()],{tier,quoteId:q.id,quoteRev:q.rev})
+  }else{
+   if(!r.choices.length)note(card,'p','Check the current quotation and sender in the chat.')
+   for(const q of r.choices){
+    note(card,'h3',(q.day||q.window)+' · '+q.inventory)
+    note(card,'p',q.from+' → '+q.to)
+    note(card,'small',[q.access,q.crew,q.extras].filter(Boolean).join(' · '))
+    if(r.reported){note(card,'p','Reconcile the reported payment before issuing an invoice.');continue}
+    const select=note(card,'select','')
+    select.setAttribute('aria-label','Customer’s chosen quotation')
+    if(!r.tier)select.add(new Option('Choose the agreed option',''))
+    for(const tier of r.tier?[r.tier]:['Standard','Affordable'])select.add(new Option(tier+' · £'+q[tier.toLowerCase()],tier))
+    button('Confirm booking',async()=>{
+     if(!select.value)throw Error('Select the customer’s agreed option.')
+     const choice={tier:select.value,quoteId:q.id,quoteRev:q.rev}
+     const view=await api({...choice,action:'quickPreview'})
+     if(confirm(view.summary+'\n\nConfirm crew and availability, ask for details in WhatsApp and send the invoice after the customer confirms? Booking waits for verified payment.'))return api({...choice,action:'quickApprove',proof:view.proof,approve:true})
+    })
    }
   }
   if(!r.reported)note(card,'button','Close request').onclick=async()=>{
@@ -674,7 +703,7 @@ function showBookings(rows){
  }
 }
 function showReviews(d){
- showBookings(d.bookings)
+ showBookings(d.bookings,d.bookingNotices)
  const pending=d.reviews.filter(r=>r.state==='Review requested').length+(d.bookings?.length||0)
  $('badge').hidden=!pending;$('badge').textContent=pending
  $('relink').hidden=d.named;$('tools').hidden=!d.named

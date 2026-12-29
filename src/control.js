@@ -109,6 +109,8 @@ export function controls(c,root=tmpdir()){
  let copies,liveBot
  const queue=pricing(c,{db,get,run,access:review.access,owner,services:c.quoteServices||quotationServices(c)})
  const inbox=reception(db,queue)
+ inbox.own=mid=>claim('out:'+mid)
+ inbox.enabled=()=>!!permit(Date.now()/1000,owner)
  inbox.schedule=schedule(db,sync)
  if(c.APP_SECRET)inbox.bookings=requests({db,tx,owner,store:memory(dir,c,'booking-requests')})
  const trips=moves(db,review.access,{...c,sync,writer,inbox,botStatus:()=>liveBot?.status(),reserve:()=>liveBot?.reserveTest(),backup:()=>({...copies?.status(),persistent})})
@@ -203,11 +205,11 @@ export function controls(c,root=tmpdir()){
  const testers=new Set(Object.keys(c.team||{}).filter(isTester).map(scope))
  for(const guest of guests)if(isGuest(guest))testers.add(scope(guest))
  for(const chat of chats)chat.tester=testers.has(chat.k)
- let bookings=[]
+ let bookings=[],bookingNotices=[]
  if(review.access(key)&&inbox.bookings){
-  try{bookings=inbox.bookings.list()}catch{bookings=null}
+  try{bookings=inbox.bookings.list();bookingNotices=inbox.bookingChat?.notices()||[]}catch{bookings=null}
  }
- send(200,{...status(),bookings,pricing:queue.list(key),reviews:review.list(key),quoteReady:!c.quoteToken||!!c.quoteToken(),named:!!review.access(key),actor,staff:staff(),chats,found,shared:sharedEnabled(),canRestart:ownerBrowser(key),events:db.prepare('SELECT id,at,action FROM events ORDER BY id DESC LIMIT 6').all(),delivery:bot.status(),answer:bot.details().answer})
+ send(200,{...status(),bookings,bookingNotices,pricing:queue.list(key),reviews:review.list(key),quoteReady:!c.quoteToken||!!c.quoteToken(),named:!!review.access(key),actor,staff:staff(),chats,found,shared:sharedEnabled(),canRestart:ownerBrowser(key),events:db.prepare('SELECT id,at,action FROM events ORDER BY id DESC LIMIT 6').all(),delivery:bot.status(),answer:bot.details().answer})
  }
  const testStatus=()=>{
   const staff=Object.keys(c.team||{}).filter(n=>isTester(n)&&n!==owner)
