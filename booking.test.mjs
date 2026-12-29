@@ -244,11 +244,11 @@ test('Google writer reconciles only exact events, retries without duplicating in
  const blank=()=>Array(14).fill('')
  const target={isBlank:()=>!saved,canEdit:()=>true,getCell:()=>({setNumberFormat(){}}),getRow:()=>4,getValues:()=>[saved],
   setValues:([row])=>{assert.equal(saved,null);writes++;saved=row;if(loseResponse){loseResponse=false;throw Error('connection')}}}
- const sheet={getMaxRows:()=>10,getRange:(r,c,h)=>r===1?{getDisplayValues:()=>[header]}:h===7?{getDisplayValues:()=>[(saved||blank()).map(String)],getFormulas:()=>[blank()]}:target}
+ const sheet={getParent:()=>({getSpreadsheetTimeZone:()=>''}),getMaxRows:()=>10,getRange:(r,c,h)=>r===1?{getDisplayValues:()=>[header]}:h===7?{getDisplayValues:()=>[(saved||blank()).map(String)],getFormulas:()=>[blank()]}:target}
  const cal={getEvents:()=>events,createEvent:(title,a,b,opts)=>{
   events.push({getTitle:()=>title,getStartTime:()=>a,getEndTime:()=>b,getDescription:()=>opts.description});return {setColor(){}}
  }}
- const ctx={LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})},CalendarApp:{getCalendarById:()=>cal,EventColor:{}},SpreadsheetApp:{openById:()=>({getSheetByName:()=>sheet}),flush(){}},Utilities:{parseDate:s=>new Date(s.replace(' ','T')+':00Z'),sleep(){}},console:{error(){}}}
+ const ctx={LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})},CalendarApp:{getCalendarById:()=>cal,EventColor:{}},SpreadsheetApp:{openById:()=>({getSheetByName:()=>sheet}),flush(){}},Utilities:{parseDate:s=>new Date(s.replace(' ','T')+':00Z'),formatDate:(d,z)=>{if(z!=='Etc/GMT')throw Error('Invalid timeZone');return d.toISOString().slice(0,10)},sleep(){}},console:{error(){}}}
  vm.runInNewContext(code,ctx)
  ctx.postTeam=({op,stage})=>{
   if(op==='report')reports.push(stage)
@@ -258,6 +258,9 @@ test('Google writer reconciles only exact events, retries without duplicating in
  ctx.approvedMoves()
  assert.equal(reports.pop(),'Google saved')
  assert.equal(events.length,3);assert.equal(writes,1)
+ // Range.getValues returns native Date objects for formatted serial date cells.
+ for(const i of [0,9])saved[i]=new Date((saved[i]-25569)*86400000)
+ ctx.Date=Date
  repair=true;ctx.approvedMoves()
  assert.equal(reports.pop(),'Google saved');assert.equal(writes,1)
  saved[12]=250;ctx.approvedMoves()
