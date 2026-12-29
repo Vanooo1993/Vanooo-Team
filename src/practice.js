@@ -49,7 +49,7 @@ export function practice(c,authorised,queue){
    const ready=output.quoteReady===true&&!output.silent&&complete(result.record)
    if(ready){
     try{
-     const p=estimate(result.record,output.metrics),id=randomUUID(),refs=JSON.stringify(p)
+     const p=estimate(result.record,output.metrics),id=randomUUID(),refs=JSON.stringify({...p,whatsappSender:null})
      pair={id,refs,files:documents(result.record,p),view:{id,session:true,move:JSON.stringify(result.record),refs}}
     }catch{pair={view:{error:true}}}
    }

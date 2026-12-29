@@ -7,9 +7,10 @@ import {request} from './check.js'
 import {readGuide} from './knowledge.js'
 
 const postcode=/\b[A-Z]{1,2}\d[A-Z0-9]?\s*\d[A-Z]{2}\b/i
-export function quoteContact(move){
+export function quoteContact(move,sender){
  const name=[move.customerName,move.customer?.name,move.name].find(v=>typeof v==='string'&&v.trim()&&!/^(?:unknown|customer|not (?:provided|specified|known|available)|none|tbc|n\/?a|-)$/i.test(v.trim()))
  if(name)return name.trim().slice(0,80)
+ if(typeof sender==='string'&&/^[1-9]\d{6,14}$/.test(sender))return '+'+sender
  const phone=[move.customerPhone,move.customer?.phone,move.phone].find(v=>typeof v==='string'&&/^\+?[\d() .-]+$/.test(v.trim())&&/^\d{7,15}$/.test(v.replace(/\D/g,'')))
  return phone?.trim()||''
 }
@@ -71,8 +72,10 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
   checks.retry()
   const rows=checks.recent.all()
   return db.prepare('SELECT id,rev,updated,move,refs,(SELECT state FROM priceSends s WHERE s.id=t.id AND s.rev=t.rev) AS delivery FROM testQuotes t ORDER BY updated DESC LIMIT 30').all().map(withJourney).map(row=>{
-   row.contact=quoteContact(JSON.parse(row.move))
-   row.comparison=checks.compare(JSON.parse(row.refs||'null'),row.display,rows)
+   const refs=JSON.parse(row.refs||'null')
+   row.contact=quoteContact(JSON.parse(row.move),refs?.whatsappSender)
+   row.canLinkSender=!!refs?.engine&&!Object.hasOwn(refs,'whatsappSender')&&!row.contact
+   row.comparison=checks.compare(refs,row.display,rows)
    return row
   })
  }
@@ -210,9 +213,21 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents})
    }catch{return send(400,{error:'Check the route, quantities, floors and volume.'})}
   }
   purge()
-  const m=path.match(/^\/control\/pricing\/([a-f0-9-]{36})\/(\d+)\/(standard|affordable|check|approve-send)$/)
+  const m=path.match(/^\/control\/pricing\/([a-f0-9-]{36})\/(\d+)\/(standard|affordable|check|approve-send|link-sender)$/)
   if(!m)return send(404,{})
   const [,id,version,action]=m,rev=Number(version)
+  // For owner-confirmed WhatsApp drafts saved before source tracking. Leave
+  // dates, expiry, revisions, PDFs, approval history and recipients untouched.
+  if(action==='link-sender'){
+   let confirmation
+   try{confirmation=await payload(req)}catch{return send(400,{})}
+   if(!current()||!owner)return send(403,{})
+   if(confirmation?.privateWhatsApp!==true||Object.keys(confirmation).length!==1)return send(400,{})
+   const row=status(id),refs=JSON.parse(row?.refs||'null')
+   if(!refs?.engine||row.rev!==rev||Object.hasOwn(refs,'whatsappSender')||quoteContact(JSON.parse(row.move)))return send(409,{})
+   const changed=run("UPDATE testQuotes SET refs=json_set(refs,'$.whatsappSender',?) WHERE id=? AND rev=? AND json_type(refs,'$.whatsappSender') IS NULL",owner,id,rev)
+   return send(changed.changes?200:409,{})
+  }
   if(action==='approve-send')return approve(req,id,rev,key,send)
   if(action==='check'){
    let raw=''

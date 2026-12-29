@@ -16,10 +16,12 @@ export function reception(db,queue){
  mark(row.ref,status)
  }
  const recent=()=>db.prepare('SELECT stamp,updated,status FROM delivery22 ORDER BY stamp DESC LIMIT 6').all()
- function pair(a,result,saved){
+ function pair(a,result,saved,sender){
  const job=saved.job||randomUUID()
  if(!a.quoteReady||!complete(result.record))return job
  const p=estimate(result.record,a.metrics)
+ // Only the authenticated inbound envelope supplies the private display number.
+ p.whatsappSender=/^[1-9]\d{6,14}$/.test(sender)?sender:null
  if(p.standard.total&&p.affordable.total)queue.update(job,result.record,true,{refs:JSON.stringify(p),files:documents(result.record,p)})
  return job
  }

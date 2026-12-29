@@ -142,8 +142,30 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 #privateQuotes .quoteHeader h3{font-size:clamp(20px,4.8vw,24px);margin:0;letter-spacing:-.45px;color:white}
 #privateQuotes .quoteHeader span{display:block;font-weight:600;font-size:17px;margin-top:5px}
 #priceForm #stockFields label{margin:10px 0}
-#stockPicker,#stockCustom{width:100%;font-size:16px;margin-bottom:8px}
-#stockPicker{display:block;padding:10px;background:#fff}
+#stockGroups{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:12px 0}
+#stockGroups button{flex-direction:column;gap:7px;background:white;border:1px solid #dbd2ec;color:var(--brand);font-size:14px;line-height:1.2;min-height:92px;padding:10px 3px}
+#stockGroups svg{width:36px;height:36px;stroke:var(--purple);fill:#f1ecff;stroke-linejoin:round;stroke-linecap:round;stroke-width:1.65}
+#stockGroups button:active,#stockGroups button:focus-visible,#stockOther button:active{background:#eee9ff;border-color:var(--purple)}
+#priceForm #stockMore{background:#fff;margin:8px 0;padding:9px 12px}
+#stockOther button{display:flex;width:100%;justify-content:space-between;border:0;border-top:1px solid var(--line);border-radius:0;text-align:left;padding:10px 0}
+#stockOther button:after{content:'›';font-size:20px}
+#stockCustom{width:100%;font-size:16px;margin-bottom:8px}
+#stockListTitle{font-size:17px;font-weight:700;margin:12px 0 0}
+#stockDialog{width:min(94vw,510px);padding:0;border:0;border-radius:20px;color:var(--ink);max-height:84vh;max-height:84dvh;overscroll-behavior:contain}
+#stockDialog::backdrop{background:#1b103b88}
+#stockTop{position:sticky;top:0;background:#fff;display:flex;gap:12px;justify-content:space-between;align-items:center;padding:14px;border-bottom:1px solid var(--line)}
+#stockTop h2{font-size:20px;line-height:1.15;margin:0;color:var(--brand)}
+#stockTop small{margin-top:4px}
+#stockChoices{padding:0 14px 10px}
+#stockSearchMatches{max-height:310px;overflow:auto;overscroll-behavior:contain;margin-bottom:10px}
+.choiceLine{display:flex;align-items:center;gap:6px;min-height:64px;padding:7px 0;border-bottom:1px solid var(--line);font-weight:600;font-size:15px}
+.choiceLine>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.choiceLine small{font-size:13px;font-weight:400}
+.choiceLine button{min-width:44px;min-height:44px;padding:8px;color:var(--purple);background:#f5f2ff;border-color:#dfd6f8}
+.choiceLine button:last-child{background:var(--purple);color:white;border-color:transparent}
+.choiceLine output{min-width:19px;text-align:center}
+@media(max-width:540px){#stockGroups{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#stockGroups button{flex-direction:row;justify-content:flex-start;text-align:left;padding:8px;min-height:64px;font-size:13px}#stockGroups svg{width:29px;height:29px;flex-shrink:0}}
+@media(max-width:360px){#stockGroups button{flex-direction:column;text-align:center;justify-content:center;font-size:12px;min-height:78px}}
 #stockCustom{background:#f5f2fe;border:1px solid #ded4f5;color:var(--purple)}
 .stockLine,.serviceLine{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:10px;align-items:end;border-bottom:1px solid var(--line);padding:8px 0}
 #priceForm .stockLine label,#priceForm .serviceLine label{font-size:13px;margin:5px 0}
@@ -184,10 +206,15 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <small>Enter decimal hours (1.5 means one and a half hours). Include stops in the customer route. Enter zero for a leg that starts and ends at home.</small></details>
 <div class="calcTitle">Inventory</div>
 <div id="stockFields">
-<small>Search or browse by category. Select an item to add it, then adjust its quantity and estimated size.</small>
-<label>Find an item<input id="stockSearch" type="search" placeholder="Search beds, sofas, boxes…" maxlength="70"></label>
-<select id="stockPicker" aria-label="Inventory items"></select>
+<label>Find an item<input id="stockSearch" type="search" placeholder="Search for a sofa, wardrobe, box…" maxlength="70"></label>
+<div id="stockSearchMatches" hidden></div>
+<div id="stockBrowse">
+<small>Or choose a category to add items</small>
+<div id="stockGroups" aria-label="Popular categories"></div>
+<details id="stockMore"><summary>More categories</summary><div id="stockOther"></div></details>
+</div>
 <button type="button" id="stockCustom">+ Add custom item</button>
+<div id="stockListTitle" hidden>My item list</div>
 <div id="stockRows"></div>
 <div id="stockVolume"></div>
 <small>Use other volume for unlisted items, or enter the full volume with no items selected. New item types and edited sizes use the general volume rate.</small>
@@ -237,6 +264,10 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <div class="row"><input type="search" id="q" placeholder="Name or number" aria-label="Name or number"><button id="find">Find</button></div><p id="count"></p><div id="list"></div></article>
 <article data-screen="activity"><h2>Chat changes</h2><small>Alerts update while this screen is open.</small><p id="events"></p></article>
 <article data-screen="team"><h2>Team and instructions</h2><p id="team"></p><p>AI Test is a private simulation. If WhatsApp sign-in fails, staff can request test access on the sign-in screen. __PRIVATE_LABEL_1__ can verify the person and send AI LINK TEST __PRIVATE_LABEL_7__ followed by their current request code to the company WhatsApp from his personal number. Replace __PRIVATE_LABEL_7__ with the exact staff name shown above.</p><p>Before using Business Suite, pause the chat and wait for confirmation. WhatsApp manual replies pause GPT only when Meta reports them. Already submitted messages cannot be recalled.</p><p>From your own WhatsApp send AI OFF, AI ON or AI STATUS followed by the full number or an owner-assigned name to Vanooo. AI LIST shows pauses. AI OFF ALL stops all GPT replies. Only __PRIVATE_LABEL_1__ can send AI ON ALL or AI REVOKE ALL. The latter signs out every device.</p></article></div>
+<dialog id="stockDialog" aria-labelledby="stockGroupTitle">
+<div id="stockTop"><div><h2 id="stockGroupTitle"></h2><small aria-live="polite" id="selectionTotal"></small></div><button type="button" class="primary" id="stockDone" autofocus>Done</button></div>
+<div id="stockChoices"></div>
+</dialog>
 <dialog id="editor" aria-labelledby="editTitle">
 <h2 id="editTitle">Edit quotations</h2><small id="editJob"></small>
 <div id="composeEdit"><label>Apply changes to<select id="scope"><option value="both">Both quotations</option><option value="standard">Standard only</option><option value="affordable">Affordable only</option></select></label>
@@ -693,22 +724,104 @@ const catalogue={
  ]
 }
 const stockKeys=['beds','wardrobes','boxes','chests','bedsides','sofas']
-const stockLines=[],picker=$('stockPicker'),searchStock=$('stockSearch')
+const stockLines=[],picker=$('stockSearchMatches'),searchStock=$('stockSearch')
 const stockItems=Object.values(catalogue).flat()
 const stockFind=s=>s.toLowerCase().replace(/three/g,'3').replace(/two/g,'2').replace(/four/g,'4').replace(/settee/g,'sofa').replace(/television/g,'tv').replace(/[^a-z0-9]/g,'')
+// The shortcuts and the full catalogue share the same item objects and quantities.
+const popularGroups=[
+ ['Sofas','Sofas & seating','M6 17V10Q6 6 10 6H26Q30 6 30 10V17M18 6V17M9 20V16a3 3 0 0 0-6 0v8q0 3 3 3h24q3 0 3-3v-8a3 3 0 0 0-6 0v4ZM7 27v3m22-3v3'],
+ ['Wardrobes','Wardrobes & bedroom storage','M6 4H30V30H6ZM18 4V30M15 14v5m6-5v5M9 30v2m18-2v2'],
+ ['Boxes & bags','Boxes, bags & luggage','M3 10L18 3L33 10V26L18 33L3 26ZM3 10L18 17L33 10M18 17V33M11 6L26 13V20'],
+ ['Beds & mattresses','Beds & mattresses','M5 20V8Q5 6 8 6H28Q31 6 31 8V20M8 17v-5h9v5m2 0v-5h9v5M3 21Q3 17 7 17H29Q33 17 33 21V27H3ZM6 27V30M30 27V30'],
+ ['Tables','Tables & dining sets','M3 10H33V15H3ZM6 15V29H9L11 15M25 15L27 29H30V15'],
+ ['Televisions','TV, audio & computers','M3 6H33V25H3ZM14 25L12 30M22 25L24 30M8 30H28M8 14l4-4m-3 9 7-7'],
+ ['Appliances','Kitchen & appliances','M7 3H29V33H7ZM7 10H29M11 6.5H15M24 6.5H25M25 21a7 7 0 1 1-14 0 7 7 0 1 1 14 0M12 22q3-3 6 0t6 0'],
+ ['Chairs','Chairs & stools','M10 18L9 7Q9 4 13 4H23Q27 4 27 7L26 18M8 18H28Q30 18 30 21V24H6V21Q6 18 8 18ZM10 24L8 32M26 24L28 32']
+]
+const choiceCounts=new Map()
+function updateChoices(){
+ for(const [item,paint] of choiceCounts){
+  const line=stockLines.find(l=>l.item===item&&+l.size.value===item[1])
+  paint(Number(line?.qty.value||0))
+ }
+ $('stockListTitle').hidden=!stockLines.length
+ $('selectionTotal').textContent=$('stockTotal').textContent
+}
+function drawChoices(target,items){
+ target.replaceChildren()
+ choiceCounts.clear()
+ for(const item of items){
+  const row=document.createElement('div'),title=document.createElement('div'),size=document.createElement('small')
+  row.className='choiceLine'
+  title.textContent=item[0]
+  size.textContent='≈ '+item[1]+' m³'+(item[3]?' · Review':'')
+  title.append(size)
+  const minus=document.createElement('button'),plus=document.createElement('button'),amount=document.createElement('output')
+  minus.type=plus.type='button'
+  minus.textContent='−'
+  minus.setAttribute('aria-label','Remove one '+item[0])
+  plus.setAttribute('aria-label','Add '+item[0])
+  plus.onclick=()=>appendStock(item)
+  minus.onclick=()=>{
+   const line=stockLines.find(l=>l.item===item&&+l.size.value===item[1])
+   if(!line)return
+   if(+line.qty.value<=1){line.remove();plus.focus({preventScroll:true})}
+   else{line.qty.stepDown();stockChanged()}
+  }
+  choiceCounts.set(item,n=>{
+   amount.textContent=n
+   minus.hidden=amount.hidden=!n
+   plus.textContent=n?'+':'+ Add'
+   plus.disabled=n>=3000
+  })
+  row.append(title,minus,amount,plus)
+  target.append(row)
+ }
+ updateChoices()
+}
+const stockDialog=$('stockDialog')
+function browseStock(label,group){
+ $('stockGroupTitle').textContent=label
+ const items=catalogue[group]
+ // Put the most commonly requested sizes at the top of long groups.
+ const priority={'Wardrobes':['Single wardrobe','Double wardrobe','Triple wardrobe','Quad wardrobe','Sliding-door wardrobe','Flat-packed wardrobe','Chest of drawers','Bedside table'],
+  'Beds & mattresses':['Single bed & mattress','Double bed & mattress','King size bed & mattress','Single bed frame','Double bed frame','King size bed frame','Bunk bed','Single mattress','Double mattress','King size mattress'],
+  'Appliances':['Fridge','Fridge freezer','Tumble dryer','Washing machine','Dishwasher'],
+  'Chairs':['Armchair','Office chair','Dining chair','Desk chair','Folding chair','Rocking chair','Sofa chair'],
+  'Tables':['Coffee table','4-seater dining table & chairs','6-seater dining table & chairs','4-seater dining table','6-seater dining table','Office desk','Bedside table','Garden table','Dressing table','Small desk'],
+  'Sofas':['2-seater sofa','3-seater sofa','4-seater sofa','Corner / L-shaped sofa','2-seater reclining sofa','3-seater reclining sofa','2-seater sofa bed','3-seater sofa bed','Corner sofa bed'],
+  'Boxes & bags':['Large box','Medium box','Small box','Large bag','Small bag','Suitcase','Box of clothes']}
+ const top=(priority[label]||[]).map(name=>stockItems.find(i=>i[0]===name)).filter(Boolean)
+ if(label==='Chairs')top.splice(3,0,stockItems.find(i=>i[0]==='Garden chair'))
+ drawChoices($('stockChoices'),[...new Set([...top,...items])])
+ stockDialog.showModal()
+ stockDialog.scrollTop=0
+}
+for(const [label,group,path] of [...popularGroups,...Object.keys(catalogue).filter(key=>!popularGroups.some(g=>g[1]===key)).map(key=>[key,key])]){
+ const tile=document.createElement('button')
+ tile.type='button'
+ tile.setAttribute('aria-haspopup','dialog')
+ if(path){
+  const ns='http://www.w3.org/2000/svg'
+  const icon=document.createElementNS(ns,'svg'),drawing=document.createElementNS(ns,'path')
+  icon.setAttribute('viewBox','0 0 36 36');icon.setAttribute('aria-hidden','true')
+  drawing.setAttribute('d',path);icon.append(drawing);tile.append(icon)
+ }
+ tile.setAttribute('aria-label',label);tile.append(label)
+ tile.onclick=()=>browseStock(label,group)
+ $(path?'stockGroups':'stockOther').append(tile)
+}
+$('stockDone').onclick=()=>stockDialog.close()
+stockDialog.onclose=()=>{if(!stockDialog.open){if(picker.hidden)choiceCounts.clear();$('stockChoices').replaceChildren()}}
 function filterStock(){
  const query=stockFind(searchStock.value)
- picker.replaceChildren(new Option('Choose an item',''))
- for(const [group,items] of Object.entries(catalogue)){
-  const section=document.createElement('optgroup')
-  section.label=group
-  for(const item of items){
-   if(!stockFind(item[0]).includes(query)&&!stockFind(group).includes(query))continue
-   section.append(new Option(item[0],String(stockItems.indexOf(item))))
-  }
-  if(section.children.length)picker.append(section)
- }
- picker.options[0].textContent=picker.options.length>1?'Choose an item':'No match — add a custom item'
+ $('stockBrowse').hidden=!!query
+ picker.hidden=!query
+ if(!query){picker.replaceChildren();choiceCounts.clear();return}
+ const matches=stockItems.filter(item=>stockFind(item[0]).includes(query))
+ drawChoices(picker,matches)
+ picker.scrollTop=0
+ if(!matches.length)picker.textContent='No matches. Add a custom item below.'
 }
 function stockSummary(){
  let sum=Number(inputMap.otherM3?.value||0),count=0,review=false
@@ -718,6 +831,7 @@ function stockSummary(){
   if(line.item[3])review=true
  }
  $('stockTotal').textContent=(count?count+(count===1?' item':' items')+' · ':'')+Number(sum.toFixed(3))+' m³ estimated'+(review?' · Specialist review required':'')
+ updateChoices()
 }
 function stockChanged(){
  comparisonInventory=''
@@ -752,17 +866,14 @@ function appendStock(item,count=1){
  const qty=number('Quantity',count,1,3000,1),size=number('m³ each',item[1],.001,250,'any')
  const line={item,qty,size}
  stockLines.push(line)
- remove.onclick=()=>{stockLines.splice(stockLines.indexOf(line),1);row.remove();stockChanged()}
+ remove.onclick=line.remove=()=>{stockLines.splice(stockLines.indexOf(line),1);row.remove();stockChanged()}
  $('stockRows').append(row)
  stockChanged()
 }
 filterStock()
 searchStock.oninput=e=>{e.stopPropagation();filterStock()}
-searchStock.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();picker.focus()}}
-picker.onchange=()=>{
- if(!picker.value)return
- appendStock(stockItems[Number(picker.value)])
- searchStock.value='';filterStock()
+searchStock.onkeydown=e=>{
+ if(e.key==='Enter'){e.preventDefault();picker.querySelector('button:last-child')?.focus()}
 }
 $('stockCustom').onclick=()=>{
  const name=searchStock.value.trim()||'Custom item'
@@ -782,6 +893,9 @@ function stockInputs(inputs){
  inputs.otherM3=+inputs.otherM3.toFixed(6)
 }
 function resetStock(){
+ if(stockDialog.open)stockDialog.close()
+ $('stockMore').open=false
+ $('stockListTitle').hidden=true
  stockLines.length=0
  $('stockRows').replaceChildren()
  searchStock.value='';filterStock()
@@ -1085,6 +1199,19 @@ function showTestQuotes(root,items){
    line('small','Private quotation')
    line('h3',item.contact||date)
    if(item.contact)line('span',date)
+   if(item.canLinkSender){
+    const link=add('button','Link my private WhatsApp number')
+    link.type='button'
+    link.onclick=async()=>{
+     if(!confirm('Did this enquiry come from your private WhatsApp? Show your number on this quotation in Reviews. No message will be sent.'))return
+     link.disabled=true
+     try{
+      const response=await fetch(path+'link-sender',{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify({privateWhatsApp:true})})
+      if(!response.ok)throw Error()
+      await request()
+     }catch{link.disabled=false;info.textContent='Refresh Reviews and check this quotation before retrying.'}
+    }
+   }
   }else add('h3',refs?.engine?'Private quotation · '+(move.dateISO||move.window):refs?'AI Test · Both drafts ready for review':'AI Test · Check move details')
   add('strong',move.pickup+' → '+move.dropoff+(refs?.engine?'':' · '+(move.dateISO||move.window)))
   const facts=item.display
