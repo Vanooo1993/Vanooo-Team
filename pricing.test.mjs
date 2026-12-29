@@ -30,7 +30,7 @@ function fixture(t,{failAt=0,uploadFails=false,failMessage='',options={}}={}){
  const run=(s,...v)=>db.prepare(s).run(...v),get=(s,...v)=>db.prepare(s).get(...v)
  const calls=[],id=randomUUID(),state={active:true,uploadFails,guide,captions:[]}
  const services={
-  async upload(bytes,kind){if(state.uploadFails)throw Error();return kind+'-media'},
+  async upload(bytes,kind){if(state.transient){state.transient=false;throw Error('http-503-code-0-sub-0')}if(state.uploadFails)throw Error();return kind+'-media'},
   async send(to,media,kind,caption){state.captions.push(caption);calls.push([to,media,kind]);if(failAt===calls.length)throw Error(failMessage);return kind+'-receipt'}
  }
  const makePDFs=()=>[Buffer.from('Standard'),Buffer.from('Affordable')]
@@ -555,4 +555,54 @@ test('Incomplete depot distances cannot be replaced by the customer leg or sent 
  assert.equal(saved.journey.totalMiles,155.5)
  assert.equal(saved.m,67)
  assert.throws(()=>completeMileage(saved,'88'))
+})
+
+test('Outdated PDFs lose both ticks before confirmation and cannot be sent',async t=>{
+ const {act,preview,queue,db,calls}=fixture(t)
+ const row=()=>queue.list('owner')[0]
+ await preview()
+ db.exec("UPDATE priceViews SET hash='obsolete'")
+ assert.deepEqual(row().opened,[])
+ assert.equal(row().changed,true)
+ assert.equal((await act('preview-messages'))[0],409)
+ assert.match(row().lastReview.message,/Standard PDF and Affordable PDF/)
+ assert.equal(row().openedElsewhere,false)
+ await act('standard')
+ assert.deepEqual(row().opened,['standard'])
+ assert.equal((await act('preview-messages'))[0],409)
+ assert.match(row().lastReview.message,/current Affordable PDF/)
+ await act('affordable')
+ assert.equal((await act('preview-messages'))[0],200)
+ assert.match(row().lastReview.message,/No final submission/)
+ assert.equal(calls.length,0)
+ db.exec("UPDATE priceViews SET hash='obsolete' WHERE kind='standard'")
+ assert.equal((await act('approve-send',approval))[0],409)
+ assert.equal(calls.length,0)
+})
+test('Review reasons survive refresh and clear on successful submission',async t=>{
+ const {act,preview,queue,state,calls}=fixture(t,{uploadFails:true})
+ const row=()=>queue.list('owner')[0]
+ await preview()
+ state.guide=''
+ assert.equal((await act('preview-messages'))[0],502)
+ assert.match(row().lastReview.message,/Notion/)
+ assert.equal(queue.list('staff'),undefined)
+ state.guide=guide
+ assert.equal((await act('approve-send',approval))[0],502)
+ assert.match(row().lastReview.message,/WhatsApp connection/)
+ assert.equal(calls.length,0)
+ state.uploadFails=false
+ assert.equal((await act('approve-send',approval))[0],200)
+ assert.equal(row().lastReview,undefined)
+ assert.ok(row().submittedAt>0)
+ assert.ok(row().receipts.every(x=>x.includes('awaiting delivery')))
+ assert.equal(calls.length,2)
+})
+
+test('A transient media upload recovers before either WhatsApp message is sent',async t=>{
+ const {act,preview,state,calls}=fixture(t)
+ await preview()
+ state.transient=true
+ assert.equal((await act('approve-send',approval))[0],200)
+ assert.deepEqual(calls.map(x=>x[2]),['Standard','Affordable'])
 })

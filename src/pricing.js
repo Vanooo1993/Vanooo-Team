@@ -64,17 +64,43 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents,g
  // pair with BOTH deliveries confirmed qualifies for one captioned resend.
  const resendKey=id=>id+'/captions'
  const delivered=job=>job?.state==='Accepted by WhatsApp'&&['standard','affordable'].every(k=>['delivered','read'].includes(receiptFor(job[k])?.status))
- const sentPair=(id,rev)=>get('SELECT state,standard,affordable FROM priceSends WHERE id=? AND rev=?',id,rev)
+ const sentPair=(id,rev)=>get('SELECT approved,state,standard,affordable FROM priceSends WHERE id=? AND rev=?',id,rev)
+ // Keep only the last server-generated review outcome for this revision.
+ // A reserved slot expires with the previews and never counts as a PDF.
+ const outcome=(id,rev,message)=>{
+  if(!sentPair(id,rev))run("INSERT OR REPLACE INTO priceViews VALUES(?,?,'','status',?)",id,rev,JSON.stringify({at:Date.now(),message}))
+ }
+ const previews=(id,rev,key)=>db.prepare("SELECT kind,hash,device=? AS here FROM priceViews WHERE id=? AND rev=? AND kind IN ('standard','affordable')").all(key,id,rev)
+ const cache=new Map()
+ function currentHashes(row){
+  const p=JSON.parse(row.refs),move=JSON.parse(row.move),market=checks.compare(p,move)
+  const signature=digest(JSON.stringify([row.move,row.refs,market]))
+  if(!cache.has(signature)){
+   if(cache.size>=32)cache.clear()
+   cache.set(signature,makePDFs(move,p,market).map(digest))
+  }
+  return cache.get(signature)
+ }
  function reviewStatus(row,key){
   const {id,rev}=row
-  const views=db.prepare('SELECT kind,device=? AS here FROM priceViews WHERE id=? AND rev=?').all(key,id,rev)
-  row.opened=views.filter(x=>x.here).map(x=>x.kind).sort()
+  const views=previews(id,rev,key),local=views.filter(x=>x.here)
+  let hashes
+  if(!row.delivery){
+   const last=get("SELECT hash FROM priceViews WHERE id=? AND rev=? AND device='' AND kind='status'",id,rev)
+   if(last)row.lastReview=JSON.parse(last.hash)
+   if(local.length){
+    try{hashes=currentHashes(row)}catch{hashes=[]}
+   }
+  }
+  row.opened=local.filter(x=>!hashes||x.hash===hashes[kinds.indexOf(x.kind)]).map(x=>x.kind).sort()
+  row.changed=local.length>row.opened.length
   row.openedElsewhere=views.some(x=>!x.here)
   if(!row.delivery)return
   const again=sentPair(resendKey(id),rev)
   const job=again||sentPair(id,rev)
   row.captionResend=!!again||delivered(job)
   row.canResend=!again&&delivered(job)
+  row.submittedAt=job.approved
   row.delivery=job.state
   row.receipts=kinds.map(kind=>{
    const result=receiptFor(job[kind])
@@ -189,8 +215,25 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents,g
   const captions=quotationCaptions(await guideReader(c),move,'__PRIVATE_LABEL_1__',quoteContact(move))
   return {captions,proof:digest(JSON.stringify([row.id,row.rev,captions]))}
  }
+ function checkPair(row,key){
+  const {id,rev}=row,p=JSON.parse(row.refs),move=JSON.parse(row.move)
+  const saved=sentPair(id,rev)
+  if(!(p.journey?.totalMiles>0)&&!saved)return {error:'Add full journey miles in Edit prices before sending.'}
+  let files
+  try{
+   verifyTotals(move,p)
+   files=saved?Object.values(get('SELECT standard,affordable FROM testQuotes WHERE id=? AND rev=?',id,rev)).map(b=>Buffer.from(b)):currentFiles(move,p)
+  }catch{return {error:'Check the pricing and generate a new quote.'}}
+  const seen=previews(id,rev,key)
+  const missing=kinds.filter((kind,i)=>seen.find(x=>x.here&&x.kind===kind)?.hash!==digest(files[i]))
+  if(missing.length)return {error:'Open the current '+missing.map(k=>k==='standard'?'Standard PDF':'Affordable PDF').join(' and ')+' on this device before sending.'}
+  return {files}
+ }
  async function approve(req,id,rev,key,send,resend){
-  const fail=(n,error)=>send(n,{error})
+  const fail=(n,error)=>{
+   if((n===409||n===502)&&access(key)?.admin&&status(id)?.rev===rev)outcome(id,rev,error)
+   return send(n,{error})
+  }
   let body
   try{body=await payload(req)}catch{return fail(400,'Check the request.')}
   const actor=access(key)
@@ -200,21 +243,9 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents,g
   if(!row||row.rev!==rev)return fail(409,'Quote changed. Refresh Reviews.')
   const p=JSON.parse(row.refs||'null')
   if(!p?.engine||!p.standard?.total||!p.affordable?.total||p.standard.total!==body.standard||p.affordable.total!==body.affordable)return fail(409,'Check both prices again.')
-  const move=JSON.parse(row.move)
-  if(!(p.journey?.totalMiles>0)&&!sentPair(id,rev))return fail(409,'Add full journey miles in Edit prices before sending.')
-  let files
-  try{
-   verifyTotals(move,p)
-   files=sentPair(id,rev)?Object.values(get('SELECT standard,affordable FROM testQuotes WHERE id=? AND rev=?',id,rev)).map(b=>Buffer.from(b)):currentFiles(move,p)
-  }catch{return fail(409,'Check the pricing and generate a new quote.')}
+  const {files,error}=checkPair(row,key)
+  if(error)return fail(409,error)
   const kinds=['Standard','Affordable']
-  for(const [i,kind] of kinds.entries()){
-   const seen=get('SELECT hash FROM priceViews WHERE id=? AND rev=? AND device=? AND kind=?',id,rev,key,kind.toLowerCase())
-   if(!seen||seen.hash!==digest(files[i])){
-    if(seen)run('DELETE FROM priceViews WHERE id=? AND rev=? AND device=? AND kind=?',id,rev,key,kind.toLowerCase())
-    return fail(409,'Open both current PDFs on this device before sending.')
-   }
-  }
   let prepared
   try{prepared=await messages(row)}catch{return fail(502,'Nothing sent. Check the Notion quotation messages.')}
   if(!access(key)?.admin||status(id)?.rev!==rev||prepared.proof!==body.proof)return fail(409,'Refresh and review both messages again.')
@@ -242,7 +273,14 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents,g
    const uploads=[]
    for(const [i,kind] of kinds.entries()){
     if(!valid())throw Error()
-    const media=await dispatch(()=>services.upload(files[i],kind))
+    // Uploading media cannot deliver a message. Retry a transient upload
+    // once, before either document has been sent. Never retry a send here.
+    const upload=()=>dispatch(()=>services.upload(files[i],kind))
+    let media
+    try{media=await upload()}catch(err){
+     if(!valid()||!(err?.name==='TimeoutError'||err?.message==='fetch failed'||/^http-5\d\d-/.test(err?.message)))throw err
+     media=await upload()
+    }
     if(!media)throw Error()
     uploads.push(media)
    }
@@ -321,7 +359,7 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents,g
    }catch{return send(400,{error:'Check the route, quantities, floors and volume.'})}
   }
   purge()
-  const m=path.match(/^\/control\/pricing\/([a-f0-9-]{36})\/(\d+)\/(standard|affordable|check|messages|approve-send|resend-messages|edit-totals|details|link-sender)$/)
+  const m=path.match(/^\/control\/pricing\/([a-f0-9-]{36})\/(\d+)\/(standard|affordable|check|preview-messages|messages|approve-send|resend-messages|edit-totals|details|link-sender)$/)
   if(!m)return send(404,{})
   const [,id,version,action]=m,rev=Number(version)
   // For owner-confirmed WhatsApp drafts saved before source tracking. Leave
@@ -355,14 +393,23 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents,g
    return send(changed.changes?200:409,{})
   }
   if(action==='edit-totals')return editTotals(req,id,rev,key,send)
-  if(action==='messages'){
+  if(action==='messages'||action==='preview-messages'){
    const row=status(id)
    if(!row||row.rev!==rev||!JSON.parse(row.refs||'null')?.engine)return send(409,{})
+   if(action==='preview-messages'){
+    const {error}=checkPair(row,key)
+    if(error){outcome(id,rev,error);return send(409,{error})}
+   }
    try{
     const prepared=await messages(row)
     if(!current()||status(id)?.rev!==rev)return send(409,{})
+    outcome(id,rev,'Messages prepared. No final submission recorded.')
     return send(200,prepared)
-   }catch{return send(502,{error:'Nothing sent. Check the Notion quotation messages.'})}
+   }catch{
+    const error='Nothing sent. Check the Notion quotation messages.'
+    if(current()&&status(id)?.rev===rev)outcome(id,rev,error)
+    return send(502,{error})
+   }
   }
   if(action==='approve-send'||action==='resend-messages')return approve(req,id,rev,key,send,action==='resend-messages')
   if(action==='check'){
