@@ -8,14 +8,19 @@ import {packageAnswer} from './src/packages.js'
 import {grounded,selectGuide} from './src/knowledge.js'
 import {practice} from './src/practice.js'
 
-const en="Standard includes basic furniture protection with covers, blankets and straps. The Standard quote also lists a fully insured service and a satisfaction guarantee.\n\nAffordable leaves out furniture protection and does not list a satisfaction guarantee. Our insurance does not cover scratches or damage during transit caused by the lack of protective wrapping.\n\nBoth options include a moving team, a large van, arrival updates and placing your items in the rooms you choose."
-const ar="الخيار العادي (Standard) يشمل حماية أساسية للأثاث بالأغطية والبطانيات وأحزمة التثبيت، ويذكر العرض أن الخدمة مؤمّنة بالكامل مع ضمان الرضا.\n\nالخيار الاقتصادي (Affordable) لا يشمل حماية الأثاث، ولا يذكر ضمان الرضا. لا يغطي التأمين الخدوش أو الأضرار أثناء النقل الناتجة عن غياب التغليف الواقي.\n\nالخياران يشملان فريق نقل وشاحنة كبيرة وتحديثات عن موعد الوصول ووضع الأغراض في الغرف التي تختارها."
+const en="Standard includes basic furniture protection with covers, blankets and straps. The Standard quote also lists a fully insured service.\n\nAffordable leaves out furniture protection. Our insurance does not cover scratches or damage during transit caused by the lack of protective wrapping.\n\nBoth options include a moving team, a large van, arrival updates and placing your items in the rooms you choose."
+const ar="الخيار العادي (Standard) يشمل حماية أساسية للأثاث بالأغطية والبطانيات وأحزمة التثبيت، ويذكر العرض أن الخدمة مؤمّنة بالكامل.\n\nالخيار الاقتصادي (Affordable) لا يشمل حماية الأثاث. لا يغطي التأمين الخدوش أو الأضرار أثناء النقل الناتجة عن غياب التغليف الواقي.\n\nالخياران يشملان فريق نقل وشاحنة كبيرة وتحديثات عن موعد الوصول ووضع الأغراض في الغرف التي تختارها."
 const markdown=['Vanooo Removals customer replies','## 1. Introduction','Service advice. '.repeat(190),
  '## 2. Enquiries, availability','## 3. Make a quotation','### Standard and Affordable compared',en,ar,
+ '<tr>\n<td>\nSatisfaction guarantee\n</td><td>PDF-only detail</td></tr>',
  '### Private pricing','confidential test data','## 4. Sending','## 5. Booking','## 6. Payment',
  '## 7. Private','## 8. Staff takeover'].join('\n\n')
 const raw={markdown,truncated:false,unknown_block_ids:[]}
 const guide=selectGuide(raw)
+test('Package replies omit guarantee details even if the PDF table lists them',()=>{
+ assert.doesNotMatch(guide,/PDF-only detail/)
+ for(const reply of [en,ar])assert.doesNotMatch(reply,/guarantee|ضمان/i)
+})
 const prompt='What is the difference between the Standard and Affordable options?'
 const ctx=(body,history=[])=>context({record:{inventory:'Test sofa'},history},body,1900000000)
 test('A direct comparison uses current guide evidence without calling the model, in both modes',async t=>{

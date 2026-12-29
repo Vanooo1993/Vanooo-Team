@@ -1,13 +1,13 @@
 // These customer-facing sentences must also be present in the active Notion
 // guide. Never quote arbitrary page text or use the customer's own terms as policy.
 const english=[
- "Standard includes basic furniture protection with covers, blankets and straps. The Standard quote also lists a fully insured service and a satisfaction guarantee.",
- "Affordable leaves out furniture protection and does not list a satisfaction guarantee. Our insurance does not cover scratches or damage during transit caused by the lack of protective wrapping.",
+ "Standard includes basic furniture protection with covers, blankets and straps. The Standard quote also lists a fully insured service.",
+ "Affordable leaves out furniture protection. Our insurance does not cover scratches or damage during transit caused by the lack of protective wrapping.",
  "Both options include a moving team, a large van, arrival updates and placing your items in the rooms you choose."
 ]
 const arabic=[
- "الخيار العادي (Standard) يشمل حماية أساسية للأثاث بالأغطية والبطانيات وأحزمة التثبيت، ويذكر العرض أن الخدمة مؤمّنة بالكامل مع ضمان الرضا.",
- "الخيار الاقتصادي (Affordable) لا يشمل حماية الأثاث، ولا يذكر ضمان الرضا. لا يغطي التأمين الخدوش أو الأضرار أثناء النقل الناتجة عن غياب التغليف الواقي.",
+ "الخيار العادي (Standard) يشمل حماية أساسية للأثاث بالأغطية والبطانيات وأحزمة التثبيت، ويذكر العرض أن الخدمة مؤمّنة بالكامل.",
+ "الخيار الاقتصادي (Affordable) لا يشمل حماية الأثاث. لا يغطي التأمين الخدوش أو الأضرار أثناء النقل الناتجة عن غياب التغليف الواقي.",
  "الخياران يشملان فريق نقل وشاحنة كبيرة وتحديثات عن موعد الوصول ووضع الأغراض في الغرف التي تختارها."
 ]
 
