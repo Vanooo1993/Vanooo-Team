@@ -1281,13 +1281,13 @@ function showCalls(info){
  $('connectCalls').hidden=!!info?.ready
  $('disconnectCalls').hidden=!info?.ready
  if(!info){callGeneration++;callSig='';box.open=false;list.replaceChildren();$('callUpload').reset();$('callFeedback').textContent='';$('callSource').textContent='';$('callsSummary').textContent='Phone enquiries';return}
- const sig=JSON.stringify(info)
+ const sig=JSON.stringify([info,!!info.completed&&Date.now()-info.completed>900000])
  if(sig===callSig)return
  callSig=sig
  list.replaceChildren()
  const rows=info.rows||[]
  $('callsSummary').textContent='Phone enquiries · '+rows.length
- $('callSource').textContent=info.unavailable?'Call review unavailable.':(info.ready?(info.last?'Drive last checked '+clock(info.last)+'.':'Waiting for the first Drive check.'):'Automatic recording input is not connected.')+(info.unmatched?' '+info.unmatched+' recent recordings need a number or a file check.':'')+' For a new enquiry, ask the caller to send MOVE to our WhatsApp from the same number during the call or within one hour of its start. With Drive and customer replies enabled, Team waits up to 30 minutes for the recording. Check unmatched calls here.'
+ $('callSource').textContent=info.unavailable?'Call review unavailable.':(info.ready?(info.completed?(Date.now()-info.completed>900000?'Drive scan overdue. Last completed ':'Drive scan completed ')+clock(info.completed)+'.':info.last?'Drive connected. Waiting for a completed scan.':'Waiting for the first Drive check.'):'Automatic recording input is not connected.')+(info.unmatched?' '+info.unmatched+' recent recordings need a number or a file check.':'')+' For a new enquiry, ask the caller to send MOVE to our WhatsApp from the same number during the call or within one hour of its start. With Drive and customer replies enabled, Team waits up to 30 minutes for the recording. Check unmatched calls here.'
  for(const r of rows){
   const card=customerNode(list,'section','','estimateCard')
   customerNode(card,'small',clock(r.at)+' · '+r.stage)
@@ -1304,6 +1304,14 @@ function showCalls(info){
     button.textContent='Copied'
    })
    if(r.phone&&!r.delivery)copy('Copy follow-up',r.draft)
+   const smsAction=(label,action)=>customerButton(actions,label,async button=>{
+    button.disabled=true
+    const res=await fetch('/control/calls/'+action+'/'+r.id,{method:'POST',headers:{'X-Vanooo':'control'}})
+    if(!res.ok)throw Error('The call changed. Do not send. Refresh Reviews.')
+    await request()
+   })
+   if(r.smsEligible)smsAction('Reserve SMS follow-up','reserve-sms')
+   if(r.smsReserved)smsAction('Mark SMS submitted','finish-sms')
    if(r.code&&!r.delivery)copy('Copy WhatsApp invitation','Thank you for calling Vanooo Removals. To continue your quotation on WhatsApp, open https://wa.me/__PRIVATE_BUSINESS_NUMBER__?text=MOVE%20'+r.code+' and send the prepared message today.')
   }else if(r.stage!=='Analysing')customerNode(card,'small','Review the original call and existing messages before taking action.')
   customerButton(card,'Close entry',async()=>{

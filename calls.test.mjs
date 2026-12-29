@@ -134,7 +134,7 @@ test('Only a real reply with the right mobile and invitation links a call once',
 
 import {templateName,templateText,verifiedTemplate} from './src/call-intake.js'
 test('An unsolicited invitation cannot be triggered by a phone number or agent suggestion',()=>{
- for(const [raw,request,channel] of [['WhatsApp me please','WhatsApp me please','WhatsApp'],['Can you text me?','Can you text me?','SMS'],['No thanks','WhatsApp me',''],['We will send it on WhatsApp','We will send it on WhatsApp',''],['Do not WhatsApp me','WhatsApp me',''],['I have WhatsApp','I have WhatsApp','']]){
+ for(const [raw,request,channel] of [['WhatsApp me please','WhatsApp me please','WhatsApp'],['Can you text me?','Can you text me?','SMS'],['Never text me','text me',''],['They said text me','text me',''],['No thanks','WhatsApp me',''],['We will send it on WhatsApp','We will send it on WhatsApp',''],['Do not WhatsApp me','WhatsApp me',''],['I have WhatsApp','I have WhatsApp','']]){
   assert.equal(callSummary({...facts,contactRequest:request},speech+' '+raw,now).channel||'',channel)
  }
 })
@@ -171,12 +171,12 @@ test('Drive scanner reads only new inbound audio in the configured folder and sk
  const now=Date.now(),since=now-600000,stamp=new Date(now-120000+10800000).toISOString().slice(0,19).replace('T','_').replace(/:/g,'-')
  let seen=[],posted=[],props={token:'fake',since:String(since)}
  const file=(id,prefix='sample_Incoming_447700900123',at=now-120000,date=stamp)=>({
-  getId:()=>id,getDateCreated:()=>new Date(at),getName:()=>prefix+'_'+date+'_012345.wav',getMimeType:()=>'audio/wav',getSize:()=>500,
+  getId:()=>id,isTrashed:()=>id==='trashed',getDateCreated:()=>new Date(at),getName:()=>prefix+'_'+date+'_012345.wav',getMimeType:()=>'audio/wav',getSize:()=>500,
   getBlob:()=>{seen.push(id);return {getBytes:()=>testAudio}}
  })
- const files=[file('incoming'),file('other','different_Incoming_447700900111'),file('out','sample_Outgoing_447700900111'),file('old',undefined,since-1),file('late',undefined,now-60000,new Date(since-60000+10800000).toISOString().slice(0,19).replace('T','_').replace(/:/g,'-')),file('sync',undefined,now-60000,'2020-01-01_12-00-00'),file('name','sample_Incoming_A_Caller')]
+ const files=[file('trashed'),file('incoming'),file('other','different_Incoming_447700900111'),file('out','sample_Outgoing_447700900111'),file('old',undefined,since-1),file('late',undefined,now-60000,new Date(since-60000+10800000).toISOString().slice(0,19).replace('T','_').replace(/:/g,'-')),file('sync',undefined,now-60000,'2020-01-01_12-00-00'),file('name','sample_Incoming_A_Caller')]
  const ctx={LockService:{getUserLock:()=>({tryLock:()=>true,releaseLock(){}})},PropertiesService:{getUserProperties:()=>({getProperty:k=>props[k],setProperty:(k,v)=>props[k]=v})},
- DriveApp:{getFolderById:()=>({searchFiles:()=>{let i=0;return {hasNext:()=>i<files.length,next:()=>files[i++]}}})},
+ DriveApp:{getFolderById:()=>({searchFiles:q=>{assert.match(q,/modifiedDate/);throw Error('Invalid argument: q')},getFiles:()=>{let i=0;return {hasNext:()=>i<files.length,next:()=>files[i++]}}})},
  UrlFetchApp:{fetch:(url,opts)=>{if(!url.endsWith('/ping'))posted.push(opts.headers['X-Caller']);return {getResponseCode:()=>200}}}}
  vm.runInNewContext(raw+'\ncheckRecordings();checkRecordings()',ctx)
  assert.deepEqual(seen,['incoming','name'])
@@ -189,5 +189,25 @@ test('Plain MOVE only matches a fresh automatic recording from that sender',asyn
   assert.equal(a.desk.match('447700900124','MOVE',now),undefined)
   assert.equal(!!a.desk.match('447700900123','move',now),!Object.keys(opts).length)
   assert.equal(a.desk.match('447700900123','MOVE',now),undefined)
+ }
+})
+test('SMS reservation is one-time, channel-specific, fresh and never from a manual import',async()=>{
+ for(const mode of ['ok','manual','WhatsApp','pause','old','conversation','no request']){
+  let state={},active=true,chat=false
+  const desk=callDesk({c:{},store:{load:()=>structuredClone(state),save:v=>state=structuredClone(v)},clock:()=>now,tx:f=>f(),
+   excluded:()=>false,blocked:()=>chat,smsActive:()=>active,speech:async()=>speech+' Text me.',
+   extract:async(_,raw,at)=>callSummary({...facts,contactRequest:mode==='no request'?'':mode==='WhatsApp'?'WhatsApp me':'Text me'},raw+' WhatsApp me.',at)})
+  const {id}=await desk.ingest({audio:testAudio,at:mode==='old'?now-3600000:now,caller:'07700900123',sourceId:mode==='manual'?null:'new-call',permitted:true},()=>true)
+  active=mode!=='pause'
+  chat=mode==='conversation'
+  assert.equal(desk.list()[0].smsEligible,mode==='ok',mode)
+  assert.equal(desk.reserveSms(id),mode==='ok')
+  assert.equal(desk.reserveSms(id),false)
+  if(mode==='ok'){
+   assert.equal(desk.match('447700900123','MOVE',now),undefined)
+   assert.equal(desk.list()[0].smsReserved,true)
+  }
+  assert.equal(desk.finishSms(id),mode==='ok')
+  assert.equal(desk.finishSms(id),false)
  }
 })

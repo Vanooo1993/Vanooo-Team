@@ -12,17 +12,48 @@ const types=['audio/mp4','audio/mpeg','audio/wav','audio/webm','audio/ogg']
 
 // The contact is supplied by the call source. A transcript cannot set a
 // recipient or open a WhatsApp service window. No call is a payment receipt.
-export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,speech=transcribe,extract=extractCall,allow=()=>false,own=()=>{},template=verifiedTemplate,transport=post}){
+export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,speech=transcribe,extract=extractCall,smsActive=()=>false,allow=()=>false,own=()=>{},template=verifiedTemplate,transport=post}){
  const read=()=> (store.load().rows||[]).filter(r=>clock()-r.at<7*day)
  const change=fn=>tx(()=>{
   const rows=read(),value=fn(rows)
   store.save({rows})
   return value
  })
- const list=()=>read().filter(r=>r.stage!=='Closed').map(({id,at,phone,stage,facts,missing,draft,code,received,channel,delivery})=>({
+ function smsEligible(rows,r){
+  return !!(r?.automatic&&r.stage==='Check details'&&r.channel==='SMS'&&r.draft&&r.code&&!r.delivery&&
+   /^447(?:[1-5]|[7-9])\d{8}$/.test(r.phone)&&r.at<=clock()&&clock()-r.at<3600000&&
+   !excluded(r.phone)&&!blocked(r.phone)&&smsActive(r.phone,r.at)&&
+   !rows.some(other=>other.id!==r.id&&other.phone===r.phone&&clock()-other.at<day))
+ }
+ function reserveSms(id){
+  return change(rows=>{
+   const r=rows.find(r=>r.id===id)
+   if(!smsEligible(rows,r))return false
+   delete r.code
+   r.delivery='SMS reserved · check Google Messages before any further contact'
+   r.smsAt=clock()
+   return true
+  })
+ }
+ function finishSms(id){
+  return change(rows=>{
+   const r=rows.find(r=>r.id===id)
+   if(!r?.smsAt||r.smsDone||r.stage!=='Check details')return false
+   r.smsDone=true
+   r.delivery='SMS submitted in Google Messages'
+   return true
+  })
+ }
+ const list=()=>{
+  const rows=read()
+  return rows.filter(r=>r.stage!=='Closed').map(row=>{
+  const {id,at,phone,stage,facts,missing,draft,code,received,channel,delivery}=row
+  return {smsEligible:smsEligible(rows,row),smsReserved:!!row.smsAt&&!row.smsDone,
   id,at,phone,channel,delivery,stage:stage==='Analysing'&&clock()-received>240000?'Check recording':stage,facts,missing,draft,
   code:clock()-at<day&&stage==='Check details'?code:undefined
- }))
+  }
+ })
+ }
  const busy=new Set()
  async function ingest({audio,caller,at,permitted,sourceId},current){
   if(!current()||permitted!==true)throw Error('permission')
@@ -126,7 +157,7 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,speech=tran
   store.save({rows})
   return {day:r.day,facts:r.facts,draft:r.draft}
  }
- return {ingest,list,close,match,receipt}
+ return {ingest,list,close,match,receipt,reserveSms,finishSms}
 }
 
 export async function callBytes(req){
@@ -146,8 +177,8 @@ export async function callBytes(req){
 export function callReceiver(c,desk,config,tx,clock=Date.now){
  const equal=(a,b)=>!!a&&!!b&&timingSafeEqual(Buffer.from(hash(a),'hex'),Buffer.from(hash(b),'hex'))
  const status=()=>{
-  const {since,last,unmatched,key}=config.load()
-  return {ready:!!key,since,last,unmatched}
+  const {since,last,completed,unmatched,key}=config.load()
+  return {ready:!!key,since,last,completed,unmatched}
  }
  function setup(folder,account,from){
   if(typeof folder!=='string'||typeof account!=='string'||!/^[a-zA-Z0-9_-]{16,80}$/.test(folder)||!/^[a-zA-Z0-9-]{1,40}$/.test(account)||!c.OPENAI_API_KEY)throw Error('setup')
@@ -180,7 +211,7 @@ export function callReceiver(c,desk,config,tx,clock=Date.now){
    if(!equal(state.key,incoming))return send(403,{})
    state.last=clock()
    const count=Number(headers['x-call-unmatched'])
-   if(Number.isSafeInteger(count)&&count>=0&&count<10000)state.unmatched=count
+   if(Number.isSafeInteger(count)&&count>=0&&count<10000){state.unmatched=count;state.completed=state.last}
    config.save(state)
    return send(200,{ok:true})
   })
