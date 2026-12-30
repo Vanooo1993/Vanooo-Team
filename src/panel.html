@@ -392,7 +392,9 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <article data-screen="chats"><div class="row"><h2 id="global"></h2><button id="all"></button></div><div id="customerControl"></div><small>Private staff tests remain separate. Global restart preserves individual pauses.</small></article>
 <article data-screen="chats"><div class="row"><h2>Conversations</h2><select id="filter" aria-label="Chat state"><option value="">All chats</option><option value="1">Paused</option><option value="0">Unpaused</option></select></div>
 <p>Search by name or number. If only the last four digits are saved, enter the full number and tap Find.</p>
-<div class="row"><input type="search" id="q" placeholder="Name or number" aria-label="Name or number"><button id="find">Find</button></div><p id="count"></p><div id="list"></div></article>
+<div class="row"><input type="search" id="q" placeholder="Name or number" aria-label="Name or number"><button id="find">Find</button></div><p id="count"></p><details id="contactEditor" hidden><summary>Add missing chat names</summary>
+<label>One full number and name per line, starting with + and the country code.<textarea id="contactLines" rows="5" autocomplete="off"></textarea></label>
+<button id="saveContacts" type="button">Save chat names</button><p role="status" id="contactResult"></p></details><div id="list"></div></article>
 <article data-screen="activity" hidden id="loadDesk">
 <details id="loadTool" hidden><summary>Marketplace job calculator</summary>
 <p>Check a standalone job or the extra cost of a load on a booked route. Estimates stay on this screen. Nothing is bid or booked.</p>
@@ -2449,8 +2451,21 @@ function toggle(b,g){
  if(global&&!confirm(b.textContent+'?'))return
  request(g.k+'/'+(g.paused?'resume':'stop')+'/'+g.rev)}
 }
+$('saveContacts').onclick=async()=>{
+ const input=$('contactLines'),status=$('contactResult')
+ if(!input.value.trim())return
+ $('saveContacts').disabled=true
+ try{
+  const res=await fetch('/control/contact-names',{method:'POST',headers:{'X-Vanooo':'control'},body:input.value})
+  if(!res.ok)throw Error()
+  status.textContent=(await res.json()).count+' names saved.'
+  input.value='';await request()
+ }catch{status.textContent='Check each number and name. Only existing unnamed chats can be updated.'}
+ finally{$('saveContacts').disabled=false}
+}
 function render(){
  if(!data)return
+ $('contactEditor').hidden=!data.services
  const q=$('q').value.toLowerCase().trim(),filter=$('filter').value
  const rows=[{...data.chat,name:'Personal test',tail:'__PRIVATE_LABEL_10__'},...data.chats.map(g=>{
   const stage=data.customer?.rows?.find(r=>r.key===g.k)?.state
@@ -2504,7 +2519,7 @@ async function request(path='status',body){
  if(editing)endEditor()
  $('pairs').replaceChildren();reviewSig='';feedback('');for(const i of $('submitPair').querySelectorAll('input'))i.value=''
  showJobTool(null,true)
- data=null;view();$('query').value=$('stage').value='';$('events').textContent=$('team').textContent='';found=prev='';last=0;$('alert').textContent=$('error').textContent=$('q').value='';$('list').replaceChildren()
+ data=null;$('contactLines').value='';$('contactResult').textContent='';view();$('query').value=$('stage').value='';$('events').textContent=$('team').textContent='';found=prev='';last=0;$('alert').textContent=$('error').textContent=$('q').value='';$('list').replaceChildren()
  $('dashboard').hidden=$('logout').hidden=true;$('login').hidden=false;$('updated').textContent='Individual staff access'
  if(d.code){sessionStorage.removeItem('pair');sessionStorage.removeItem('testPair');sessionStorage.setItem(d.testOnly?'testPair':'pair',d.code)}
  if(!d.code&&!d.pending)sessionStorage.removeItem('testPair')

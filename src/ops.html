@@ -67,7 +67,11 @@ function plan(){
  for(const key of ['Transit','Luton','__PRIVATE_LABEL_1__','__PRIVATE_LABEL_0__']){
  const card=add(p,'article'),jobs=current.jobs.filter(j=>j.day===day&&(j.driver===key||j.van===key)).sort((a,b)=>a.start.localeCompare(b.start))
  add(card,'strong',key)
- for(const j of jobs)add(card,'small',j.start+'–'+j.end+' · '+(j.van===key?j.driver:j.van))
+ for(const j of jobs){
+  const item=add(card,'div')
+  add(item,'small',j.start+'–'+j.end+' · '+(j.van===key?j.driver:j.van))
+  window.jobRemoval(item,j.id)
+ }
  if(!jobs.length)add(card,'small','No Team booking')
  if(key==='Transit'||key==='Luton'){
  const cal=window.busy21
@@ -95,6 +99,7 @@ function ledger(){
  if(!label.toLowerCase().includes(q)||filter==='Outstanding'&&!(w.total>w.paid)||filter==='Completed'&&!w.done||filter==='Awaiting signature'&&w.signed)continue
  const a=add(p,'article')
  add(a,'strong',label)
+ if(trips.some(t=>t.id===j.id))window.jobRemoval(a,j.id)
  add(a,'small',(w.done?'Completed · ':'')+(w.signed?'Signed':'Signature pending')+(w.by?' · '+w.by+' · '+dateUK(w.at):''))
  if(w.total)add(a,'p','Deposit due '+gb(Math.max(0,w.deposit-w.paid))+' · Paid '+gb(w.paid)+' · Balance '+gb(w.total-w.paid))
  if(w.form||j.sign)link(a,'Confirmation form',w.form||j.sign)

@@ -69,7 +69,8 @@ export function requests({db,store,tx,owner,source,now=Date.now}){
   if(!m?.body||!m.sent||!saved.t||now()-saved.t>=week||!bookingIntent(m.body))return
   capture({body:m.body,at:saved.t,job:saved.job,ref:hash('recovered:'+saved.t),recover:true})
  }
- const completed=id=>db.prepare("SELECT id FROM trips WHERE json_extract(details,'$.requestId')=?").get(id)
+ const completed=id=>db.prepare("SELECT id FROM trips WHERE json_extract(details,'$.requestId')=?").get(id)||
+  (db.prepare("SELECT 1 FROM sqlite_master WHERE name='exports23'").get()&&db.prepare("SELECT id FROM exports23 WHERE state LIKE 'Removal %' AND json_extract(CASE WHEN json_valid(hash) THEN hash END,'$.requestId')=?").get(id))
  // A private conversation can reuse its quote ID for a later move.
  // Only distinguish a completed job when revision, date and load all
  // differ. Keep missing legacy data and possible reschedules blocked.

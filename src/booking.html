@@ -132,6 +132,7 @@ function init(){
  async function finish(id,j){
   add(p,'h2','Booking saved · next steps')
   wa(p,j,'Review WhatsApp confirmation',j.message)
+  window.jobRemoval(p,id)
   try{
    const {job,hash,connected}=await api({action:'writerPreview',id})
    if(!connected)throw Error('Google booking connection offline.')
@@ -192,7 +193,7 @@ function init(){
   sessionStorage.removeItem('bookingReview');reset();f.hidden=true;intro.replaceChildren()
   p.textContent=r.message;await finish(r.id,j);return
  }
- reset();record=null;f.reset();p.textContent=r.message;await refresh()
+ reset();record=null;f.reset();p.textContent=r.message;window.jobRemoval(p,r.id);await refresh()
  }catch(err){reset();p.textContent=err.message}finally{save.disabled=false}
  }
  for(const [title,id] of [['Booking','book22'],['Customers','case21'],['Drivers','driver21'],['Availability','planDay'],['Finance','ledger'],['AI','ask21'],['Settings','sync21']]){

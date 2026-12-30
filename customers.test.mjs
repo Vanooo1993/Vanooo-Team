@@ -333,7 +333,7 @@ test('The signed-in Team API saves the owner switch and respects staff takeover 
  let gate=controls(config)
  const bot=pilot(config,undefined,undefined,root,gate)
  const request=async(path,token='',x={})=>{
-  const req=Readable.from([JSON.stringify(x)])
+  const req=Readable.from([path==='contact-names'?x:JSON.stringify(x)])
   req.method='POST'
   req.headers={origin:'https://pristine-blueviolet-manatee-98.hostingersite.com','x-vanooo':'control',cookie:token}
   let cookie='',status,body
@@ -372,6 +372,11 @@ test('The signed-in Team API saves the owner switch and respects staff takeover 
  gate.echo('messages',{contacts:[{wa_id:other,profile:{name:'Example'}}],messages:[{...m,id:'contact-name',from:other}]})
  assert.equal((await request('status',member)).body.chats.find(r=>r.name==='Example').phone,undefined)
  gate.inbox.customers.receive(m)
+ const update='+'+sender+' Example Name'
+ assert.equal((await request('contact-names',member,update)).status,403)
+ assert.equal((await request('contact-names',admin,update)).status,200)
+ assert.equal((await request('contact-names',admin,update)).status,409)
+ assert.ok((await request('status',member)).body.chats.some(r=>r.name==='Example Name'))
  const card=(await request('status',member)).body.customer.rows[0]
  assert.equal(card.phone,sender)
  assert.equal((await request('customer',member,{action:'hold',id:card.id,rev:card.rev,confirm:true})).status,200)

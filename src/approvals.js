@@ -32,8 +32,68 @@ export function approvals(db,c,sync){
  return {day:j.day,van:j.van,start:j.start,end:j.end,invoice:j.invoice,depositDate:j.depositDate,month,events,row,tier:j.tier}
  }
  const connected=()=>!!one('SELECT n FROM nonce23 WHERE at>?',Date.now()-720000)
+ const removalOnline=()=>!!one("SELECT n FROM nonce23 WHERE n='removal:ready' AND at>?",Date.now()-900000)
+ function snapshotFor(id){
+  const trip=one('SELECT id,day,details,notices FROM trips WHERE id=?',id)
+  if(!trip)throw Error('Job no longer available.')
+  const j=JSON.parse(trip.details),work=one('SELECT * FROM work WHERE id=?',id)
+  const exported=one('SELECT * FROM exports23 WHERE id=?',id)
+  if(exported?.state==='Processing')throw Error('Google is processing this booking. Wait for it to finish.')
+  if(one('SELECT id FROM trips WHERE id=? AND until>?',id,Date.now()))throw Error('Stop live GPS sharing before removing this job.')
+  const cases=db.prepare("SELECT * FROM cases21 WHERE json_extract(data,'$.job')=?").all(id)
+  const cost=one('SELECT * FROM cost21 WHERE id=?',id)
+  const booking=one('SELECT * FROM bookings22 WHERE id=?',id)
+  const events=j.events||['Collection','Delivery'].map((kind,i)=>({kind,title:j.van+' '+j.name+' '+kind+' ('+j.crew+'-people) · '+j.tier,start:i?j.drop:j.start,end:i?j.end:j.drop}))
+  const job={name:j.name,day:j.day,van:j.van,invoice:j.invoice||JSON.parse(work?.data||'{}').invoice||'',start:j.start,end:j.end,
+   month:new Date(j.day).toLocaleDateString('en-GB',{month:'short',year:'2-digit',timeZone:'UTC'}),
+   events:events.map(({kind,title,start,end})=>({kind,title,start,end})),sign:j.sign||'',phone:j.phone,
+   route:j.from+' → '+j.to,expected:exported?.state==='Google saved',linked:!!j.events}
+  return {trip,work,cases,cost,booking,exported,job}
+ }
+ function remove(x,u,send){
+  if(!u.name||typeof x.id!=='string')return send(403,{})
+  const id=x.id
+  if(!removalOnline())throw Error('Google removal connection offline. Nothing has been deleted.')
+  if(x.action==='writerDeletePreview'){
+   const snapshot=snapshotFor(id)
+   return send(200,{job:snapshot.job,hash:digest(snapshot)})
+  }
+  if(x.action!=='writerDelete'||x.confirm!==true)return send(400,{})
+  db.exec('BEGIN IMMEDIATE')
+  try{
+   const snapshot=snapshotFor(id),at=Date.now()
+   if(!x.hash||digest(snapshot)!==x.hash)throw Error('Job changed. Check the details again.')
+   const archive=c.archiveJob(id)
+   archive.save({snapshot,by:u.name,at})
+   if(digest(archive.load().snapshot)!==x.hash)throw Error('Backup failed.')
+   const j=JSON.parse(snapshot.trip.details)
+   run("INSERT OR REPLACE INTO exports23 VALUES(?,'Removal queued',?,?,?)",id,u.name,at,JSON.stringify({requestId:j.requestId||'',hash:x.hash}))
+   for(const r of snapshot.cases){
+    const item=JSON.parse(r.data)
+    run('UPDATE cases21 SET data=?,rev=rev+1 WHERE id=?',JSON.stringify({...item,job:'',date:'',stage:'Closed',by:u.name,at}),r.id)
+    run("INSERT INTO journal21(ref,at,actor,kind,note) VALUES(?,?,?,'Job removed',?)",r.id,at,u.name,snapshot.job.invoice)
+   }
+   for(const table of ['trips','work','cost21'])run('DELETE FROM '+table+' WHERE id=?',id)
+   run("UPDATE bookings22 SET state='Removed' WHERE id=?",id)
+   db.exec('COMMIT')
+   return send(200,{ok:true})
+  }catch(err){if(db.isTransaction)db.exec('ROLLBACK');throw err}
+ }
+ function removals(){
+  return db.prepare("SELECT id,state,at,actor FROM exports23 WHERE state LIKE 'Removal %' ORDER BY at DESC").all().map(r=>{
+   try{
+    const {name,day,van,invoice}=c.archiveJob(r.id).load().snapshot.job
+    return {...r,name,day,van,invoice}
+   }catch{return {...r,name:'Check private backup'}}
+  })
+ }
  function action(x,u,send){
  try{
+ if(x.action.startsWith('writerDelete'))return remove(x,u,send)
+ if(x.action==='writerRetryRemoval'&&u.name&&x.confirm===true&&removalOnline()){
+  if(!run("UPDATE exports23 SET state='Removal queued',at=?,actor=? WHERE id=? AND state='Removal needs review'",Date.now(),u.name,String(x.id)).changes)throw Error('Refresh Moves.')
+  return send(200,{ok:true})
+ }
  if(x.action==='writerSetup'&&u.admin&&c.APP_SECRET)return send(200,{code:readFileSync(new URL('./writer.gs',import.meta.url),'utf8').replace('WRITER_KEY',key)})
  if(x.action==='writerHealth')return send(200,{connected:connected()})
  if(x.action==='writerUpdate'&&u.admin){
@@ -68,6 +128,21 @@ export function approvals(db,c,sync){
  if(!Number.isSafeInteger(at)||Math.abs(at-now)>90000||typeof nonce!=='string'||nonce.length<20)return send(403,{})
  run('DELETE FROM nonce23 WHERE at<?',now-3600000)
  run('INSERT INTO nonce23 VALUES(?,?)',nonce,at)
+ if(op==='removals'){
+  run("INSERT OR REPLACE INTO nonce23 VALUES('removal:ready',?)",now)
+  const r=one("SELECT * FROM exports23 WHERE state='Removal queued' OR (state='Removal processing' AND at<?) ORDER BY at LIMIT 1",now-900000)
+  if(!r)return send(200,{ok:false})
+  const {snapshot}=c.archiveJob(r.id).load(),hash=JSON.parse(r.hash).hash
+  if(!snapshot||digest(snapshot)!==hash||one('SELECT id FROM trips WHERE id=?',r.id))return send(409,{})
+  if(!run("UPDATE exports23 SET state='Removal processing',at=? WHERE id=? AND at=? AND state=?",now,r.id,r.at,r.state).changes)return send(200,{ok:false})
+  return send(200,{id:r.id,job:snapshot.job,lease:now})
+ }
+ if(op==='removed'){
+  const {lease}=JSON.parse(raw)
+  const result=stage==='verified'?'Removal complete':'Removal needs review'
+  run("UPDATE exports23 SET state=? WHERE id=? AND state='Removal processing' AND at=?",result,id,lease)
+  return send(200,{ok:true})
+ }
  if(op==='connect')return send(200,{ok:true})
  if(op==='report'&&(['Sheet check - calendar','Sheet check - columns','Sheet check - invoice','Sheet check - date','Sheet check - validation','Sheet check - access','Sheet check - write','Sheet check - verify','Sheet check - space','Check calendar and sheet','Check partial events','Events created · check sheet','Google saved'].includes(stage))){
  run("UPDATE exports23 SET state=? WHERE id=? AND state='Processing'",stage,id)
@@ -98,5 +173,5 @@ export function approvals(db,c,sync){
  return send(200,{id:r.id,job})
  }catch{return send(400,{})}
  }
- return {receive,action,status,connected}
+ return {receive,action,status,connected,removals}
 }
