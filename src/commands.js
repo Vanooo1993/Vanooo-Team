@@ -78,17 +78,16 @@ export function commandService({db,run,get,tx,claim,change,status,owner,secret,h
   const pending=db.prepare("SELECT code FROM sessions WHERE approved=0 AND until>? AND code LIKE 'device:%'").all(now)
   return Object.entries(team).filter(([n])=>role(n)==='staff'&&pending.some(r=>r.code.startsWith(deviceTag(n)))).map(([phone,name])=>({phone,name}))
  }
- function approveStaffDevice(n,code){
-  if(!/^(?:[0-9]{8}|[A-F0-9]{16})$/.test(code)||n===owner||!isTester(n)||role(n)!=='staff')return false
+ function approveStaffDeviceInTransaction(n,code){
+  if(!secret||!n||!(/^(?:[0-9]{8}|[A-F0-9]{16})$/).test(code)||n===owner||!isTester(n)||role(n)!=='staff')return false
   const now=Date.now()
-  return tx(()=>{
-   const device=get('SELECT k FROM sessions WHERE code=? AND approved=0 AND until>?',code.length===8?deviceProof(n,code):hash('staff:'+n+':'+code),now)
-   if(!device||!isTester(n)||role(n)!=='staff')return false
-   run('UPDATE sessions SET approved=1,code=NULL,until=? WHERE k=?',now+trustedSeconds*1000,device.k)
-   run('INSERT INTO bindings VALUES(?,?,?)',device.k,key(n),team[n])
-   return true
-  })
+  const device=get('SELECT k FROM sessions WHERE code=? AND approved=0 AND until>?',code.length===8?deviceProof(n,code):hash('staff:'+n+':'+code),now)
+  if(!device)return false
+  run('UPDATE sessions SET approved=1,code=NULL,until=? WHERE k=?',now+trustedSeconds*1000,device.k)
+  run('INSERT INTO bindings VALUES(?,?,?)',device.k,key(n),team[n])
+  return true
  }
+ const approveStaffDevice=(n,code)=>tx(()=>approveStaffDeviceInTransaction(n,code))
 
  const help='AI OFF __PRIVATE_LABEL_11__ · AI ON __PRIVATE_LABEL_11__ · AI STATUS __PRIVATE_LABEL_11__ · AI LIST · AI OFF ALL · AI STATUS ALL. Use a UK number or +country code. Customer automation is managed in Team Chats.'
  const stale='No change. A newer or simultaneous action took priority. Wait a second, check STATUS and send a fresh command.'
@@ -138,13 +137,23 @@ export function commandService({db,run,get,tx,claim,change,status,owner,secret,h
     run('INSERT OR REPLACE INTO labels VALUES(?,?)',alias,name)
     return 'Name linked to •'+n.slice(-4)+'. Check with AI STATUS '+name+' before using it.'
    }
-   if(cmd==='HELP')return help+(who==='owner'?' Owner only: AI ON ALL, AI NAME Jane Smith = +number, AI SHARED ON or AI SHARED OFF, AI STAFF ADD +number, AI STAFF REMOVE +number, AI STAFF LIST, AI REVOKE ALL.':'')
+   if(cmd==='HELP')return help+(who==='owner'?' Owner only: AI ON ALL, AI NAME Jane Smith = +number, AI SHARED ON or AI SHARED OFF, AI STAFF ADD +number, AI STAFF REMOVE +number, AI STAFF LIST, AI LINK STAFF +number CODE (verify the employee first), AI REVOKE ALL.':'')
    if(/^(STAFF|CONFIRM|LINK|REVOKE)( |$)/.test(cmd)){
     if(who!=='owner'&&!(who==='staff'&&/^LINK [A-F0-9]{16}$/.test(cmd)))return only
     if(!legacy)return 'Owner commands must start with AI.'
     if(cmd==='REVOKE ALL'){
      run('DELETE FROM testonly');run('DELETE FROM bindings');run('DELETE FROM sessions');run('DELETE FROM ownersessions');run('DELETE FROM pending_operator')
      return 'All panel browsers signed out. WhatsApp staff access unchanged.'
+    }
+    if(cmd.startsWith('LINK STAFF ')){
+     // Direct owner-only approval after independently verifying the employee.
+     // The enclosing transaction consumes this exact device request once.
+     if(who!=='owner'||shared||!secret)return only
+     const pair=cmd.replace(/[٠-٩۰-۹]/g,d=>String(d.charCodeAt(0)&15)).match(/^LINK STAFF (.+) ([0-9]{8}|[A-F0-9]{16})$/)
+     const n=pair&&number(pair[1])
+     if(!pair||!n)return 'Use AI LINK STAFF +country-number CODE after verifying the employee.'
+     if(now-at>120000||!approveStaffDeviceInTransaction(n,pair[2]))return 'Staff sign-in not approved. Check their authorised number and ask for a fresh code.'
+     return 'Staff sign-in approved for •'+n.slice(-4)+'. Ask the employee to return to Team.'
     }
     const test=cmd.match(/^LINK TEST ([A-Z]+) ([A-F0-9]{16})$/)
     if(test){

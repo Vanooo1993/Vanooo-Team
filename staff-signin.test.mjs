@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {number} from './src/commands.js'
-import {controls,owner} from './src/control.js'
+import {controls,owner,account,phone} from './src/control.js'
 import {pilot} from './src/pilot.js'
 import {mkdtempSync,rmSync} from 'node:fs'
 import {join} from 'node:path'
@@ -32,7 +32,8 @@ test('Owner-approved Syrian staff sign-in grants normal staff access without Wha
   await gate.handle(input,res,'/control/'+path,bot)
   return {cookie:responseCookie.split(';')[0],setCookie:responseCookie,status,result}
  }
- const cmd=(body,from=owner)=>gate.command(body,{id:randomUUID(),timestamp:Date.now()/1000,from})
+ const cmd=(body,from=owner,extra={},shared=false)=>gate.command(body,{id:randomUUID(),timestamp:Date.now()/1000,from,...extra},shared)
+ const emit=(text,from=owner,extra={})=>bot.receive({object:'whatsapp_business_account',entry:[{id:account,changes:[{field:'messages',value:{metadata:{phone_number_id:phone},messages:[{id:randomUUID(),from,timestamp:Date.now()/1000,type:'text',text:{body:text},...extra}]}}]}]})
  const link=async(n,explicitOwner=n===owner)=>{
   const pair=await req('pair')
   cmd('AI LINK '+(explicitOwner?'OWNER ':'')+pair.result.code,n)
@@ -107,6 +108,26 @@ test('Owner-approved Syrian staff sign-in grants normal staff access without Wha
  const ai=await req('test/send',pending.cookie,'Can I move a chair?')
  assert.equal(ai.result.messages[0].sent,'Which day do you need?')
  assert.equal(sends,0)
+ for(const path of ['staff-device','staffpair']){
+  const viaWhatsApp=await req(path,'',syrian)
+  const linkStaff='AI LINK STAFF +963 900 000 111 '+viaWhatsApp.result.code
+  assert.match(cmd(linkStaff,other),/Only the owner/)
+  assert.match(cmd(linkStaff,owner,{},true),/Only the owner/)
+  assert.match(cmd(linkStaff,owner,{context:{forwarded:true}}),/fresh command/)
+  assert.match(cmd(linkStaff,owner,{timestamp:Date.now()/1000-150}),/not approved/)
+  assert.match(cmd('AI LINK STAFF +'+unknown+' '+viaWhatsApp.result.code),/not approved/)
+  assert.equal((await req('status',viaWhatsApp.cookie)).status,401)
+  emit(linkStaff,owner,{group_id:'synthetic group'})
+  assert.equal((await req('status',viaWhatsApp.cookie)).status,401)
+  emit(linkStaff)
+  const approved=await req('status',viaWhatsApp.cookie)
+  assert.equal(approved.status,200)
+  assert.equal(approved.result.actor,'Synthetic Syrian')
+  assert.equal(approved.result.canApproveStaff,false)
+  assert.equal((await req('move-session',viaWhatsApp.cookie)).status,200)
+  assert.match(cmd(linkStaff),/not approved/)
+  assert.equal((await req('staff-approve',ordinary,{...approve,code:viaWhatsApp.result.code})).status,409)
+ }
  const invalid=await req('staffpair','','963900000222')
  assert.equal(invalid.status,200) // No public roster disclosure.
  assert.equal((await req('staff-approve',admin,{...approve,phone:unknown,code:invalid.result.code})).status,409)
@@ -122,11 +143,13 @@ test('Owner-approved Syrian staff sign-in grants normal staff access without Wha
  assert.equal((await req('status',expire.cookie)).status,401)
  assert.deepEqual((await req('status',ordinary)).result.staffRequests,[])
  assert.equal((await req('staff-approve',ordinary,{...decision,code:timed.result.code})).status,409)
+ assert.match(cmd('AI LINK STAFF +'+syrian+' '+timed.result.code),/not approved/)
  const removed=await req('staff-device','',syrian)
  const afterExpiry=await req('staffpair','',syrian)
  assert.equal(afterExpiry.status,200)
  assert.match(cmd('AI STAFF REMOVE +'+syrian),/removed/)
  assert.equal((await req('staff-approve',ordinary,{...decision,code:removed.result.code})).status,409)
+ assert.match(cmd('AI LINK STAFF +'+syrian+' '+removed.result.code),/not approved/)
  assert.equal((await req('status',device.cookie)).status,401)
  assert.equal((await req('staff-approve',admin,{...approve,code:afterExpiry.result.code})).status,409)
  assert.equal((await req('status',pending.cookie)).status,401)
@@ -145,6 +168,8 @@ test('Owner form selects a pending request and submits eight digits only after v
  const ui={$,data,document:{createElement:()=>({})},location:{hash:'#reviews'},confirm:()=>true,AbortSignal,fetch:async(path,options)=>{sent=JSON.parse(options.body);return {ok:true}}}
  runInNewContext(code+'\nrenderStaff()',ui)
  assert.equal($('staffNotice').hidden,false)
+ assert.equal($('staffApprovalForm').hidden,false)
+ assert.equal($('staffApprovalUnavailable').hidden,true)
  $('waitingStaff').buttons[0].onclick()
  assert.equal($('approvePhone').value,'+'+phone)
  $('approveCode').value='١٢٣٤ ٥٦٧٨'
@@ -157,5 +182,8 @@ test('Owner form selects a pending request and submits eight digits only after v
  data.canApproveStaff=false
  runInNewContext('renderStaff()',ui)
  assert.equal($('staffNotice').hidden,true)
- assert.equal($('staffApproval').hidden,true)
+ assert.equal($('staffApproval').hidden,false)
+ assert.equal($('staffApprovalForm').hidden,true)
+ assert.equal($('staffApprovalUnavailable').hidden,false)
+ assert.deepEqual($('waitingStaff').buttons,[])
 })
