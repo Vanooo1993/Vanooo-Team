@@ -253,11 +253,19 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <section hidden id="phoneLink">
 <h2 id="moveLabel"></h2>
 <div id="routeSetup" hidden>
-<p>Connect once to open Calendar links in your signed-in Team app.</p>
+<button class="primary" id="routeStart">Open in Vanooo Team</button>
+<div id="routeSteps" hidden>
+<p>One-time code for your Home Screen app</p>
+<strong style="font-size:28px;letter-spacing:3px" id="routeNumber"></strong>
+<p>Open <b>Vanooo Team</b> on your Home Screen. Tap <b>Calendar links</b> and enter this code within five minutes. Your selected screen will open immediately.</p>
+</div>
+<details id="olderCode"><summary>Already have a code from Team?</summary>
 <ol><li>Open <b>Vanooo Team</b> from your Home Screen.</li>
 <li>Tap <b>Calendar links</b> at the top, then <b>Get connection code</b>. Allow notifications for a shortcut back to Team.</li>
 <li>Return to Safari and enter that code here.</li></ol>
 <label>Team connection code<input id="routeCode" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="8 digits"></label>
+<button class="primary" id="routeJoin">Connect and open in Team</button>
+</details>
 </div>
 <button class="primary" id="routeSend" disabled>Checking connection…</button>
 <p id="routeInfo" role="status"></p>
@@ -503,12 +511,14 @@ if(moveTarget){
  get('loginHeading').textContent='Or open here in Safari'
  get('signHint').textContent='Sign in once in this browser. Team will take you straight to the selected move.'
  const setup=get('routeSetup'),send=get('routeSend'),code=get('routeCode'),info=get('routeInfo')
+ const start=get('routeStart'),steps=get('routeSteps')
  let canNotify=false
  const configure=linked=>{
   setup.hidden=linked
   get('routeReset').hidden=!linked
+  send.hidden=!linked
   send.disabled=false
-  send.textContent=linked?'Send to Vanooo Team':'Connect and open in Team'
+  send.textContent='Send to Vanooo Team'
   info.textContent=linked?(canNotify?'Tap the notification to open this exact screen, or open Team from your Home Screen.':'After sending, tap your Team icon to open this exact screen.') :''
  }
  get('routeReset').onclick=()=>configure(false)
@@ -519,17 +529,47 @@ if(moveTarget){
   if(!r.ok)throw Error('Could not connect. Try again or sign in below.')
   return r.json()
  }
- call({action:'linked'}).then(d=>{canNotify=d.notify;configure(d.linked)}).catch(()=>configure(false))
+ start.textContent='Open '+routeName+' in Team'
+ start.onclick=async()=>{
+  start.disabled=true
+  try{
+   const d=await call({action:'start',route:moveTarget})
+   get('routeNumber').textContent=d.code.slice(0,4)+' '+d.code.slice(4)
+   steps.hidden=false;get('olderCode').hidden=true
+   start.textContent='Get a new code'
+   info.textContent=''
+  }catch(e){info.textContent=e.message}
+  finally{start.disabled=false}
+ }
+ get('routeJoin').onclick=()=>send.onclick()
+ // Only queue on a visible, signed-out visit, once per page, never during a preview.
+ let checked=false
+ const check=async()=>{
+  if(checked||document.hidden||get('login').hidden||location.hash!==moveTarget)return
+  checked=true
+  try{
+   const d=await call({action:'linked'})
+   canNotify=d.notify;configure(d.linked)
+   if(d.linked&&!document.hidden&&!get('login').hidden&&location.hash===moveTarget)await send.onclick()
+  }catch{configure(false)}
+ }
+ document.addEventListener('visibilitychange',async()=>{
+  if(!checked)return check()
+  if(!document.hidden&&!steps.hidden&&!setup.hidden){
+   try{if((await call({action:'linked'})).linked)configure(true)}catch{}
+  }
+ })
+ window.addEventListener('showCalendarLink',check)
  send.onclick=async()=>{
   const digits=code.value.replace(/\s/g,'')
   if(!setup.hidden&&!/^\d{8}$/.test(digits)){info.textContent='Enter the 8 digits from Calendar links in Team.';code.focus();return}
-  send.disabled=true;info.textContent='Sending to your app…'
+  send.disabled=get('routeJoin').disabled=true;info.textContent='Sending to your app…'
   try{
    const d=await call({action:'queue',route:moveTarget,code:setup.hidden?undefined:digits})
    canNotify=!!d.notified;configure(true);code.value=''
    info.textContent=(d.notified?'Tap the Vanooo Team notification or open your Team icon.':'Open Vanooo Team from your Home Screen now.')+' It will go to '+routeName+' for this move. The link waits for five minutes.'
   }catch(e){info.textContent=e.message}
-  finally{send.disabled=false}
+  finally{send.disabled=get('routeJoin').disabled=false}
  }
  const copy=get('copyMove')
  copy.hidden=false
@@ -2342,7 +2382,10 @@ function view(){
  $('how').hidden=!!moveTarget||installed||navigator.standalone===true||matchMedia('(display-mode: standalone)').matches
 }
 for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>{location.hash=b.dataset.view;view();window.scrollTo(0,0)}
-window.addEventListener('hashchange',view)
+window.addEventListener('hashchange',()=>{
+ if(location.hash!==moveTarget&&(moveTarget||/^#(?:review$|inventory-|sign-|quote-)/.test(location.hash)))location.reload()
+ else view()
+})
 let installed=false
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e})
 window.addEventListener('appinstalled',()=>{installed=true;$('how').hidden=true})
@@ -2427,6 +2470,7 @@ async function request(path='status',body){
  showJobTool(null,true)
  data=null;view();$('query').value=$('stage').value='';$('events').textContent=$('team').textContent='';found=prev='';last=0;$('alert').textContent=$('error').textContent=$('q').value='';$('list').replaceChildren()
  $('dashboard').hidden=$('logout').hidden=true;$('login').hidden=false;$('updated').textContent='Individual staff access'
+ if(moveTarget)window.dispatchEvent(new Event('showCalendarLink'))
  if(d.code){sessionStorage.removeItem('pair');sessionStorage.removeItem('testPair');sessionStorage.setItem(d.testOnly?'testPair':'pair',d.code)}
  if(!d.code&&!d.pending)sessionStorage.removeItem('testPair')
  const testCode=sessionStorage.getItem('testPair')

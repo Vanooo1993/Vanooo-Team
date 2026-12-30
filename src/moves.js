@@ -11,11 +11,12 @@ import {operations} from './ops.js'
 import {randomBytes,createHash} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 const html=readFileSync(new URL('./moves.html',import.meta.url),'utf8')
-const signingPage=readFileSync(new URL('./signature.html',import.meta.url),'utf8')
+const deviceUI=readFileSync(new URL('./calendar-ui.html',import.meta.url),'utf8')
+const signingPage=readFileSync(new URL('./signature.html',import.meta.url),'utf8').replace('</html>',()=>deviceUI+'</html>')
 const qr=html.match(/<img alt="Google review QR code" src="data:image\/png;base64,[^"]+"/)?.[0]
 const qrPage='<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Review Vanooo</title><main style="margin:8vh auto;text-align:center;color:#301078;font:17px system-ui"><h1>Review Vanooo</h1><p>Scan with your camera to leave a Google review.</p>'+qr+' style="width:min(85vw,360px)"><p>Thank you for moving with us!</p></main>'
 const extras=readFileSync(new URL('./booking.html',import.meta.url),'utf8')+readFileSync(new URL('./hub.html',import.meta.url),'utf8')+readFileSync(new URL('./ops.html',import.meta.url),'utf8')
-const navigation=readFileSync(new URL('./moves-nav.html',import.meta.url),'utf8')+readFileSync(new URL('./calendar-ui.html',import.meta.url),'utf8')
+const navigation=readFileSync(new URL('./moves-nav.html',import.meta.url),'utf8')+deviceUI
 const teamPage=html.replace('</main>',()=>'</main>'+navigation)
  .replace('<details id="create">',()=>extras+'<details id="create">')
 // Inspect the same staff template used on authenticated GET requests.

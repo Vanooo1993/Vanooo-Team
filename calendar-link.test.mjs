@@ -104,3 +104,48 @@ test('Service worker click opens a same-origin route with an opaque reference on
  for(const id of ['https://example.org',ref])events.notificationclick({notification:{data:{ref:id},close(){}},waitUntil(){}})
  assert.deepEqual(opened,['/control/#open-'+ref])
 })
+
+test('Connecting from Safari opens the exact move once, without granting Safari staff access',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.now()})
+ const {request}=fixture()
+ assert.equal((await request('start','guest',{route:'https://example.org'})).status,400)
+ const {code}=await request('start','guest',{route})
+ assert.equal((await request('connect','guest',{code})).status,403)
+ assert.deepEqual(await request('connect','team',{code}),{status:200,route})
+ t.mock.timers.tick(4000)
+ assert.equal((await request('connect','other',{code})).status,409)
+ assert.equal((await request('linked')).linked,true)
+ assert.equal((await request('claim','guest')).status,403)
+ const next='#inventory-'+randomUUID()
+ assert.equal((await request('queue','guest',{route:next})).queued,true)
+ assert.equal((await request('claim','team')).route,next)
+ const expired=await request('start','guest',{route})
+ t.mock.timers.tick(300001)
+ assert.equal((await request('connect','team',{code:expired.code})).status,409)
+})
+test('Safari automatically routes paired visits once and shows a clear first-use button otherwise',async()=>{
+ const panel=readFileSync('src/panel.html','utf8')
+ const script=panel.slice(panel.indexOf('const moveTarget='),panel.indexOf("if(location.pathname==='/control')"))
+ for(const kind of ['inventory','quote','sign'])for(const linked of [false,true]){
+  const hash='#'+kind+'-'+randomUUID(),events={},els={},calls=[]
+  const get=id=>els[id]??={value:''}
+  const win={addEventListener:(k,fn)=>events[k]=fn}
+  const request=async(path,options)=>{
+   calls.push(JSON.parse(options.body))
+   return {ok:true,json:async()=>({linked,code:'12345678'})}
+  }
+  const doc={hidden:true,getElementById:get,addEventListener:win.addEventListener}
+  new Function('document','window','location','fetch',script)(doc,win,{hash},request)
+  await events.showCalendarLink()
+  assert.equal(calls.length,0)
+  doc.hidden=false
+  await events.visibilitychange()
+  await events.showCalendarLink()
+  if(!linked){
+   assert.match(get('routeStart').textContent,/^Open .+ in Team$/)
+   await get('routeStart').onclick()
+   assert.equal(get('routeNumber').textContent,'1234 5678')
+  }
+  assert.deepEqual(calls,[{action:'linked'},{action:linked?'queue':'start',route:hash}])
+ }
+})

@@ -115,21 +115,26 @@ test('Staff signature captures the reviewed form once, protects ink and retains 
  t.after(()=>db.close())
  const app=moves(db,k=>k==='staff'?{name:'Driver'}:null)
  const key='00000000-1111-2222-3333-444444444444'
- const j={name:'Example',day:'2099-02-01',from:'1 Example St NR11AA',to:'2 Example St CB12AB',requestId:key,total:20000,paid:5000,deposit:5000,inventory:'2 chairs',invoice:'Example'}
+ const j={name:'Example',day:'2099-02-01',from:'1 Example St NR11AA',to:'2 Example St CB12AB',requestId:key,total:20000,paid:5000,deposit:5000,inventory:'2 chairs',invoice:'Example',extras:'Wrapping £40.00'}
  db.prepare("INSERT INTO trips(id,day,details,notices) VALUES('trip',?,?,?)").run(j.day,JSON.stringify(j),JSON.stringify({pdf:'doc',ticks:{i0:1}}))
  db.prepare("INSERT INTO work VALUES('trip',1,?)").run(JSON.stringify({...j,signed:false}))
  const post=(data,k='staff')=>app({method:'POST',headers:{origin:'https://pristine-blueviolet-manatee-98.hostingersite.com','x-vanooo':'control'},setEncoding(){},async *[Symbol.asyncIterator](){yield JSON.stringify({key,...data})}},{},'/control/moves',k,(status,body)=>({status,body}))
  const get={action:'getSignature'}
  assert.equal((await post(get,'guest')).status,403)
  const {body}=await post(get)
- assert.equal(body.fields.Balance,'£150.00')
+ assert.doesNotMatch(JSON.stringify(body),/£|Total|Deposit|Balance|Paid|Invoice/)
+ assert.equal(body.fields['Additional services'],'Wrapping')
  assert.match(body.fields.Collection,/NR1 1AA$/)
  const save={action:'saveSignature',proof:body.proof,agree:true,ink:[[1,2,40,52,120,85]]}
  for(const change of [{ink:[]},{ink:[[1,1,1,1]]},{ink:[[0,2,900,2]]},{agree:false},{proof:'wrong'}])assert.equal((await post({...save,...change})).status,409)
  assert.equal((await post(save,'guest')).status,403)
  assert.equal((await post(save)).status,200)
  assert.equal((await post(save)).status,409)
- assert.deepEqual((await post(get)).body.ink,save.ink)
+ db.exec("UPDATE trips SET notices=json_set(notices,'$.signedForm.fields.Total','£200','$.signedForm.fields.Balance','£150')")
+ const legacy=(await post(get)).body
+ assert.deepEqual(legacy.ink,save.ink)
+ assert.doesNotMatch(JSON.stringify(legacy),/£|Total|Balance/)
+ assert.match(db.prepare('SELECT notices FROM trips').get().notices,/£200/)
  const listed=(await post({action:'list'})).body.jobs[0]
  assert.ok(listed.signedAt)
  assert.equal(listed.notices.signedForm,undefined)

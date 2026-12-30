@@ -11,6 +11,10 @@
 <h2 id="calendarTitle">Calendar links</h2>
 <p>Connect Safari to this device once. Safari can send a move link here, but it cannot read your Team data.</p>
 <p id="deviceInfo" role="status">Checking connection…</p>
+<label for="fromSafari">Code shown in Safari</label>
+<input id="fromSafari" style="width:100%;box-sizing:border-box;font-size:22px;padding:12px" placeholder="8 digits" inputmode="numeric" maxlength="9" autocomplete="off">
+<p>Only use a code you just requested on your own phone. This replaces any previous Safari connection.</p>
+<button id="openSafari" style="background:#4a218b;color:white" disabled>Connect and open link</button>
 <output id="deviceNumber"></output>
 <button hidden id="deviceCode">Get connection code</button>
 <button hidden id="deviceForget">Disconnect Safari</button>
@@ -24,17 +28,18 @@
  if(!standalone&&!notice())return
  const dialog=get('deviceDialog'),info=get('deviceInfo'),number=get('deviceNumber'),make=get('deviceCode'),forget=get('deviceForget')
  const button=document.createElement('button')
- button.id='teamDevice';button.textContent='Calendar links';button.hidden=true
+ button.id='teamDevice';button.textContent='Calendar links';button.hidden=false
  const root=get('dashboard')||get('staff')
- root.prepend(button)
+ if(root)root.prepend(button)
+ const input=get('fromSafari'),openLink=get('openSafari')
  let busy=false,reg,publicKey
  async function call(data){
   const r=await fetch('/control/calendar-link',{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify(data),signal:AbortSignal.timeout(7000)})
-  if(!r.ok)throw Error(r.status===429?'Please wait and try again.':'Check your Team sign-in and connection.')
+  if(!r.ok)throw Error(r.status===409?'Check the digits or get a new code in Safari.':r.status===429?'Please wait and try again.':'Check your Team sign-in and connection.')
   return r.json()
  }
  async function setup(){
-  number.textContent='';make.hidden=forget.hidden=true
+  number.textContent=input.value='';make.hidden=forget.hidden=openLink.disabled=true
   info.textContent='Checking this device…'
   try{
    const d=await call({action:'setup'})
@@ -46,12 +51,16 @@
     }catch{}
    }
    info.textContent=(d.connected?'Safari is connected. ':'')+(reg?'Allow notifications to open a link with a tap. You can also open Team from your Home Screen.':'After sending a link from Safari, open Team from your Home Screen.')
-   make.hidden=false;forget.hidden=!d.connected
+   make.hidden=openLink.disabled=false;forget.hidden=!d.connected
   }catch(e){info.textContent=e.message}
  }
  button.onclick=()=>{dialog.showModal();setup()}
- make.onclick=async()=>{
-  make.disabled=true
+ make.onclick=()=>connect(false)
+ openLink.onclick=()=>connect(true)
+ async function connect(fromSafari){
+  const digits=input.value.replace(/\s/g,'')
+  if(fromSafari&&!/^\d{8}$/.test(digits)){info.textContent='Enter the eight digits shown in Safari.';input.focus();return}
+  make.disabled=openLink.disabled=true
   try{
    let subscription
    if(reg&&publicKey){
@@ -64,19 +73,35 @@
      }
     }catch{}
    }
+   if(fromSafari){
+    const d=await call({action:'connect',code:digits,subscription})
+    input.value=''
+    openRoute(d.route)
+    return
+   }
    const d=await call({action:'code',subscription})
    number.textContent=d.code.slice(0,4)+' '+d.code.slice(4)
    info.textContent='Enter this code on the calendar link page in Safari within five minutes. Keep it private. '+(d.notify?'Tap the notification when it arrives.':'Then open Team from your Home Screen.')
   }catch(e){info.textContent=e.message}
-  finally{make.disabled=false}
+  finally{make.disabled=openLink.disabled=false}
  }
  forget.onclick=async()=>{
   try{await call({action:'disconnect'});number.textContent='';forget.hidden=true;info.textContent='Disconnected. No further links will be accepted.'}
   catch(e){info.textContent=e.message}
  }
  get('deviceDone').onclick=()=>dialog.close()
+ function openRoute(route){
+   if(!/^#(?:review|(?:quote|inventory|sign)-(?:[a-f0-9-]{36}|[a-f0-9]{48}))$/.test(route))return
+   const target='/control/moves'+route
+   if(dialog.open)dialog.close()
+   if(document.querySelector('dialog[open]')||document.activeElement?.matches('input,textarea,[contenteditable=true]')){
+    if(!confirm('Open the move link now? Unsaved edits on this screen could be lost.'))return
+   }
+   if(location.href===location.origin+target)location.reload()
+   else location.assign(target)
+ }
  async function resume(){
-  if(busy||document.hidden)return
+  if(busy||document.hidden||document.querySelector('canvas[data-signing]'))return
   const ref=notice()
   busy=true
   try{
@@ -89,15 +114,8 @@
     }
     return
    }
-   if(!/^#(?:review|(?:quote|inventory|sign)-(?:[a-f0-9-]{36}|[a-f0-9]{48}))$/.test(d.route))return
-   const target='/control/moves'+d.route
-   if(dialog.open)dialog.close()
-   if(document.querySelector('dialog[open]')||document.activeElement?.matches('input,textarea,[contenteditable=true]')){
-    if(!confirm('Open the move link now? Unsaved edits on this screen could be lost.'))return
-   }
-   if(location.href===location.origin+target)location.reload()
-   else location.assign(target)
-  }catch{button.hidden=true}
+   openRoute(d.route)
+  }catch{if(root&&!root.hidden)button.hidden=false}
   finally{busy=false}
  }
  window.addEventListener('pageshow',resume)
