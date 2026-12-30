@@ -468,7 +468,9 @@ test('Named staff can remove only a confirmed snapshot, with backup and authenti
  assert.equal((await call('removals')).ok,false)
  await call('removed',{stage:'verified',lease:task.lease-1})
  assert.equal(writer.status(id).state,'Removal processing')
- await call('removed',{stage:'verified',lease:task.lease})
+ assert.equal(task.job.reference,j.requestId)
+ await call('removed',{stage:'verified',lease:task.lease,calendar:'removed',sheet:'absent'})
+ assert.equal(writer.removals()[0].sheet,'absent')
  assert.equal(writer.status(id).state,'Removal complete')
 })
 
@@ -488,15 +490,43 @@ test('Calendar and sheet removal refuses ambiguous matches and resumes safely af
  const later={getTitle:()=>'Returning Home',getDescription:()=>'',getStartTime:()=>local('19:00')}
  live.push(later)
  const remove=()=>ctx.removeTeamCopies('job',job)
- assert.throws(remove)
- assert.equal(live.length,4)
- duplicate=false
- assert.throws(remove)
+ const original=live.slice(0,3),row=saved
+ assert.equal(remove().sheet,'review')
  assert.equal(live.length,3)
  assert.ok(saved)
+ duplicate=false
  fail=false
- remove()
+ const retry=remove()
+ assert.equal(retry.calendar,'removed')
+ assert.equal(retry.sheet,'removed')
  assert.deepEqual(live,[later])
  assert.equal(saved,null)
  remove()
+ props.clear()
+ // A user already removed the sheet row and one calendar event.
+ job.reference=randomUUID()
+ for(const e of original.slice(0,2)){
+  const title=e.getTitle()
+  e.getTitle=()=>'Test | '+title
+  e.getDescription=()=>'https://example.org/control/moves?quote='+job.reference
+  live.push(e)
+ }
+ const legacy=remove()
+ assert.equal(legacy.sheet,'absent')
+ assert.equal(legacy.calendar,'removed')
+ assert.deepEqual(live,[later])
+ props.clear()
+ saved=row
+ assert.equal(remove().sheet,'removed')
+ assert.equal(saved,null)
+ props.clear()
+ live.push(original[2])
+ assert.equal(remove().calendar,'review')
+ assert.equal(live.length,2)
+ live.pop()
+ props.clear()
+ live.push(original[0])
+ original[0].getDescription=()=>'unrelated'
+ assert.equal(remove().calendar,'review')
+ assert.equal(live.length,2)
 })

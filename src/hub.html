@@ -172,6 +172,12 @@ function calendarView(){
  const p=$('sync21');p.replaceChildren()
  if(!$('setup21').childElementCount){
  const root=$('setup21')
+ if(data.admin)button(root,'View job removal update',async()=>{
+  const {code}=await api({action:'writerRemovalUpdate'})
+  const area=document.createElement('textarea')
+  area.readOnly=true;area.value=code;area.setAttribute('aria-label','Job removal script')
+  root.append(area);area.focus();area.select()
+ })
  if(data.admin)button(root,'View booking writer update',async()=>{
   const {code}=await api({action:'writerUpdate'})
   const area=document.createElement('textarea')

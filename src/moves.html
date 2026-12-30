@@ -138,20 +138,24 @@ window.jobRemoval=(parent,id)=>{
 }
 function removalStatus(rows){
  $('removedJobs').hidden=!rows.length
+ if(rows.some(r=>r.state!=='Removal complete'))$('removedJobs').open=true
  const list=$('removalList')
  list.replaceChildren()
- for(const r of rows){
+ for(const r of rows)removalCard(list,r)
+}
+function removalCard(list,r){
   const c=add(list,'article')
   add(c,'strong',[r.name,r.day,r.van,r.invoice].filter(Boolean).join(' · '))
+  const labels={removed:'removed',absent:'already absent',review:'check required'}
+  if(r.calendar&&r.sheet)add(c,'p','Calendar · '+labels[r.calendar]+' / Sheet · '+labels[r.sheet])
   add(c,'p',r.state+' · '+r.actor)
   if(r.state==='Removal needs review'){
-   add(c,'small','Check Google Calendar and the booking sheet. An entry may be missing, changed or duplicated.')
+   add(c,'small','Check the flagged entries in Google. Team will leave uncertain matches untouched.')
    button(c,'Retry Google removal',async()=>{
     if(!confirm('Retry removal for '+r.name+' · '+r.day+' · '+r.van+'?'))return
     await api({action:'writerRetryRemoval',id:r.id,confirm:true});await refresh()
    })
-  }else if(r.state!=='Removal complete')add(c,'small','Removed from Team. Waiting for Google Calendar and the booking sheet.')
- }
+  }else if(r.state!=='Removal complete')add(c,'small','Cancelled in Team. Waiting for Google Calendar and the booking sheet. Check back in five minutes.')
 }
 function checkAlerts(jobs){
  for(const j of jobs){
@@ -179,7 +183,8 @@ function chooseVan(d,section){
  for(const b of picker.querySelectorAll('button')){
   const value=b.dataset.van,count=jobs.filter(j=>j.van===value).length
   b.setAttribute('aria-pressed',String(van===value))
-  b.querySelector('span').textContent=value+' · '+count+(count===1?' job':' jobs')
+  const pending=(d.removals||[]).some(r=>r.van===value&&r.state!=='Removal complete'&&(section!=='driver'||r.day===d.day))
+  b.querySelector('span').textContent=value+' · '+count+(count===1?' job':' jobs')+(pending?' · Check deletion':'')
   b.onclick=()=>{
    selectedVan[section]=value
    draw({...d,jobs:allJobs})
@@ -218,7 +223,13 @@ function draw(d){
  $('guide').hidden=review||!!focus
  $('guideText').textContent=driver?'Today’s jobs, directions, signatures and arrival updates. Keep this page open while sharing GPS.':upcoming?'Open a checklist or quotation, collect a signature or check a booking. For today’s route and GPS, use Driver.':'Manage bookings, customers and availability. Find scheduled jobs in Upcoming moves.'
  $('vanPicker').hidden=!!focus||review||section==='moves'
- if(!$('vanPicker').hidden)d.jobs=chooseVan(d,section)
+ if(!$('vanPicker').hidden){
+  d.jobs=chooseVan(d,section)
+  for(const r of d.removals||[]){
+   if(r.state!=='Removal complete'&&r.van===$('vanPicker').dataset.current&&(!driver||r.day===d.day))removalCard(root,r)
+  }
+ }
+
  if(review)return
  if(focus){
   button(root,'← Back',returnFromJob)

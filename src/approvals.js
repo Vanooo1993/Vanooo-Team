@@ -83,7 +83,8 @@ export function approvals(db,c,sync){
   return db.prepare("SELECT id,state,at,actor FROM exports23 WHERE state LIKE 'Removal %' ORDER BY at DESC").all().map(r=>{
    try{
     const {name,day,van,invoice}=c.archiveJob(r.id).load().snapshot.job
-    return {...r,name,day,van,invoice}
+    const info=JSON.parse(one('SELECT hash FROM exports23 WHERE id=?',r.id).hash)
+    return {...r,name,day,van,invoice,calendar:info.calendar,sheet:info.sheet}
    }catch{return {...r,name:'Check private backup'}}
   })
  }
@@ -95,6 +96,7 @@ export function approvals(db,c,sync){
   return send(200,{ok:true})
  }
  if(x.action==='writerSetup'&&u.admin&&c.APP_SECRET)return send(200,{code:readFileSync(new URL('./writer.gs',import.meta.url),'utf8').replace('WRITER_KEY',key)})
+ if(x.action==='writerRemovalUpdate'&&u.admin)return send(200,{code:readFileSync(new URL('./removals.gs',import.meta.url),'utf8')})
  if(x.action==='writerHealth')return send(200,{connected:connected(),removalConnected:removalOnline()})
  if(x.action==='writerUpdate'&&u.admin){
   const code=readFileSync(new URL('./writer.gs',import.meta.url),'utf8')
@@ -135,12 +137,20 @@ export function approvals(db,c,sync){
   const {snapshot}=c.archiveJob(r.id).load(),hash=JSON.parse(r.hash).hash
   if(!snapshot||digest(snapshot)!==hash||one('SELECT id FROM trips WHERE id=?',r.id))return send(409,{})
   if(!run("UPDATE exports23 SET state='Removal processing',at=? WHERE id=? AND at=? AND state=?",now,r.id,r.at,r.state).changes)return send(200,{ok:false})
-  return send(200,{id:r.id,job:snapshot.job,lease:now})
+  // Older exports used the request reference on both the inventory and quote links.
+  const details=JSON.parse(snapshot.trip.details)
+  const job={...snapshot.job,reference:details.requestId||r.id}
+  return send(200,{id:r.id,job,lease:now})
  }
  if(op==='removed'){
-  const {lease}=JSON.parse(raw)
-  const result=stage==='verified'?'Removal complete':'Removal needs review'
-  run("UPDATE exports23 SET state=? WHERE id=? AND state='Removal processing' AND at=?",result,id,lease)
+  const {lease,calendar,sheet}=JSON.parse(raw)
+  const current=one("SELECT hash FROM exports23 WHERE id=? AND state='Removal processing' AND at=?",id,lease)
+  if(!current)return send(200,{ok:false})
+  const info=JSON.parse(current.hash)
+  const valid=v=>['removed','absent','review'].includes(v)?v:'review'
+  info.calendar=valid(calendar);info.sheet=valid(sheet)
+  const complete=stage==='verified'&&info.calendar!=='review'&&info.sheet!=='review'
+  run("UPDATE exports23 SET state=?,hash=? WHERE id=? AND state='Removal processing' AND at=?",complete?'Removal complete':'Removal needs review',JSON.stringify(info),id,lease)
   return send(200,{ok:true})
  }
  if(op==='connect')return send(200,{ok:true})

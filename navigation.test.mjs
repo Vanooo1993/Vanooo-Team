@@ -182,5 +182,6 @@ test('Driver and upcoming switches separate van routes without changing the sour
  assert.deepEqual(choose(d,'driver'),[])
  assert.deepEqual(choose({...d,driver:''},'driver'),[d.jobs[1]])
  assert.equal(d.jobs.length,3)
- assert.ok(html.includes("if(!$('vanPicker').hidden)d.jobs=chooseVan"))
+ assert.ok(html.includes("if(!$('vanPicker').hidden){\n  d.jobs=chooseVan"))
+ assert.ok(html.includes("r.state!=='Removal complete'&&r.van===$('vanPicker').dataset.current"))
 })
