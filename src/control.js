@@ -142,7 +142,7 @@ export function controls(c,root=tmpdir()){
    UNION SELECT json_extract(data,'$.phone') FROM leads
    UNION SELECT json_extract(data,'$.phone') FROM work`).all())match(row.phone)
  }
- const {track,staff,command,role,isTester:isTeamTester,scope,ownerBrowser,sharedEnabled,approveStaffDevice}=commandService({rememberContact,db,run,get,tx,claim,change,status,owner,secret:c.APP_SECRET,hash,team:c.team})
+ const {track,staff,command,role,isTester:isTeamTester,scope,ownerBrowser,sharedEnabled,approveStaffDevice,canApproveStaff}=commandService({rememberContact,db,run,get,tx,claim,change,status,owner,secret:c.APP_SECRET,hash,team:c.team})
  // A guest can receive private test replies only. Never enrol them as an operator.
  const guests=new Set(Object.keys(process.env)
   .filter(k=>/^WA_GUEST_TEST_NUMBER(?:_[1-9]\d*)?$/.test(k))
@@ -273,12 +273,13 @@ export function controls(c,root=tmpdir()){
  }
  if(s.approved!==1)return send(403,{})
  if(path==='/control/staff-approve'){
-  if(!ownerBrowser(key)||!review.access(key)?.admin)return send(403,{})
+  if(!canApproveStaff(key))return send(403,{})
   let body=''
   for await(const chunk of req){body+=chunk;if(body.length>300)return send(400,{})}
   try{
    const x=JSON.parse(body),n=number(x.phone),code=typeof x.code==='string'?x.code.trim().toUpperCase():''
-   if(!n||x.verified!==true||!ownerBrowser(key)||!review.access(key)?.admin)return send(400,{})
+   if(!n||x.verified!==true)return send(400,{})
+   if(!canApproveStaff(key))return send(403,{})
    return send(approveStaffDevice(n,code)?200:409,{})
   }catch{return send(400,{})}
  }
@@ -405,7 +406,7 @@ export function controls(c,root=tmpdir()){
  }
  const services=viewer?.admin?serviceStatus(c,sync,writer,db,copies):undefined
  const jobRates=viewer?.admin?{fuel:0.50,wage:8,whole:[20],extra:[10,15,20]}:undefined
- send(200,{...status(),jobRates,services,calls,customer,bookings,bookingNotices,moveAnswers:viewer?inbox.answerReviews():[],pricing:queue.list(key),reviews:review.list(key),quoteReady:!c.quoteToken||!!c.quoteToken(),named:!!viewer,actor,staff:staff(),chats,found,shared:sharedEnabled(),canRestart:ownerBrowser(key),events:db.prepare('SELECT id,at,action FROM events ORDER BY id DESC LIMIT 6').all(),delivery:bot.status(),answer:bot.details().answer})
+ send(200,{...status(),jobRates,services,calls,customer,bookings,bookingNotices,moveAnswers:viewer?inbox.answerReviews():[],pricing:queue.list(key),reviews:review.list(key),quoteReady:!c.quoteToken||!!c.quoteToken(),named:!!viewer,actor,staff:staff(),chats,found,shared:sharedEnabled(),canRestart:ownerBrowser(key),canApproveStaff:canApproveStaff(key),events:db.prepare('SELECT id,at,action FROM events ORDER BY id DESC LIMIT 6').all(),delivery:bot.status(),answer:bot.details().answer})
  }
  const testStatus=()=>{
   const staff=Object.keys(c.team||{}).filter(n=>isTester(n)&&n!==owner)

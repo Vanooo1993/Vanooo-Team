@@ -65,6 +65,9 @@ export function commandService({db,run,get,tx,claim,change,status,owner,secret,h
   return k
  }
  const ownerBrowser=k=>!!get('SELECT k FROM ownersessions WHERE k=?',k)
+ // Ordinary owner-number pairing also proves the owner's identity. Only the
+ // explicit OWNER pairing grants the separate global restart privilege.
+ const canApproveStaff=k=>!!secret&&!!get('SELECT b.k FROM bindings b JOIN sessions s ON s.k=b.k WHERE b.k=? AND b.op=? AND s.approved=1 AND s.until>?',k,key(owner),Date.now())
  // Match the requesting browser and the independently verified, active staff number.
  // The owner cannot use this path to grant owner, guest or unregistered access.
  function approveStaffDevice(n,code){
@@ -217,5 +220,5 @@ export function commandService({db,run,get,tx,claim,change,status,owner,secret,h
    return state(k,n)
   })
  }
- return {track,staff,command,role,isTester,scope,ownerBrowser,sharedEnabled,approveStaffDevice}
+ return {track,staff,command,role,isTester,scope,ownerBrowser,sharedEnabled,approveStaffDevice,canApproveStaff}
 }
