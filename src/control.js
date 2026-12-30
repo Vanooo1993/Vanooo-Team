@@ -142,7 +142,7 @@ export function controls(c,root=tmpdir()){
    UNION SELECT json_extract(data,'$.phone') FROM leads
    UNION SELECT json_extract(data,'$.phone') FROM work`).all())match(row.phone)
  }
- const {track,staff,command,role,isTester:isTeamTester,scope,ownerBrowser,sharedEnabled}=commandService({rememberContact,db,run,get,tx,claim,change,status,owner,secret:c.APP_SECRET,hash,team:c.team})
+ const {track,staff,command,role,isTester:isTeamTester,scope,ownerBrowser,sharedEnabled,approveStaffDevice}=commandService({rememberContact,db,run,get,tx,claim,change,status,owner,secret:c.APP_SECRET,hash,team:c.team})
  // A guest can receive private test replies only. Never enrol them as an operator.
  const guests=new Set(Object.keys(process.env)
   .filter(k=>/^WA_GUEST_TEST_NUMBER(?:_[1-9]\d*)?$/.test(k))
@@ -234,7 +234,16 @@ export function controls(c,root=tmpdir()){
  const now=Date.now()
  if(path==='/control/calendar-link'&&bridge)return bridge(req,res,key,send)
  const s=get('SELECT * FROM sessions WHERE k=? AND until>?',key,now)
- if((path==='/control/pair'||path==='/control/testpair')&&!s?.approved){
+ if(['/control/pair','/control/testpair','/control/staffpair'].includes(path)&&!s?.approved){
+ const staffPair=path==='/control/staffpair'
+ let requested=''
+ if(staffPair){
+  let input=''
+  for await(const chunk of req){input+=chunk;if(input.length>60)return send(400,{})}
+  requested=number(input)
+  if(!requested)return send(400,{})
+ }
+ // Do not reveal whether a number belongs to staff to an unauthenticated visitor.
  if(s)run('DELETE FROM sessions WHERE k=? AND approved=0',key)
  run('DELETE FROM testonly WHERE k NOT IN (SELECT k FROM sessions WHERE until>?)',now)
  const testOnly=path==='/control/testpair'
@@ -244,10 +253,10 @@ export function controls(c,root=tmpdir()){
  run('DELETE FROM trusted WHERE k NOT IN (SELECT k FROM sessions)')
  if(get('SELECT count(*) AS n FROM sessions WHERE approved=0').n>=100)return send(429,{})
  const secret=randomBytes(32).toString('hex'),code=randomBytes(8).toString('hex').toUpperCase()
- run('INSERT INTO sessions VALUES (?,?,?,0)',hash(secret),hash((testOnly?'test:':'')+code),now+300000)
+ run('INSERT INTO sessions VALUES (?,?,?,0)',hash(secret),hash((testOnly?'test:':staffPair?'staff:'+requested+':':'')+code),now+300000)
  run('INSERT INTO trusted VALUES(?,0)',hash(secret))
  cookie(res,secret,300)
- return send(200,{code,testOnly})
+ return send(200,{code,testOnly,...(staffPair?{staffPair:true}:{})})
  }
  if(path==='/control/logout'){
  tx(()=>{for(const table of ['trusted','bindings','ownersessions','testonly','sessions'])run('DELETE FROM '+table+' WHERE k=?',key)})
@@ -263,6 +272,17 @@ export function controls(c,root=tmpdir()){
   return send(200,{testOnly:true,named:true,actor:member.name})
  }
  if(s.approved!==1)return send(403,{})
+ if(path==='/control/staff-approve'){
+  if(!ownerBrowser(key)||!review.access(key)?.admin)return send(403,{})
+  let body=''
+  for await(const chunk of req){body+=chunk;if(body.length>300)return send(400,{})}
+  try{
+   const x=JSON.parse(body),n=number(x.phone),code=typeof x.code==='string'?x.code.trim().toUpperCase():''
+   if(!n||x.verified!==true||!ownerBrowser(key)||!review.access(key)?.admin)return send(400,{})
+   return send(approveStaffDevice(n,code)?200:409,{})
+  }catch{return send(400,{})}
+ }
+
  if(path==='/control/move-session'){
   if(!review.access(key)?.name)return send(403,{})
   renew(res,token,key,now)

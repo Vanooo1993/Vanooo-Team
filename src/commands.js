@@ -1,13 +1,14 @@
 import {createHmac,randomInt} from 'node:crypto'
 
 export function number(input){
+ if(typeof input!=='string')return ''
  let n=input.trim()
  if(!/^\+?[0-9][0-9 ()-]*$/.test(n))return ''
  n=n.replace(/[ ()-]/g,'')
  if(n.startsWith('00'))n='+'+n.slice(2)
  if(/^07\d{9}$/.test(n))n='44'+n.slice(1)
  else if(n.startsWith('+'))n=n.slice(1)
- else if(!n.startsWith('44'))return ''
+ else if(!n.startsWith('44')&&!n.startsWith('963'))return ''
  if(n.startsWith('44')&&!/^44[1-9]\d{9}$/.test(n))return ''
  return /^[1-9]\d{7,14}$/.test(n)?n:''
 }
@@ -64,6 +65,20 @@ export function commandService({db,run,get,tx,claim,change,status,owner,secret,h
   return k
  }
  const ownerBrowser=k=>!!get('SELECT k FROM ownersessions WHERE k=?',k)
+ // Match the requesting browser and the independently verified, active staff number.
+ // The owner cannot use this path to grant owner, guest or unregistered access.
+ function approveStaffDevice(n,code){
+  if(!/^[A-F0-9]{16}$/.test(code)||n===owner||!isTester(n)||role(n)!=='staff')return false
+  const now=Date.now()
+  return tx(()=>{
+   const device=get('SELECT k FROM sessions WHERE code=? AND approved=0 AND until>?',hash('staff:'+n+':'+code),now)
+   if(!device||!isTester(n)||role(n)!=='staff')return false
+   run('UPDATE sessions SET approved=1,code=NULL,until=? WHERE k=?',now+trustedSeconds*1000,device.k)
+   run('INSERT INTO bindings VALUES(?,?,?)',device.k,key(n),team[n])
+   return true
+  })
+ }
+
  const help='AI OFF __PRIVATE_LABEL_11__ · AI ON __PRIVATE_LABEL_11__ · AI STATUS __PRIVATE_LABEL_11__ · AI LIST · AI OFF ALL · AI STATUS ALL. Use a UK number or +country code. Customer automation is managed in Team Chats.'
  const stale='No change. A newer or simultaneous action took priority. Wait a second, check STATUS and send a fresh command.'
  const only='Only the owner can do that.'
@@ -202,5 +217,5 @@ export function commandService({db,run,get,tx,claim,change,status,owner,secret,h
    return state(k,n)
   })
  }
- return {track,staff,command,role,isTester,scope,ownerBrowser,sharedEnabled}
+ return {track,staff,command,role,isTester,scope,ownerBrowser,sharedEnabled,approveStaffDevice}
 }
