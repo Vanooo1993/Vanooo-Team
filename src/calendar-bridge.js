@@ -34,6 +34,17 @@ export function calendarBridge(store,tx,access,push=provider()){
    const linked=browser&&list.find(d=>d.browser===hash(browser))
    const save=data=>{store.save(state);return [200,data]}
    if(x.action==='linked')return [200,{linked:!!linked,pushAvailable:!!push,notify:!!(linked?.subscription&&push)}]
+   // Start from Safari. A code carries only a destination, never a session.
+   if(x.action==='start'){
+    if(!routeOK(x.route))return [400,{}]
+    const links=(state.links||[]).filter(l=>l.until>now)
+    if(links.length>=60)return [429,{}]
+    let code
+    do{code=String(randomInt(10000000,100000000))}while(links.some(l=>l.code===hash(code)))
+    token=secret()
+    state.links=[...links,{browser:hash(token),code:hash(code),route:x.route,until:now+300000}]
+    return save({code})
+   }
    if(x.action==='queue'){
     if(!routeOK(x.route))return [400,{}]
     let dest=linked
@@ -48,7 +59,8 @@ export function calendarBridge(store,tx,access,push=provider()){
      delete dest.code
     }
     if(!dest)return [409,{}]
-    if(now-dest.last<2500)return [429,{}]
+    if(!token&&now-dest.last<2500&&dest.pending?.route===x.route)return [200,{queued:true}]
+    if(now-dest.last<500)return [429,{}]
     dest.last=now
     const ref=secret()
     dest.pending={route:x.route,ref,until:now+5*60000}
@@ -70,11 +82,22 @@ export function calendarBridge(store,tx,access,push=provider()){
     if(push&&!state.vapid)state.vapid=push.generateVAPIDKeys()
     return save({publicKey:push?state.vapid.publicKey:null,connected:!!device?.browser})
    }
-   if(x.action!=='code')return [400,{}]
+   if(x.action!=='code'&&x.action!=='connect')return [400,{}]
    const subscription=appleSubscription(x.subscription)
    if(x.subscription&&(!subscription||!state.vapid))return [400,{}]
    if(device&&now-device.issued<3000)return [429,{}]
    if(!device&&list.length>=100)return [429,{}]
+   if(x.action==='connect'){
+    if(typeof x.code!=='string'||!/^\d{8}$/.test(x.code))return [400,{}]
+    if(!state.tries||state.tries.until<=now)state.tries={until:now+60000,count:0}
+    if(state.tries.count>=10)return [429,{}]
+    const link=state.links?.find(l=>l.code===hash(x.code)&&l.until>now)
+    if(!link){state.tries.count++;store.save(state);return [409,{}]}
+    state.links=state.links.filter(l=>l!==link)
+    state.devices=list.filter(d=>d!==device)
+    state.devices.push({key,browser:link.browser,subscription,issued:now,until:now+year})
+    return save({route:link.route})
+   }
    const d=device||{key}
    if(!device)list.push(d)
    let code

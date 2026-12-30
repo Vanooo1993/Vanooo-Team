@@ -50,6 +50,7 @@ function point(e){
 }
 pad.onpointerdown=e=>{
  if(!proof||busy||line||ink.length>=64)return
+ pad.dataset.signing='true'
  pointer=e.pointerId;pad.setPointerCapture(pointer);line=[];ink.push(line);point(e)
 }
 pad.onpointermove=point
@@ -68,12 +69,12 @@ function show(d){
  }
  el('#terms').textContent=d.consent
  if(d.at){
-  ink=d.ink;draw();el('#actions').hidden=true;el('#print').hidden=false
+  delete pad.dataset.signing;ink=d.ink;draw();el('#actions').hidden=true;el('#print').hidden=false
   el('#stamp').textContent='Signed '+new Date(d.at).toLocaleString('en-GB',{timeZone:'Europe/London'})+' UK · Saved by '+d.by
   statusText('Signed copy saved in Team.')
  }else{el('#actions').hidden=false;statusText('')}
 }
-el('#clear').onclick=()=>{if(!busy){ink=[];draw();statusText('')}}
+el('#clear').onclick=()=>{if(!busy){delete pad.dataset.signing;ink=[];draw();statusText('')}}
 el('#print').onclick=()=>window.print()
 el('#save').onclick=async()=>{
  if(!proof||busy||line)return

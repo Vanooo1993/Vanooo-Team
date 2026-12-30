@@ -3,18 +3,15 @@ import {full,movesURL} from './driver.js'
 
 export const formURL=(j,id)=>movesURL+'#sign-'+(j.requestId||id)
 const consent='I confirm that the move details shown here are correct and agree to sign this job confirmation electronically.'
-const money=p=>'£'+(p/100).toFixed(2)
-function form(j,w){
+// The signed original stays intact. Only show non-financial job details.
+function displayFields(fields){
+ const allowed=['Customer','Move date','Collection','Delivery','Service','Movers','Vehicle','Inventory','Additional services']
+ return Object.fromEntries(Object.entries(fields).filter(([k])=>allowed.includes(k)).map(([k,v])=>[k,
+  typeof v==='string'?v.replace(/(?:[£€$]|\bGBP)\s*[\d,.]+|\b[\d,.]+\s*(?:GBP|pounds?)\b/gi,'').trim():v]))
+}
+function form(j){
  const fields={Customer:j.name,'Move date':j.day,Collection:full(j.from),Delivery:full(j.to),Service:j.tier,Movers:j.crew,Vehicle:j.van,Inventory:j.inventory,'Additional services':j.extras}
- if(j.invoice)fields.Invoice=j.invoice
- if(Number.isSafeInteger(j.total)){
-  fields.Total=money(j.total)
-  fields.Deposit=money(j.deposit)
-  const paid=w?.paid??j.paid
-  fields.Paid=money(paid)
-  fields.Balance=money(j.total-paid)
- }
- return {fields,consent}
+ return {fields:displayFields(fields),consent}
 }
 export function signature(db,x,u,send){
  if(!u?.name||typeof x.key!=='string'||!/^([a-f0-9-]{36}|[a-f0-9]{48})$/.test(x.key))return send(403,{})
@@ -31,9 +28,10 @@ export function signature(db,x,u,send){
   if(saved){
    if(save)throw Error()
    result=JSON.parse(saved)
+   result.fields=displayFields(result.fields)
   }else{
    if(w?.done||w?.signed)throw Error()
-   const snapshot=form(j,w)
+   const snapshot=form(j)
    const proof=createHash('sha256').update(JSON.stringify([id,snapshot])).digest('hex')
    result={...snapshot,proof}
    if(save){

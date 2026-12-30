@@ -94,7 +94,7 @@ function draw(d){
  const c=add(fleet,'article');add(c,'strong',name+(j?' · '+j.van:' · Offline'))
  if(j)map(c,j.fix,j.id)
  }
- const review=location.hash==='#review',focus=location.hash.match(/^#(inventory|quote)-([a-f0-9-]{36})$/)
+ const review=location.hash==='#review',focus=location.hash.match(/^#(inventory|quote)-([a-f0-9-]{36}|[a-f0-9]{48})$/)
  $('ratings').hidden=!review
  for(const el of document.querySelectorAll('#staff > :not(#ratings)'))el.hidden=review
  if(review)return
@@ -132,6 +132,7 @@ function draw(d){
  }
  button(c,j.signedAt?'View signed form':'Customer signature',()=>location.assign('/control/moves?form='+(j.requestId||j.id)),'primary')
  button(c,'Google review QR',()=>{location.hash='review'})
+ if(focus?.[1]==='inventory')continue
  add(c,'small',j.driver+' · '+j.van+' · '+j.crew+' movers · '+j.tier+' · '+j.phone)
  if(j.events){
  add(c,'small',j.invoice+' · Return to base '+j.deliveryEnd+'–'+j.end)
