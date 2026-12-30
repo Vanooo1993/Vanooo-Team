@@ -252,6 +252,13 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <article hidden id="login">
 <h2 id="moveLabel" hidden></h2><h2 id="loginHeading">Sign in once</h2><p id="signHint">Use a device you trust. If you installed the app, open it from the home screen first.</p><button hidden id="copyMove">Copy move link</button>
 
+<section id="staffOption" style="margin-bottom:18px">
+<h3>Staff sign-in</h3>
+<p>Use your registered number, including +963 or your country code. No WhatsApp needed.</p>
+<label>Staff phone number<input id="staffPhone" type="tel" autocomplete="tel" placeholder="+963 …" maxlength="60"></label>
+<button id="staffAccess" class="primary">Request staff sign-in</button>
+<strong id="staffDigits" style="font-size:26px;letter-spacing:2px;display:block"></strong>
+<p id="staffCode" role="status" aria-live="polite"></p></section>
 <button class="primary" id="pair">Continue with WhatsApp</button><a hidden id="wa" rel="noreferrer">Open WhatsApp</a>
 <div hidden id="waHelp"><p>If WhatsApp does not open, copy this sign-in message and send it to the company WhatsApp from your authorised number. Never forward it to anyone else.</p><button id="copyPair">Copy sign-in message</button></div>
 <p>Tap Send from your authorised WhatsApp, then return here within 5 minutes. Only send the message you started here. No typing needed.</p>
@@ -276,8 +283,8 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <p id="routeInfo" role="status"></p>
 <button hidden id="routeReset">Connect a different device</button>
 </details></section>
-<details id="staffOption"><summary>Sign in without WhatsApp (including +963)</summary><p>Enter your authorised staff number with its country code. Ask __PRIVATE_LABEL_1__ to verify you privately and approve the one-time request. You will receive your normal staff access.</p><label>Staff phone number<input id="staffPhone" type="tel" autocomplete="tel" placeholder="+963 …" maxlength="60"></label><button id="staffAccess">Request staff sign-in</button><p id="staffCode" role="status" aria-live="polite"></p></details><details id="testOption"><summary>Can’t use WhatsApp? Request AI Test access</summary><p>Ask __PRIVATE_LABEL_1__ to verify you privately. This opens only the test chat for 24 hours.</p><button id="testAccess">Request test access</button><p id="testCode" role="status"></p></details><small>This device stays signed in for a year, renewed with regular use. Sign out when you finish on a shared device.</small></article>
-<div hidden id="dashboard"><article data-screen="test" id="lab" hidden>
+<details id="testOption"><summary>Can’t use WhatsApp? Request AI Test access</summary><p>Ask __PRIVATE_LABEL_1__ to verify you privately. This opens only the test chat for 24 hours.</p><button id="testAccess">Request test access</button><p id="testCode" role="status"></p></details><small>This device stays signed in for a year, renewed with regular use. Sign out when you finish on a shared device.</small></article>
+<div hidden id="dashboard"><button hidden class="primary" id="staffNotice"></button><article data-screen="test" id="lab" hidden>
 <div class="row"><h2>Try a customer enquiry</h2><button id="freshTest">New chat</button></div>
 <p>Vanooo pricing pilot · __PRIVATE_LABEL_1__ AI Knowledge Base</p>
 <small>Use sample details. Confirmed owner test summaries and draft PDFs are kept separately in Reviews for up to seven days. No WhatsApp messages, bookings or quotes are sent. Uses paid API credits. The last 18 exchanges expire after 30 minutes of inactivity or a server restart.</small>
@@ -453,7 +460,7 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 </article>
 
 <article data-screen="activity"><h2>Chat changes</h2><small>Alerts update while this screen is open.</small><p id="events"></p></article>
-<article data-screen="team"><h2>Team and instructions</h2><p id="team"></p><section id="staffApproval" hidden><h3>Approve staff sign-in</h3><p>Verify the staff member directly using a trusted contact method before approving their code. Only existing authorised staff can be approved.</p><label>Verified staff number<input id="approvePhone" type="tel" autocomplete="off" placeholder="+963 …" maxlength="60"></label><label>One-time code<input id="approveCode" autocomplete="off" maxlength="16" autocapitalize="characters"></label><label><input type="checkbox" id="approveVerified"> I verified this staff member and their request independently.</label><button id="approveStaff">Approve sign-in</button><p id="staffApprovalNote" role="status"></p></section><p>AI Test is a private simulation. If WhatsApp sign-in fails, staff can request normal staff access on the sign-in screen and the owner can approve it here after verifying their identity. Test-only access remains available. __PRIVATE_LABEL_1__ can verify the person and send AI LINK TEST __PRIVATE_LABEL_7__ followed by their current request code to the company WhatsApp from his personal number. Replace __PRIVATE_LABEL_7__ with the exact staff name shown above.</p><p>Before using Business Suite, pause the chat and wait for confirmation. WhatsApp manual replies pause GPT only when Meta reports them. Already submitted messages cannot be recalled.</p><p>From your own WhatsApp send AI OFF, AI ON or AI STATUS followed by the full number or an owner-assigned name to Vanooo. AI LIST shows pauses. AI OFF ALL stops all GPT replies. Only __PRIVATE_LABEL_1__ can send AI ON ALL or AI REVOKE ALL. The latter signs out every device.</p></article></div>
+<article data-screen="team"><h2>Team and instructions</h2><p id="team"></p><section id="staffApproval" hidden><h3>Approve staff sign-in</h3><p>Verify the staff member directly using a trusted contact method before approving their code. Call them on the number you already know and ask them to read their own code. Never approve a forwarded code.</p><div id="waitingStaff"></div><p id="chosenStaff"></p><p>For an older request, enter the registered number and code below.</p><label>Verified staff number<input id="approvePhone" type="tel" autocomplete="off" placeholder="+963 …" maxlength="60"></label><label>One-time code<input id="approveCode" autocomplete="off" maxlength="16" autocapitalize="characters"></label><label><input type="checkbox" id="approveVerified"> I verified this staff member and their request independently.</label><button id="approveStaff">Approve sign-in</button><p id="staffApprovalNote" role="status"></p></section><p>AI Test is a private simulation. If WhatsApp sign-in fails, staff can request normal staff access on the sign-in screen and the owner can approve it here after verifying their identity. Test-only access remains available. __PRIVATE_LABEL_1__ can verify the person and send AI LINK TEST __PRIVATE_LABEL_7__ followed by their current request code to the company WhatsApp from his personal number. Replace __PRIVATE_LABEL_7__ with the exact staff name shown above.</p><p>Before using Business Suite, pause the chat and wait for confirmation. WhatsApp manual replies pause GPT only when Meta reports them. Already submitted messages cannot be recalled.</p><p>From your own WhatsApp send AI OFF, AI ON or AI STATUS followed by the full number or an owner-assigned name to Vanooo. AI LIST shows pauses. AI OFF ALL stops all GPT replies. Only __PRIVATE_LABEL_1__ can send AI ON ALL or AI REVOKE ALL. The latter signs out every device.</p></article></div>
 <dialog id="priceEditor" aria-labelledby="priceHeading">
 <form id="totalForm">
 <h2 id="priceHeading">Edit quotation prices</h2>
@@ -2432,19 +2439,54 @@ $('staffAccess').onclick=async()=>{
  const phone=$('staffPhone').value.trim()
  if(!phone){$('staffCode').textContent='Enter your phone number including the country code.';return}
  $('staffAccess').disabled=true
- await request('staffpair',phone)
+ $('staffCode').textContent=''
+ await request('staff-device',phone)
+ if(!sessionStorage.getItem('staffPair'))$('staffCode').textContent=$('error').textContent||'Could not request access. Check your connection and try again.'
  if(!sessionStorage.getItem('staffPair'))$('staffAccess').disabled=false
 }
+$('staffNotice').onclick=()=>{location.hash='team';view();$('staffApproval').scrollIntoView({block:'start'})}
+let waitingSignature=''
+function renderStaff(){
+ const list=data?.staffRequests,manager=data?.canApproveStaff===true&&Array.isArray(list)
+ $('staffApproval').hidden=!manager
+ $('staffNotice').hidden=!manager||!list.length||location.hash==='#team'
+ $('staffNotice').textContent=manager&&list.length?'Review staff sign-in requests ('+list.length+')':''
+ const sig=JSON.stringify(list||null)
+ if(sig===waitingSignature)return
+ waitingSignature=sig
+ const root=$('waitingStaff')
+ root.replaceChildren()
+ if(!manager||!list.some(x=>x.phone===$('approvePhone').value.replace(/^\+/,''))&&$('chosenStaff').textContent){
+  $('chosenStaff').textContent=$('approvePhone').value=$('approveCode').value=''
+  $('approveVerified').checked=false
+ }
+ if(!manager)return
+ if(!list.length)root.textContent='No new device requests. Ask staff to open Team and choose Request staff sign-in.'
+ for(const person of list){
+  const button=document.createElement('button')
+  button.textContent='Select '+person.name+' · ending '+person.phone.slice(-4)
+  button.onclick=()=>{
+   $('chosenStaff').textContent=person.name+' · Enter their code within five minutes.'
+   $('approvePhone').value='+'+person.phone
+   $('approveCode').value=$('staffApprovalNote').textContent=''
+   $('approveVerified').checked=false
+   $('approveCode').focus()
+  }
+  root.append(button)
+ }
+}
+$('approvePhone').oninput=()=>{$('chosenStaff').textContent='';$('approveVerified').checked=false}
+$('approveCode').oninput=()=>{$('approveVerified').checked=false}
 $('approveStaff').onclick=async()=>{
  const button=$('approveStaff'),note=$('staffApprovalNote')
- const phone=$('approvePhone').value.trim(),code=$('approveCode').value.trim().toUpperCase()
- if(!phone||!(/^[A-F0-9]{16}$/).test(code)||!$('approveVerified').checked){note.textContent='Enter the verified number and code, then confirm identity.';return}
+ const phone=$('approvePhone').value.trim(),code=$('approveCode').value.replace(/\s/g,'').replace(/[٠-٩۰-۹]/g,d=>String(d.charCodeAt(0)&15)).toUpperCase()
+ if(!phone||!/^(?:[0-9]{8}|[A-F0-9]{16})$/.test(code)||!$('approveVerified').checked){note.textContent='Enter the verified number and code, then confirm identity.';return}
  if(!confirm('Allow the verified staff member normal Team access on their requesting device?'))return
  button.disabled=true
  try{
   const r=await fetch('/control/staff-approve',{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify({phone,code,verified:true}),signal:AbortSignal.timeout(6500)})
   note.textContent=r.ok?'Approved. Ask the staff member to return to their sign-in screen.':'Not approved. Check the staff number, current code and owner access.'
-  if(r.ok){$('approvePhone').value=$('approveCode').value='';$('approveVerified').checked=false}
+  if(r.ok){$('chosenStaff').textContent=$('approvePhone').value=$('approveCode').value='';$('approveVerified').checked=false}
  }catch{note.textContent='Could not confirm approval. Ask the staff member to check their sign-in screen.'}
  finally{button.disabled=false}
 }
@@ -2469,7 +2511,7 @@ function view(){
  $('menuBack').hidden=!data||!!data.testOnly||!['activity','team','test'].includes(key)
  $('brandMenu').disabled=!data||!online||!!data?.testOnly
  if($('brandMenu').disabled)$('moreTeam').close()
- $('staffApproval').hidden=!data?.canApproveStaff
+ renderStaff()
  $('movesTab').hidden=!!data?.testOnly
  $('tabs').hidden=!data||!online||!!data?.testOnly
  updateTest()
@@ -2596,13 +2638,14 @@ async function request(path='status',body){
  $('dashboard').hidden=$('logout').hidden=true;$('login').hidden=false;$('updated').textContent='Individual staff access'
  $('approvePhone').value=$('approveCode').value=$('staffApprovalNote').textContent='';$('approveVerified').checked=false
  if(d.code){sessionStorage.removeItem('pair');sessionStorage.removeItem('testPair');sessionStorage.removeItem('staffPair');sessionStorage.setItem(d.testOnly?'testPair':d.staffPair?'staffPair':'pair',d.code)}
- if(!d.code&&!d.pending){sessionStorage.removeItem('testPair');sessionStorage.removeItem('staffPair')}
+ if(!d.code&&!d.pending){if(sessionStorage.getItem('staffPair'))$('staffOption').dataset.expired='yes';sessionStorage.removeItem('testPair');sessionStorage.removeItem('staffPair')}
  const testCode=sessionStorage.getItem('testPair')
  $('testCode').textContent=testCode?'Share only with __PRIVATE_LABEL_1__ within five minutes. Your test code is '+testCode+' · Waiting for approval…':''
  const staffCode=sessionStorage.getItem('staffPair')
- $('staffCode').textContent=staffCode?'Share your phone number and this code only with __PRIVATE_LABEL_1__ within five minutes: '+staffCode+' · Waiting for approval…':''
+ if(staffCode)delete $('staffOption').dataset.expired
+ if(staffCode||$('staffOption').dataset.expired)$('staffCode').textContent=staffCode?'Read this code only to __PRIVATE_LABEL_1__ within five minutes. Keep this page open. Team opens automatically once approved.':'Request expired. Request a new code.'
  $('staffAccess').disabled=!!staffCode
- if(staffCode)$('staffOption').open=true
+ $('staffDigits').textContent=staffCode||''
  $('testAccess').disabled=!!testCode
  if(d.code&&d.testOnly)$('testAccess').closest('details').open=true
  if(!d.code&&!d.pending)sessionStorage.removeItem('pair')
@@ -2619,7 +2662,7 @@ async function request(path='status',body){
  return
  }
  if(!r.ok){$('error').textContent=r.status===429?'Too many pairing requests. Please try again in five minutes.':r.status===409?'Chat changed. Check again before resuming.':r.status===400?'Use a full UK or +international customer number.':'Action refused. Check your access.';return}
- sessionStorage.removeItem('pair');sessionStorage.removeItem('testPair');sessionStorage.removeItem('staffPair');$('testCode').textContent='';$('staffCode').textContent='';$('staffPhone').value=''
+ sessionStorage.removeItem('pair');sessionStorage.removeItem('testPair');sessionStorage.removeItem('staffPair');$('testCode').textContent='';$('staffDigits').textContent=$('staffCode').textContent='';$('staffPhone').value=''
  $('wa').removeAttribute('href');$('waHelp').hidden=true;$('copyPair').textContent='Copy sign-in message'
  $('dashboard').hidden=$('logout').hidden=false;$('login').hidden=true
  if(!online||path!=='status')$('error').textContent=''

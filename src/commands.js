@@ -70,11 +70,19 @@ export function commandService({db,run,get,tx,claim,change,status,owner,secret,h
  const canApproveStaff=k=>!!secret&&!!get('SELECT b.k FROM bindings b JOIN sessions s ON s.k=b.k WHERE b.k=? AND b.op=? AND s.approved=1 AND s.until>?',k,key(owner),Date.now())
  // Match the requesting browser and the independently verified, active staff number.
  // The owner cannot use this path to grant owner, guest or unregistered access.
+ const deviceTag=n=>'device:'+key('request:'+n)+':'
+ const deviceProof=(n,code)=>deviceTag(n)+key('approval:'+n+':'+code)
+ function waitingStaff(k){
+  if(!canApproveStaff(k))return
+  const now=Date.now()
+  const pending=db.prepare("SELECT code FROM sessions WHERE approved=0 AND until>? AND code LIKE 'device:%'").all(now)
+  return Object.entries(team).filter(([n])=>role(n)==='staff'&&pending.some(r=>r.code.startsWith(deviceTag(n)))).map(([phone,name])=>({phone,name}))
+ }
  function approveStaffDevice(n,code){
-  if(!/^[A-F0-9]{16}$/.test(code)||n===owner||!isTester(n)||role(n)!=='staff')return false
+  if(!/^(?:[0-9]{8}|[A-F0-9]{16})$/.test(code)||n===owner||!isTester(n)||role(n)!=='staff')return false
   const now=Date.now()
   return tx(()=>{
-   const device=get('SELECT k FROM sessions WHERE code=? AND approved=0 AND until>?',hash('staff:'+n+':'+code),now)
+   const device=get('SELECT k FROM sessions WHERE code=? AND approved=0 AND until>?',code.length===8?deviceProof(n,code):hash('staff:'+n+':'+code),now)
    if(!device||!isTester(n)||role(n)!=='staff')return false
    run('UPDATE sessions SET approved=1,code=NULL,until=? WHERE k=?',now+trustedSeconds*1000,device.k)
    run('INSERT INTO bindings VALUES(?,?,?)',device.k,key(n),team[n])
@@ -220,5 +228,5 @@ export function commandService({db,run,get,tx,claim,change,status,owner,secret,h
    return state(k,n)
   })
  }
- return {track,staff,command,role,isTester,scope,ownerBrowser,sharedEnabled,approveStaffDevice,canApproveStaff}
+ return {track,staff,command,role,isTester,scope,ownerBrowser,sharedEnabled,approveStaffDevice,canApproveStaff,waitingStaff,deviceProof}
 }
