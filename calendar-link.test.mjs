@@ -123,12 +123,12 @@ test('Connecting from Safari opens the exact move once, without granting Safari 
  t.mock.timers.tick(300001)
  assert.equal((await request('connect','team',{code:expired.code})).status,409)
 })
-test('Safari automatically routes paired visits once and shows a clear first-use button otherwise',async()=>{
+test('Safari goes straight to the target without notifications and retains optional manual transfer',async()=>{
  const panel=readFileSync('src/panel.html','utf8')
  const script=panel.slice(panel.indexOf('const moveTarget='),panel.indexOf("if(location.pathname==='/control')"))
  for(const kind of ['inventory','quote','sign'])for(const linked of [false,true]){
   const hash='#'+kind+'-'+randomUUID(),events={},els={},calls=[]
-  const get=id=>els[id]??={value:''}
+  const get=id=>els[id]??={value:'',append(){}}
   const win={addEventListener:(k,fn)=>events[k]=fn}
   const request=async(path,options)=>{
    calls.push(JSON.parse(options.body))
@@ -136,11 +136,16 @@ test('Safari automatically routes paired visits once and shows a clear first-use
   }
   const doc={hidden:true,getElementById:get,addEventListener:win.addEventListener}
   new Function('document','window','location','fetch',script)(doc,win,{hash},request)
-  await events.showCalendarLink()
   assert.equal(calls.length,0)
-  doc.hidden=false
-  await events.visibilitychange()
-  await events.showCalendarLink()
+  assert.equal(get('loginHeading').textContent,'Sign in once in Safari')
+  const direct=panel.slice(panel.indexOf('function openCalendarScreen()'),panel.indexOf('async function request('))
+  const opened=[]
+  new Function('location','moveTarget',direct+';openCalendarScreen()')({replace:x=>opened.push(x)},hash)
+  assert.deepEqual(opened,['/control/moves'+(kind==='inventory'?hash:(kind==='quote'?'?quote=':'?form=')+hash.slice(1+kind.length+1))])
+  get('optionalDevice').open=true
+  await get('optionalDevice').ontoggle()
+  assert.deepEqual(calls,[{action:'linked'}])
+  if(linked)await get('routeSend').onclick()
   if(!linked){
    assert.match(get('routeStart').textContent,/^Open .+ in Team$/)
    await get('routeStart').onclick()
@@ -148,4 +153,60 @@ test('Safari automatically routes paired visits once and shows a clear first-use
   }
   assert.deepEqual(calls,[{action:'linked'},{action:linked?'queue':'start',route:hash}])
  }
+})
+
+import {controls} from './src/control.js'
+import {Readable} from 'node:stream'
+import {mkdtempSync,rmSync,readdirSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {DatabaseSync} from 'node:sqlite'
+test('One staff sign-in survives restart, renews on calendar visits and stops on logout or expiry',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.now()})
+ const root=mkdtempSync(join(tmpdir(),'team-links-'))
+ t.after(()=>rmSync(root,{recursive:true,force:true}))
+ const staff='447700900333',config={APP_SECRET:randomUUID(),team:{[staff]:'Example'}}
+ let gate=controls(config,root)
+ const db=new DatabaseSync(join(root,readdirSync(root)[0],'switches.sqlite'))
+ const id=randomUUID(),day='2099-01-02',pdf=Buffer.from('%PDF-synthetic')
+ db.prepare('INSERT INTO trips(id,day,details,notices) VALUES(?,?,?,?)').run('example',day,JSON.stringify({requestId:id,day,name:'Example',from:'AB12CD',to:'AB23CD',inventory:'2 chairs',tier:'Standard',quoteId:'test',total:20000}),JSON.stringify({pdf:pdf.toString('base64')}))
+ db.close()
+ let cookie=''
+ const req=async(path,method='POST',data={})=>{
+  const r=Readable.from([JSON.stringify(data)])
+  r.headers={origin:'https://pristine-blueviolet-manatee-98.hostingersite.com','x-vanooo':'control',cookie}
+  r.method=method;r.url='/control/'+path
+  const out={}
+  await gate.handle(r,{setHeader:(n,v)=>{out.cookie=v},writeHead:(n,h)=>{out.status=n;out.headers=h},end:b=>{out.body=method==='POST'?JSON.parse(b):b}},r.url.split('?')[0],{})
+  return out
+ }
+ const login=async()=>{
+  const pair=await req('pair')
+  cookie=pair.cookie.split(';')[0]
+  assert.equal((await req('move-session')).status,401)
+  gate.command('AI LINK '+pair.body.code,{from:staff,id:randomUUID(),timestamp:Date.now()/1000})
+  const signed=await req('move-session')
+  assert.deepEqual(signed.body,{ready:true})
+  assert.match(signed.cookie,/Max-Age=31536000; Path=\/; Secure; HttpOnly; SameSite=Strict/)
+ }
+ assert.equal((await req('moves?review=qr','GET')).status,200)
+ assert.equal((await req('moves?quote='+id,'GET')).status,302)
+ await login()
+ gate=controls(config,root)
+ const dayMs=86400000
+ t.mock.timers.tick(300*dayMs)
+ assert.match((await req('moves','GET')).cookie,/Max-Age=31536000/)
+ t.mock.timers.tick(100*dayMs)
+ assert.equal((await req('move-session')).status,200)
+ assert.deepEqual((await req('moves','POST',{action:'list'})).body.jobs[0].checklist,['chairs · 1 of 2','chairs · 2 of 2'])
+ assert.deepEqual((await req('moves?quote='+id,'GET')).body,pdf)
+ assert.match((await req('moves?form='+id,'GET')).body,/Sign and save/)
+ assert.equal((await req('moves','POST',{action:'getSignature',key:id})).body.fields.Customer,'Example')
+ await req('logout')
+ assert.equal((await req('move-session')).status,401)
+ assert.equal((await req('moves?form='+id,'GET')).status,302)
+ await login()
+ t.mock.timers.tick(366*dayMs)
+ assert.equal((await req('move-session')).status,401)
+ assert.equal((await req('moves?quote='+id,'GET')).status,302)
 })

@@ -225,6 +225,8 @@ function draw(d){
 }
 async function refresh(){
  if(!guest){
+  const quote=location.hash.match(/^#quote-([a-f0-9-]{36})$/)?.[1]
+  if(quote){location.replace('/control/moves?quote='+quote);return}
   const key=location.hash.match(/^#sign-([a-f0-9-]{36}|[a-f0-9]{48})$/)?.[1]
   if(key){location.replace('/control/moves?form='+key);return}
  }
