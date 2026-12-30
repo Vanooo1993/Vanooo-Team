@@ -12,6 +12,7 @@ async function start(){
   process.env.TEAM_CORE=require.resolve('@ffmpeg/core')
   process.env.TEAM_WASM=require.resolve('@ffmpeg/core/wasm')
  }catch{console.warn('Video decoding unavailable')}
+ try{process.env.TEAM_WEB_PUSH=require.resolve('web-push')}catch{console.warn('Calendar notifications unavailable')}
  const release=stage(process.env)
  console.log('Team Git release: storage and assets verified')
  await import(pathToFileURL(join(release,'server.js')).href)

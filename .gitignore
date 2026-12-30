@@ -33,3 +33,5 @@
 
 !/calls.test.mjs
 !/src/recordings.gs
+
+!/calendar-link.test.mjs

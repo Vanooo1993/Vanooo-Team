@@ -15,7 +15,7 @@ const signingPage=readFileSync(new URL('./signature.html',import.meta.url),'utf8
 const qr=html.match(/<img alt="Google review QR code" src="data:image\/png;base64,[^"]+"/)?.[0]
 const qrPage='<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Review Vanooo</title><main style="margin:8vh auto;text-align:center;color:#301078;font:17px system-ui"><h1>Review Vanooo</h1><p>Scan with your camera to leave a Google review.</p>'+qr+' style="width:min(85vw,360px)"><p>Thank you for moving with us!</p></main>'
 const extras=readFileSync(new URL('./booking.html',import.meta.url),'utf8')+readFileSync(new URL('./hub.html',import.meta.url),'utf8')+readFileSync(new URL('./ops.html',import.meta.url),'utf8')
-const navigation=readFileSync(new URL('./moves-nav.html',import.meta.url),'utf8')
+const navigation=readFileSync(new URL('./moves-nav.html',import.meta.url),'utf8')+readFileSync(new URL('./calendar-ui.html',import.meta.url),'utf8')
 const teamPage=html.replace('</main>',()=>'</main>'+navigation)
  .replace('<details id="create">',()=>extras+'<details id="create">')
 // Inspect the same staff template used on authenticated GET requests.
@@ -103,7 +103,7 @@ export function moves(db,access,c={}){
      return res.end(Buffer.from(pdf,'base64'))
     }catch{return send(404,'The agreed PDF is unavailable. Check the original WhatsApp document.',true)}
    }
-   res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex','Content-Security-Policy':"default-src 'none'; img-src data:; frame-src https://www.openstreetmap.org; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"})
+   res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex','Content-Security-Policy':"default-src 'none'; img-src data:; frame-src https://www.openstreetmap.org; worker-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"})
    return res.end(path==='/control/moves'?teamPage:html)
   }
   if(req.method!=='POST'||req.headers.origin!=='https://pristine-blueviolet-manatee-98.hostingersite.com'||req.headers['x-vanooo']!=='control')return send(403,{})

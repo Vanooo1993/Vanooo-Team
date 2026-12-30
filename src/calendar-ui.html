@@ -1,0 +1,109 @@
+<style>
+#teamDevice{padding:11px 16px;border:1px solid #d7c8fa;background:white;border-radius:12px;color:#48218d;font-weight:600;margin:8px 0}
+#deviceDialog{box-sizing:border-box;width:min(92vw,440px);max-height:85dvh;padding:22px;border:0;border-radius:18px;background:white;color:#231940}
+#deviceDialog::backdrop{background:#170a3d88}
+#deviceDialog button{width:100%;font:600 16px system-ui;padding:13px;margin:5px 0;border:0;border-radius:12px;color:#32176c;background:#f2edff}
+#deviceDialog button[hidden],#teamDevice[hidden]{display:none}
+#deviceDialog #deviceCode{background:#4a218b;color:white}
+#deviceNumber{font:700 28px system-ui;letter-spacing:.13em;display:block;text-align:center;color:#451a97}
+</style>
+<dialog id="deviceDialog" aria-labelledby="calendarTitle">
+<h2 id="calendarTitle">Calendar links</h2>
+<p>Connect Safari to this device once. Safari can send a move link here, but it cannot read your Team data.</p>
+<p id="deviceInfo" role="status">Checking connection…</p>
+<output id="deviceNumber"></output>
+<button hidden id="deviceCode">Get connection code</button>
+<button hidden id="deviceForget">Disconnect Safari</button>
+<button id="deviceDone">Close</button>
+</dialog>
+<script>
+;(()=>{
+ const get=id=>document.getElementById(id)
+ const standalone=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches
+ const notice=()=>location.hash.match(/^#open-([a-f0-9]{64})$/)?.[1]
+ if(!standalone&&!notice())return
+ const dialog=get('deviceDialog'),info=get('deviceInfo'),number=get('deviceNumber'),make=get('deviceCode'),forget=get('deviceForget')
+ const button=document.createElement('button')
+ button.id='teamDevice';button.textContent='Calendar links';button.hidden=true
+ const root=get('dashboard')||get('staff')
+ root.prepend(button)
+ let busy=false,reg,publicKey
+ async function call(data){
+  const r=await fetch('/control/calendar-link',{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify(data),signal:AbortSignal.timeout(7000)})
+  if(!r.ok)throw Error(r.status===429?'Please wait and try again.':'Check your Team sign-in and connection.')
+  return r.json()
+ }
+ async function setup(){
+  number.textContent='';make.hidden=forget.hidden=true
+  info.textContent='Checking this device…'
+  try{
+   const d=await call({action:'setup'})
+   publicKey=d.publicKey
+   if(publicKey&&'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window){
+    try{
+     await navigator.serviceWorker.register('/control/sw.js',{scope:'/control/'})
+     reg=await Promise.race([navigator.serviceWorker.ready,new Promise(resolve=>setTimeout(resolve,3000))])
+    }catch{}
+   }
+   info.textContent=(d.connected?'Safari is connected. ':'')+(reg?'Allow notifications to open a link with a tap. You can also open Team from your Home Screen.':'After sending a link from Safari, open Team from your Home Screen.')
+   make.hidden=false;forget.hidden=!d.connected
+  }catch(e){info.textContent=e.message}
+ }
+ button.onclick=()=>{dialog.showModal();setup()}
+ make.onclick=async()=>{
+  make.disabled=true
+  try{
+   let subscription
+   if(reg&&publicKey){
+    try{
+     const permission=await Notification.requestPermission()
+     if(permission==='granted'){
+      const key=Uint8Array.from(atob(publicKey.replace(/-/g,'+').replace(/_/g,'/')),ch=>ch.charCodeAt(0))
+      const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key})
+      if(/^https:\/\/(?:[a-z0-9-]+\.)*web\.push\.apple\.com\//.test(sub.endpoint))subscription=sub.toJSON()
+     }
+    }catch{}
+   }
+   const d=await call({action:'code',subscription})
+   number.textContent=d.code.slice(0,4)+' '+d.code.slice(4)
+   info.textContent='Enter this code on the calendar link page in Safari within five minutes. Keep it private. '+(d.notify?'Tap the notification when it arrives.':'Then open Team from your Home Screen.')
+  }catch(e){info.textContent=e.message}
+  finally{make.disabled=false}
+ }
+ forget.onclick=async()=>{
+  try{await call({action:'disconnect'});number.textContent='';forget.hidden=true;info.textContent='Disconnected. No further links will be accepted.'}
+  catch(e){info.textContent=e.message}
+ }
+ get('deviceDone').onclick=()=>dialog.close()
+ async function resume(){
+  if(busy||document.hidden)return
+  const ref=notice()
+  busy=true
+  try{
+   const d=await call({action:'claim',ref})
+   button.hidden=false
+   if(!d.route){
+    if(ref){
+     history.replaceState(null,'','/control/')
+     button.textContent='Link expired · Calendar links'
+    }
+    return
+   }
+   if(!/^#(?:review|(?:quote|inventory|sign)-(?:[a-f0-9-]{36}|[a-f0-9]{48}))$/.test(d.route))return
+   const target='/control/moves'+d.route
+   if(dialog.open)dialog.close()
+   if(document.querySelector('dialog[open]')||document.activeElement?.matches('input,textarea,[contenteditable=true]')){
+    if(!confirm('Open the move link now? Unsaved edits on this screen could be lost.'))return
+   }
+   if(location.href===location.origin+target)location.reload()
+   else location.assign(target)
+  }catch{button.hidden=true}
+  finally{busy=false}
+ }
+ window.addEventListener('pageshow',resume)
+ window.addEventListener('hashchange',()=>{if(notice())resume()})
+ document.addEventListener('visibilitychange',resume)
+ window.addEventListener('teamClear',()=>{button.hidden=true;dialog.close();number.textContent=''})
+ if(get('dashboard'))new MutationObserver(()=>{if(root.hidden){button.hidden=true;dialog.close();number.textContent=''}else if(button.hidden)resume()}).observe(root,{attributes:true,attributeFilter:['hidden']})
+})()
+</script>

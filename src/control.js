@@ -1,3 +1,4 @@
+import {calendarBridge} from './calendar-bridge.js'
 import {serviceStatus,confirmationReceipt} from './team-status.js'
 import {verifiedTemplate} from './call-intake.js'
 import {callDesk,callReceiver,callBytes} from './call-desk.js'
@@ -26,6 +27,7 @@ const origin='https://pristine-blueviolet-manatee-98.hostingersite.com'
 import {affordableTotal} from './quote-totals.js'
 import {catalogue} from './catalogue.js'
 const page=readFileSync(new URL('./panel.html',import.meta.url),'utf8')
+ .replace('</html>',()=>readFileSync(new URL('./calendar-ui.html',import.meta.url),'utf8')+'</html>')
  .replace('/*quote-discount*/null',()=>affordableTotal.toString())
  .replace('/*team-stock*/{}',()=>JSON.stringify(catalogue).replaceAll('<','\\u003c'))
 const assets=new Map(['app.webmanifest','sw.js','icon-180.png','icon-192.png','icon-512.png','icon-540.png'].map(file=>['/control/'+file,{
@@ -116,6 +118,7 @@ export function controls(c,root=tmpdir()){
  const sync=calendar(db,c),writer=approvals(db,c,sync)
  let copies,liveBot
  const queue=pricing(c,{db,get,run,access:review.access,owner,services:c.quoteServices||quotationServices(c)})
+ const bridge=c.APP_SECRET&&calendarBridge(memory(dir,c,'calendar-links',366*86400000),tx,review.access)
  const inbox=reception(db,queue)
  inbox.confirmationReceipt=(to,mid,status)=>confirmationReceipt(db,to,mid,status)
  inbox.own=mid=>claim('out:'+mid)
@@ -173,6 +176,7 @@ export function controls(c,root=tmpdir()){
  const token=req.headers.cookie?.match(/(?:^|; *)__Host-vp=([a-f0-9]{64})(?:;|$)/)?.[1]||''
  const key=hash(token)
  const now=Date.now()
+ if(path==='/control/calendar-link'&&bridge)return bridge(req,res,key,send)
  const s=get('SELECT * FROM sessions WHERE k=? AND until>?',key,now)
  if((path==='/control/pair'||path==='/control/testpair')&&!s?.approved){
  if(s)run('DELETE FROM sessions WHERE k=? AND approved=0',key)
