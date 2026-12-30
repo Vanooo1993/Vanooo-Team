@@ -294,6 +294,19 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <p id="callSource"></p>
 <button id="checkCallTemplate" type="button">Check WhatsApp template</button>
 <p id="callTemplateStatus" role="status"></p>
+<details id="iphoneInbox" hidden>
+<summary>Send to Vanooo AI · iPhone</summary>
+<p id="iphoneState"></p>
+<small>In Notes open the call recording, then choose Share Audio → Send to Vanooo AI. Only share permitted business recordings up to 24 MB. Team saves audio to the connected Drive folder and prepares a private review. No messages are sent.</small>
+<div class="quoteActions">
+<button id="iphoneKey" type="button">Create shortcut key</button>
+<button id="iphoneStop" type="button">Disable uploads</button>
+<button id="iphoneWorker" type="button">Prepare Drive worker</button>
+</div>
+<p role="status" id="iphoneInfo"></p>
+<textarea aria-label="Private iPhone setup" id="iphonePrivate" readonly hidden></textarea>
+<button type="button" hidden id="iphoneHide">Clear private setup</button>
+</details>
 <div id="callsList"></div>
 <details id="connectCalls">
 <summary>Connect a Drive folder</summary>
@@ -1453,7 +1466,45 @@ $('checkCallTemplate').onclick=async()=>{
  }catch{if(gen===callGeneration)status.textContent='Unable to verify the template with Meta. Ask callers to send Hi.'}
  finally{btn.disabled=false}
 }
+let iphoneExpiry
+function clearIphone(){
+ clearTimeout(iphoneExpiry)
+ $('iphonePrivate').value=''
+ $('iphonePrivate').hidden=$('iphoneHide').hidden=true
+ $('iphoneInfo').textContent=''
+}
+$('iphoneHide').onclick=clearIphone
+$('iphoneInbox').ontoggle=()=>{if(!$('iphoneInbox').open)clearIphone()}
+for(const [id,action,prompt] of [
+ ['iphoneWorker','worker','Prepare a one-time link to the private Groundwire Apps Script project? Keep the code private.'],
+ ['iphoneKey','key','Replace any previous shortcut key? Only put the new key in your private shortcut.'],
+ ['iphoneStop','stop','Block new iPhone uploads? Existing queued recordings will still be processed.']
+])$(id).onclick=async()=>{
+ if(!confirm(prompt))return
+ clearIphone()
+ const gen=callGeneration
+ try{
+  const r=await fetch('/control/calls/iphone/'+action,{method:'POST',headers:{'X-Vanooo':'control','X-Confirm':'yes'}})
+  const d=await r.json()
+  if(!r.ok||gen!==callGeneration)throw Error()
+  if(d.script||d.token){
+   $('iphonePrivate').value=d.script||d.token
+   $('iphonePrivate').hidden=$('iphoneHide').hidden=false
+   $('iphoneInfo').textContent=d.script?'Add a separate file in the private recording project. Run connectIphoneInbox within 30 minutes.':'Copy this key into the shortcut setup. It will be hidden in five minutes.'
+   iphoneExpiry=setTimeout(clearIphone,300000)
+  }
+  await request()
+ }catch{$('iphoneInfo').textContent='Check the Drive connection and owner access.'}
+}
 function showCalls(info){
+ const ip=info?.iphone
+ $('iphoneInbox').hidden=!info?.ready||!ip
+ if(!info?.ready||!ip)clearIphone()
+ else{
+  $('iphoneKey').hidden=!ip.linked
+  $('iphoneStop').hidden=!ip.active
+  $('iphoneState').textContent=[!ip.linked?'Connect Drive for iPhone uploads':Date.now()-ip.seen>900000?'Drive worker overdue':ip.active?'Shortcut enabled':'Waiting for shortcut key',ip.pending?ip.pending+' waiting for Drive':'',ip.saved?'Last saved '+clock(ip.saved):'',ip.issue].filter(Boolean).join(' · ')
+ }
  const box=$('callsBox'),list=$('callsList')
  box.hidden=!info
  if(!info||info.ready){

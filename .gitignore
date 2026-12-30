@@ -34,5 +34,6 @@
 
 !/calls.test.mjs
 !/src/recordings.gs
+!/src/iphone.gs
 
 !/calendar-link.test.mjs
