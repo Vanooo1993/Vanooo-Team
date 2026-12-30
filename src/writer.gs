@@ -35,7 +35,7 @@ function approvedMoves(){
    const events=cal.getEvents(local(job.start),local(job.end))
    if(sheetOnly){
     stage='Sheet check - calendar'
-    const sign=job.events[0].description.match(/https:\/\/docuseal\.vanooo\.co\.uk\/s\/[A-Za-z0-9_-]+/)
+    const sign=job.events[0].description.match(/https:\/\/(?:pristine-blueviolet-manatee-98\.hostingersite\.com\/control\/moves#sign-[a-f0-9-]{36}|docuseal\.vanooo\.co\.uk\/s\/[A-Za-z0-9_-]+)/)
     if(!sign||!job.events.every(e=>events.filter(a=>a.getTitle()===e.title&&
       +a.getStartTime()===+local(e.start)&&+a.getEndTime()===+local(e.end)&&
       (e.kind==='Returning Home'||a.getDescription().includes(sign[0]))).length===1))throw Error()

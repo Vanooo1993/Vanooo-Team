@@ -42,10 +42,14 @@ export function operations(db){
  if(!row&&!old||x.rev!==(old?.rev||0))return err('Job changed. Reload before editing.')
  const {name,day:date,van,tier,phone:p,sign}=row?JSON.parse(row.details):old
  const {invoice,total,deposit,paid,signed,done,form}=x
+ const saved=row?.notices&&JSON.parse(row.notices).signedForm
+ if(saved&&old&&(!signed||form!==old.form))return err('Keep the signed Team form with this move.')
+ if(!saved&&signed&&form?.includes('/control/moves#sign-'))return err('Collect the customer signature in Moves first.')
  if(typeof invoice!=='string'||invoice.length>80||typeof form!=='string'||form.length>300||form&&!/^https:\/\/[^\s]+$/i.test(form)||typeof signed!=='boolean'||typeof done!=='boolean'||signed&&!form||done&&(date>day||!signed))return err('Check the secure form link and signature. Completion requires a signed form on or after move day.')
  if(![total,deposit,paid].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=100000000)||deposit>total||paid>total||(!total&&invoice)||total&&!invoice.trim())return err('Check invoice reference, total, deposit and cumulative payments.')
  if(invoice&&all('work').some(w=>w.id!==x.id&&w.invoice.toLowerCase()===invoice.trim().toLowerCase()))return err('Invoice already recorded. For two vans record the price once.')
  const record={name,day:date,van,tier,phone:p,invoice:invoice.trim(),total,deposit,paid,form,signed,done,...stamp,history:[...(old?.history||[]),{invoice,total,deposit,paid,signed,done,...stamp}]}
+ if(old?.signedAt)record.signedAt=old.signedAt
  if(old&&(old.paid>paid||old.total&&old.total!==total||old.done&&!done||old.signed&&!signed)&&!u.admin)return err('Ask the owner to correct verified records.')
  db.exec('BEGIN IMMEDIATE')
  try{

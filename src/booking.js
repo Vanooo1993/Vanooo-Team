@@ -1,3 +1,4 @@
+import {formURL} from './signature.js'
 import {capacities} from './load-plan.js'
 import {confirmation,savedPDF} from './driver.js'
 import {randomUUID,createHash} from 'node:crypto'
@@ -104,6 +105,7 @@ export function booking(db,c,ops){
  const prev=existing&&JSON.parse(existing.data)
  if(x.caseId&&(!prev||prev.phone!==j.phone||prev.job||existing.rev!==x.rev))throw Error('Customer changed. Refresh before confirming.')
  j.by=by
+ j.sign=formURL(j,id)
  let pdf
  if(j.quoteId)try{pdf=desk.snapshot(j.quoteId,j.quoteRev)?.file?.(j.tier)||savedPDF(db,j)}catch{}
  const w={...j,form:j.sign,signed:false,done:false,at,history:[{at,by,total:j.total,paid:j.paid,deposit:j.deposit,invoice:j.invoice}]}

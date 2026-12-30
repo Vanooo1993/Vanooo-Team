@@ -394,7 +394,7 @@ test('Operational status returns labels only and distinguishes setup from live s
  const items=serviceStatus({OPENAI_API_KEY:'never expose',health:()=>({token:'quote-backup-verified'})},{view:()=>({fresh:false})},{connected:()=>true},f.db,{status:()=>({ok:true})})
  assert.equal(items.length,7)
  assert.equal(items.find(r=>r[0]==='Calendar availability')[1],false)
- assert.equal(items.find(r=>r[0]==='DocuSeal')[2],'Configured')
+ assert.equal(items.find(r=>r[0]==='Team signature forms')[2],'Available')
  assert.ok(!JSON.stringify(items).includes('never expose'))
 })
 test('An early timing question gets the period only for a uniquely matched booking',async t=>{

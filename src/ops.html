@@ -12,7 +12,7 @@
 <small>Check Google busy times above, travel and crew before confirming.</small>
 <div id="openCal"></div></details>
 <details><summary>Jobs · invoices & deposits</summary>
-<small>Use confirmed Team moves. Keep originals in your accounts and DocuSeal. Check backup status in the owner dashboard.</small>
+<small>Use confirmed Team moves. Signed forms are saved in Team. Check backup status in the owner dashboard.</small>
 <output id="money"></output><div id="backup"></div>
 <label>Find a job<input id="findJob" type="search" placeholder="Customer, date, invoice or van"></label>
 <label>View<select id="showJob"><option>All jobs</option><option>Outstanding</option><option>Awaiting signature</option><option>Completed</option></select></label>
@@ -24,8 +24,8 @@
 <label>Agreed deposit £<input name="deposit" type="number" min="0" step=".01"></label>
 <label>Total paid incl. deposit £<input name="paid" type="number" min="0" step=".01"></label>
 <small class="wide" id="terms"></small><output class="wide" id="balance"></output>
-<label class="wide">DocuSeal confirmation form or signed copy<input name="form" type="url" pattern="https://.+" maxlength="300"></label>
-<label><input type="checkbox" name="signed"> Signature verified in DocuSeal</label>
+<label class="wide">Confirmation form or signed copy<input name="form" type="url" pattern="https://.+" maxlength="300"></label>
+<label><input type="checkbox" name="signed"> Signature verified</label>
 <label><input type="checkbox" name="done"> Completed · end tracking</label>
 <label class="wide"><input type="checkbox" required> I checked the form status and all payments against the originals.</label>
 <button class="primary">Save job record</button><button type="button" id="cancelEdit">Cancel</button>

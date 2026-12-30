@@ -1,4 +1,5 @@
-import {full,movesURL,reviewURL} from './driver.js'
+import {formURL} from './signature.js'
+import {full,movesURL} from './driver.js'
 import {createHash,createHmac,timingSafeEqual} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex')
@@ -20,11 +21,11 @@ export function approvals(db,c,sync){
   const location=full(e.kind==='Collection'?j.from:j.to)
   const anchor=(url,label)=>'<a href="'+esc(url).replaceAll('"','&quot;')+'">'+esc(label)+'</a>'
   const key=encodeURIComponent(j.requestId||id)
-  const details=[esc(location),anchor(j.sign,'Job Confirmation Form – Customer signature'),
+  const details=[esc(location),anchor(formURL(j,id),'Job Confirmation Form – Customer signature'),
    esc(j.name+' · +'+j.phone),esc('£'+(j.total/100).toFixed(2)+' · £'+((j.total-j.paid)/100).toFixed(2)+' remaining'+(j.method==='Unspecified'?'':' · '+j.method)),
    e.kind==='Collection'&&anchor(movesURL+'#inventory-'+key,'Inventory checklist'),e.kind==='Collection'&&!j.requestId&&j.items&&anchor(j.items,'Original inventory'),
    j.quoteId&&anchor(movesURL+'#quote-'+key,j.tier+' quotation PDF'),
-   anchor(movesURL+'#review','Show Google review QR code after delivery'),anchor(reviewURL,'Share Google review link')]
+   anchor(movesURL+'?review=qr','Show Google review QR code after delivery')]
   return {...e,location,description:details.filter(Boolean).join('<br><br>')}
  })
  const row=[j.day,'Private',j.invoice,j.name,'WhatsApp','From '+j.events[0].location+' to '+j.events[1].location+'\nItems: '+j.inventory,Number(j.crew),'','',j.depositDate,j.deposit/100,'',j.total/100,j.paid/100]

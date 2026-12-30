@@ -7,7 +7,7 @@
 <header><b>VANOOO &nbsp; / &nbsp; Move day</b><a id="back" href="/control/">Team app</a></header>
 <main><div id="note" role="status"></div><section id="guest" hidden><h1>Track your van</h1><article id="location">Checking for a driver update…</article><small>Approximate location only. Keep this link private. A map opens with OpenStreetMap when you select it.</small></section>
 <section id="staff" hidden><h1>Move day</h1>
-<div id="guide">Open a job below. Tick each item as it goes into the van, then check the list again at delivery. Your team sees saved ticks.</div>
+<div id="guide">Choose a move below for its checklist, quotation, signature and review QR. Ticks are shared with your team. <button id="openMove">Open a copied calendar link</button></div>
 <article hidden id="ratings"><h2>Review Vanooo on Google</h2><p>Scan with your camera to leave a review. Thank you!</p><img alt="Google review QR code" src="data:image/png;base64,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"><a href="https://g.page/r/CZMjwJpdzx-xEBE/review">Leave a Google review</a><button id="shareReview">Share link</button><button onclick="location.hash=''">Back to moves</button></article>
 <div id="jobs"></div><details id="tools"><summary>Booking tools, drivers &amp; settings</summary><p>Use Reviews for a new customer request. Add a move here only if it isn’t already booked.</p>
 <details id="create"><summary>＋ Add confirmed move</summary>
@@ -21,7 +21,7 @@
 <label>Move date<input name="day" type="date" required></label><label>Collection event begins<input type="time" name="start" required></label>
 <label>Delivery event begins<input type="time" name="drop" required></label><label>Job ends<input type="time" name="end" required></label>
 <label class="wide">Collection address with postcode<input name="from" required></label><label class="wide">Delivery address with postcode<input name="to" required></label>
-<label>DocuSeal signing link<input name="sign" type="url"></label><label>Inventory link · collection only<input name="items" type="url"></label>
+<input name="sign" type="hidden" value=""><label>Inventory link · collection only<input name="items" type="url"></label>
 <label class="wide"><input type="checkbox" name="verified" required> I verified the booking, payment and van availability.</label>
 <button class="primary wide">Save move in Team</button></form></details>
 <details><summary>Arrival messages</summary><small>Review the timing and recipient before sending. Wording edits apply to this browser only.</small>
@@ -55,12 +55,12 @@ function map(p,f,id){
 const calendars={Transit:'__PRIVATE_CALENDAR_A__',Luton:'__PRIVATE_CALENDAR_B__'}
 function events(j){
  const stamp=t=>j.day.replaceAll('-','')+'T'+t.replace(':','')+'00'
- if(j.events)return j.events.map((b,i)=>({text:b.title,location:j.locations?.[i]||b.location,src:calendars[j.van],ctz:'Europe/London',dates:stamp(b.start)+'/'+stamp(b.end),details:b.kind==='Returning Home'?'':[j.sign,j.name+' · +'+j.phone,'£'+(j.total/100).toFixed(2)+' · '+j.tier,b.kind==='Collection'&&j.items,j.quoteId&&location.origin+'/control/moves#quote-'+j.requestId,b.address,b.location,'Google review · https://g.page/r/CZMjwJpdzx-xEBE/review'].filter(Boolean).join('\n\n')}))
+ if(j.events)return j.events.map((b,i)=>({text:b.title,location:j.locations?.[i]||b.location,src:calendars[j.van],ctz:'Europe/London',dates:stamp(b.start)+'/'+stamp(b.end),details:b.kind==='Returning Home'?'':[j.sign,j.name+' · +'+j.phone,'£'+(j.total/100).toFixed(2)+' · '+j.tier,b.kind==='Collection'&&j.items,j.quoteId&&location.origin+'/control/moves#quote-'+j.requestId,b.address,b.location,'Google review QR · '+location.origin+'/control/moves?review=qr'].filter(Boolean).join('\n\n')}))
  return ['Collection','Delivery'].map((kind,i)=>({
  text:j.van+' '+j.name+' '+kind+' ('+j.crew+'-people) · '+j.tier,
  location:i?j.to:j.from,src:calendars[j.van],ctz:'Europe/London',
  dates:i?stamp(j.drop)+'/'+stamp(j.end):stamp(j.start)+'/'+stamp(j.drop),
- details:[j.sign&&'Job Confirmation Form – Customer signature: '+j.sign,j.from+' → '+j.to,!i&&j.items&&'Inventory: '+j.items].filter(Boolean).join('\n')
+ details:[j.sign&&'Job Confirmation Form – Customer signature: '+j.sign,j.from+' → '+j.to,!i&&j.items&&'Inventory: '+j.items,'Google review QR · '+location.origin+'/control/moves?review=qr'].filter(Boolean).join('\n')
  }))
 }
 const esc=s=>s.replaceAll('\\','\\\\').replaceAll('\n','\\n').replaceAll(',','\\,').replaceAll(';','\\;')
@@ -108,7 +108,7 @@ function draw(d){
  }else add(root,'h2','Upcoming moves · '+d.jobs.filter(j=>!j.done).length)
  if(!d.jobs.length)add(root,'p','No moves saved here yet. Add a confirmed booking above.')
  for(const j of d.jobs){
- if(j.done){add(root,'p',j.name+' · Completed');continue}
+ if(j.done){const done=add(root,'article');add(done,'p',j.name+' · Completed');if(j.signedAt)link(done,'View signed form',j.sign);button(done,'Google review QR',()=>{location.hash='review'});continue}
  const c=add(root,'article'),act=(action,other={})=>api({action,id:j.id,...other})
  add(c,'strong',j.day+' · '+j.start+'–'+j.end+' · '+j.name)
  add(c,'p',j.from+' → '+j.to)
@@ -128,26 +128,19 @@ function draw(d){
     }
    })
   }else button(c,'Inventory · '+count+' / '+j.checklist.length,()=>{location.hash='inventory-'+key},'primary')
-  if(j.quoteId)link(c,'Open '+j.tier+' quotation PDF','/control/moves?quote='+key)
+  if(j.quoteId)link(c,'Open '+j.tier+' quotation PDF','/control/moves?quote='+key).target='_self'
  }
+ button(c,j.signedAt?'View signed form':'Customer signature',()=>location.assign('/control/moves?form='+(j.requestId||j.id)),'primary')
  button(c,'Google review QR',()=>{location.hash='review'})
  add(c,'small',j.driver+' · '+j.van+' · '+j.crew+' movers · '+j.tier+' · '+j.phone)
  if(j.events){
  add(c,'small',j.invoice+' · Return to base '+j.deliveryEnd+'–'+j.end)
- if(!j.requestId)link(c,'Original inventory',j.items);if(j.sign)link(c,'DocuSeal',j.sign)
- else button(c,'Review DocuSeal form',async()=>{
- const {name,values,hash}=await act('sealPreview')
- const summary=[name,j.name,'+'+j.phone,...Object.entries(values).map(([k,v])=>k+' · '+v)].join('\n')
- if(confirm(summary+'\n\nApprove creation of this signing link? No email or SMS will be sent.')){
- await act('sealApprove',{hash,approve:true});await refresh()
- }
- },'primary')
- if(j.canRepair&&j.sign)button(c,'Check unsigned form',async()=>{
-  const {missing,hash,names}=await act('sealCheck')
-  const list=Object.entries(missing).map(([k,v])=>k+' · '+v)
-  if(!list.length)return alert('No missing mapped details. Template fields · '+names.join(', '))
-  if(confirm('Fill these empty fields only? No signature or notification.\n'+list.join('\n'))){
-   await act('sealFill',{hash});note('Saved and verified in DocuSeal.')
+ if(!j.requestId&&j.items)link(c,'Original inventory',j.items)
+ if(j.questions)add(c,'small','Move questions · '+j.questions.status)
+ else if(j.canAsk)button(c,'Send move questions to private WhatsApp',async()=>{
+  if(confirm(j.day+' · '+j.name+' · private WhatsApp ending '+j.phone.slice(-4)+'\n\n'+j.questionsDraft+'\n\nSend these questions once?')){
+   await act('askMoveQuestions',{approved:true,invoice:j.invoice})
+   await refresh()
   }
  })
  add(c,'small',j.confirmation||'Check WhatsApp before sending')
@@ -230,6 +223,10 @@ function draw(d){
  }
 }
 async function refresh(){
+ if(!guest){
+  const key=location.hash.match(/^#sign-([a-f0-9-]{36}|[a-f0-9]{48})$/)?.[1]
+  if(key){location.replace('/control/moves?form='+key);return}
+ }
  const i=++serial
  try{
  const d=await api(guest?{token:secret}:{action:'list'})
@@ -255,6 +252,19 @@ else{
  $('form').onsubmit=async e=>{e.preventDefault();const x=Object.fromEntries(new FormData(e.target));x.phone=x.phone.replace(/[ ()-]/g,'');try{await api({...x,action:'book'});e.target.reset();$('create').open=false;note('Saved in Team. Open Calendar below to add the events.');await refresh()}catch(err){note(err.message)}}
 }
 if(!guest){
+ $('openMove').onclick=()=>{
+  const value=prompt('Paste the link copied from Calendar or the Team sign-in page.')
+  if(!value)return
+  try{
+   const url=new URL(value)
+   if(url.origin===location.origin&&url.pathname==='/control/moves'){
+    if(url.searchParams.get('review')==='qr'){location.hash='review';return}
+    const target=url.searchParams.has('quote')?'#quote-'+url.searchParams.get('quote'):url.hash
+    if(/^#(?:review|(?:inventory|sign|quote)-(?:[a-f0-9-]{36}|[a-f0-9]{48}))$/.test(target)){location.hash=target;return}
+   }
+  }catch{}
+  note('Please use a Vanooo move link.')
+ }
  $('shareReview').onclick=async()=>{const url='https://g.page/r/CZMjwJpdzx-xEBE/review';try{if(navigator.share)await navigator.share({url});else{await navigator.clipboard.writeText(url);note('Review link copied')}}catch{}}
  window.addEventListener('hashchange',()=>{window.scrollTo(0,0);refresh()})
 }

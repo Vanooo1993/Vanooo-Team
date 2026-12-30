@@ -1,0 +1,88 @@
+<!doctype html><html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job confirmation · Vanooo</title>
+<style>
+*{box-sizing:border-box}body{font:16px/1.5 system-ui;color:#251b38;margin:0;background:#f6f5fa}
+main{max-width:680px;margin:auto;padding:22px 16px calc(32px + env(safe-area-inset-bottom))}
+h1{font-size:1.6rem;line-height:1.2;margin:5px 0 18px}b,h1{color:#301078}
+article{background:white;border-radius:18px;padding:18px;margin-bottom:16px}
+dl{margin:0}dt{font-size:.84rem;color:#645879}dd{margin:2px 0 10px;overflow-wrap:anywhere;white-space:pre-line;font-weight:550}
+canvas{background:#fff;width:100%;display:block;touch-action:none;border:2px dashed #8262bd;border-radius:12px;margin:12px auto}
+button,a{display:inline-block;font:inherit;font-weight:600;padding:12px 16px;background:#eee8ff;color:#301078;border:0;border-radius:12px;text-decoration:none;margin:4px}
+#save{color:white;background:#51239e}button:disabled{opacity:.5}[hidden]{display:none!important}
+#status{color:#6a2876}small{display:block} @media print{button,a,#status{display:none}article,canvas{break-inside:avoid}body{background:white}}
+</style>
+<main><b>VANOOO REMOVALS</b><h1>Job confirmation</h1>
+<article hidden id="paper"><dl></dl><p id="terms"></p>
+<strong>Customer signature</strong><canvas aria-label="Draw your signature here" width="640" height="240"></canvas>
+<small id="stamp">Sign with your finger in the box above. If any detail is incorrect, please speak to your driver before signing.</small>
+</article>
+<div id="actions" hidden><button id="clear">Clear</button><button id="save">Sign and save</button></div>
+<p role="status" id="status">Checking the move…</p>
+<button hidden id="print">Print or save PDF</button><a href="/control/moves">Back to Moves</a></main>
+<script>
+const key=new URLSearchParams(location.search).get('form')
+const el=s=>document.querySelector(s),pad=el('canvas'),ctx=pad.getContext('2d')
+let ink=[],line,proof,busy=false,pointer
+const statusText=s=>el('#status').textContent=s
+async function call(action,data={}){
+ const r=await fetch('/control/moves',{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify({action,key,...data}),signal:AbortSignal.timeout(18000)})
+ const d=await r.json()
+ if(!r.ok)throw Error(d.message||'Check your Team sign-in and reopen the form.')
+ return d
+}
+function draw(){
+ ctx.clearRect(0,0,640,240)
+ ctx.strokeStyle='#281e55';ctx.lineWidth=3;ctx.lineJoin=ctx.lineCap='round'
+ for(const a of ink){
+  ctx.beginPath();ctx.moveTo(a[0],a[1])
+  for(let i=2;i<a.length;i+=2)ctx.lineTo(a[i],a[i+1])
+  ctx.stroke()
+ }
+}
+function point(e){
+ if(pointer!==e.pointerId||!line||busy)return
+ const r=pad.getBoundingClientRect()
+ const x=Math.max(0,Math.min(640,Math.round((e.clientX-r.left)*640/r.width)))
+ const y=Math.max(0,Math.min(240,Math.round((e.clientY-r.top)*240/r.height)))
+ if(line.length&&Math.hypot(x-line.at(-2),y-line.at(-1))<2)return
+ if(ink.reduce((n,l)=>n+l.length,0)>=6600){statusText('Signature too long. Clear and sign again.');return}
+ line.push(x,y);draw()
+}
+pad.onpointerdown=e=>{
+ if(!proof||busy||line||ink.length>=64)return
+ pointer=e.pointerId;pad.setPointerCapture(pointer);line=[];ink.push(line);point(e)
+}
+pad.onpointermove=point
+pad.onlostpointercapture=pad.onpointerup=pad.onpointercancel=e=>{
+ if(pointer!==e.pointerId)return
+ point(e);if(line?.length<4)ink.pop();line=null;pointer=null
+}
+function show(d){
+ proof=d.proof
+ el('#paper').hidden=false
+ el('dl').replaceChildren()
+ for(const [label,value] of Object.entries(d.fields)){
+  if(!value)continue
+  const dt=document.createElement('dt'),dd=document.createElement('dd')
+  dt.textContent=label;dd.textContent=value;el('dl').append(dt,dd)
+ }
+ el('#terms').textContent=d.consent
+ if(d.at){
+  ink=d.ink;draw();el('#actions').hidden=true;el('#print').hidden=false
+  el('#stamp').textContent='Signed '+new Date(d.at).toLocaleString('en-GB',{timeZone:'Europe/London'})+' UK · Saved by '+d.by
+  statusText('Signed copy saved in Team.')
+ }else{el('#actions').hidden=false;statusText('')}
+}
+el('#clear').onclick=()=>{if(!busy){ink=[];draw();statusText('')}}
+el('#print').onclick=()=>window.print()
+el('#save').onclick=async()=>{
+ if(!proof||busy||line)return
+ if(!ink.some(l=>l.some((v,i)=>Math.abs(v-l[i%2])>=12)))return statusText('Please draw your signature first.')
+ if(!confirm('Confirm these move details and save your signature? This copy cannot be overwritten.'))return
+ busy=true;statusText('Saving…')
+ try{show(await call('saveSignature',{proof,agree:true,ink}))}
+ catch(e){statusText('Save not confirmed. Reopen the form to check. '+e.message)}
+ finally{busy=false}
+}
+call('getSignature').then(show).catch(e=>statusText(e.message))
+</script></html>

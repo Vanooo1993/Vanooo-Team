@@ -24,7 +24,7 @@
 <label>Volume m³<input name="volume" required type="number" step=".01" min=".01"></label><small id="vanFit" class="wide" role="status"></small>
 <label>Floors without lift per trip<input type="number" min="0" name="stairs" required value="0"></label>
 <label>Private Notion inventory link<input name="items" required type="url"></label>
-<label>DocuSeal link · leave blank to create after approval<input name="sign" type="url"></label>
+<label hidden>Team signature form<input name="sign" type="hidden" value=""></label>
 <h2 class="wide">Journey minutes</h2>
 <label>Drive to collection<input type="number" name="out" min="1" required></label>
 <label>Mover pickup allowance<input type="number" name="pickup" min="0" value="15" required></label>
@@ -81,7 +81,7 @@ function init(){
      else el.readOnly=true
     }
    }
-   for(const key of ['items','sign','depositDate','paid']){
+   for(const key of ['items','depositDate','paid']){
     e[key].disabled=checking;e[key].closest('label').hidden=checking
    }
    showFit()
@@ -131,11 +131,6 @@ function init(){
   add(p,'h2','Booking saved · next steps')
   wa(p,j,'Review WhatsApp confirmation',j.message)
   try{
-   if(!j.sign){
-    const seal=await api({action:'sealPreview',id})
-    if(!confirm([seal.name,...Object.entries(seal.values).map(([k,v])=>k+' · '+v),'Create this DocuSeal signing link without email or SMS?'].join('\n')))return
-    await api({action:'sealApprove',id,hash:seal.hash,approve:true})
-   }
    const {job,hash,connected}=await api({action:'writerPreview',id})
    if(!connected)throw Error('Google booking connection offline.')
    const details=job.events.map(a=>a.kind+' '+a.start+'–'+a.end+' '+a.location)
