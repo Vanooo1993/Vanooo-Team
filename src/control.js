@@ -28,6 +28,7 @@ const origin='https://pristine-blueviolet-manatee-98.hostingersite.com'
 import {affordableTotal} from './quote-totals.js'
 import {catalogue} from './catalogue.js'
 const page=readFileSync(new URL('./panel.html',import.meta.url),'utf8')
+ .replace('<!--team-navigation-->',()=>readFileSync(new URL('./moves-nav.html',import.meta.url),'utf8')+readFileSync(new URL('./document-view.html',import.meta.url),'utf8'))
  .replace('</html>',()=>readFileSync(new URL('./calendar-ui.html',import.meta.url),'utf8')+'</html>')
  .replace('/*quote-discount*/null',()=>affordableTotal.toString())
  .replace('/*team-stock*/{}',()=>JSON.stringify(catalogue).replaceAll('<','\\u003c'))
@@ -35,6 +36,9 @@ const assets=new Map(['app.webmanifest','sw.js','icon-180.png','icon-192.png','i
  type:file.endsWith('.png')?'image/png':file==='sw.js'?'text/javascript; charset=utf-8':'application/manifest+json',
  content:readFileSync(new URL('./'+file,import.meta.url))
 }]))
+for(const [name,path] of [['pdf',process.env.TEAM_PDF_VIEW],['pdf.worker',process.env.TEAM_PDF_WORKER]]){
+ if(path)assets.set('/control/'+name+'.mjs',{type:'text/javascript; charset=utf-8',content:readFileSync(path)})
+}
 export function controls(c,root=tmpdir()){
  const name='vanooo-'+hash('control:'+c.APP_SECRET).slice(0,32)
  let dir=join(root,name),persistent=false
@@ -166,8 +170,8 @@ export function controls(c,root=tmpdir()){
   if(ok)cookie(res,token,trustedSeconds)
  }
  async function handle(req,res,path,bot){
- const secure="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; img-src 'self' data:; media-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
- const send=(n,data,html=false)=>{res.writeHead(n,{'Content-Type':html?'text/html; charset=utf-8':'application/json','Content-Security-Policy':secure,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex'});res.end(html?data:JSON.stringify(data))}
+ const secure="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; font-src 'self' blob: data:; connect-src 'self' blob:; worker-src 'self'; manifest-src 'self'; frame-src blob:; img-src 'self' data:; media-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+ const send=(n,data,html=false,teamFrame=false)=>{res.writeHead(n,{'Content-Type':html?'text/html; charset=utf-8':'application/json','Content-Security-Policy':teamFrame===true?secure.replace("frame-ancestors 'none'","frame-ancestors 'self'"):secure,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex'});res.end(html?data:JSON.stringify(data))}
  if(path.startsWith('/control/incoming-recording')&&inbox.recorder)return inbox.recorder.receive(req,(status,data)=>{
   send(status,data)
   if(status===201||status===200&&path.endsWith('/ping'))inbox.customers.resumeCalls().catch(()=>{})

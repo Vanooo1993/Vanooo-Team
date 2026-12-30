@@ -25,7 +25,7 @@
 <button class="primary">Save customer</button><button type="button" id="cancel21">Cancel</button>
 </form>
 <div id="cards21"></div></details>
-<details><summary>Driver dashboard · today</summary><div id="driver21"></div></details>
+<details id="driverDashboard" open><summary>Today’s route &amp; progress</summary><div id="driver21"></div></details>
 <details id="owner21" hidden><summary>Owner dashboard & activity</summary>
 <label>Reporting date<input id="date21" type="date"></label>
 <label>Period<select id="span21"><option>Day</option><option>Week</option><option selected>Month</option></select></label>
@@ -97,7 +97,7 @@ function drivers(){
  if(!w?.done&&j.driver===driver&&hub.steps[i])button(a,'Mark '+hub.steps[i],async()=>{
  if(confirm('Record '+hub.steps[i]+' for '+j.name+'? Arrival ends location sharing.')){await api({action:'hubStep',id:j.id,step:hub.steps[i]});await refresh()}
  },'primary')
- add(a,'small','Use the move card below for GPS. Save payments and completion in Jobs. Add photos to the linked media folder in Customers.')
+ add(a,'small','Use the job below for GPS. Record payments and completion in Jobs. Save photos in Customers.')
  }
  if(!p.childElementCount)add(p,'small','No assigned Team moves today.')
 }

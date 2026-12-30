@@ -7,7 +7,8 @@
 #book22 textarea{min-height:96px}
 </style>
 <nav id="quick22" aria-label="Team sections"></nav>
-<details id="book22"><summary>Confirm a booking</summary>
+<details id="book22"><summary>Confirm a booking · manual entry</summary>
+<p>Use this for an agreed move that isn’t already in Upcoming moves. For a WhatsApp request, start in Reviews. Preview the schedule and check the deposit before saving.</p>
 <small>Fixed-price moves · one van · up to two trips. Check the agreed scope, payment, addresses and road times first. Preview makes no changes.</small>
 <div id="requestInfo" role="status"></div>
 <form id="fast22">
@@ -40,6 +41,7 @@
 <label>Deposit date<input name="depositDate" type="date" required></label>
 <label>Balance method<select name="method"><option>Cash</option><option>Bank</option><option>Card</option></select></label>
 <button class="wide">Preview schedule & payment</button>
+<button type="button" class="wide" onclick="this.closest('details').open=false">Close booking form</button>
 </form>
 <div id="out22" role="status"></div>
 <button id="save22" hidden class="primary">Confirm booking in Team</button>
@@ -138,7 +140,7 @@ function init(){
    await api({action:'writerApprove',id,hash,approve:true})
    add(p,'p','Submitted to Google. Check the move for Google saved before making any manual changes.')
   }catch(err){add(p,'p',err.message)}
-  finally{add(p,'small','Continue any outstanding steps on the move below.');await refresh()}
+  finally{add(p,'small','Continue any outstanding steps in Upcoming moves.');await refresh()}
  }
  const values=()=>({...Object.fromEntries(new FormData(f)),...requestData,tier:e.tier.value,van:e.van.value,driver:e.driver.value,method:e.method.value,inventory:e.inventory.value.trim().replace(/\s+/g,' '),phone:e.phone.value.replace(/[ ()-]/g,''),caseId:record?.id,rev:record?.rev})
  window.addEventListener('customers22',ev=>{
@@ -194,6 +196,7 @@ function init(){
  }catch(err){reset();p.textContent=err.message}finally{save.disabled=false}
  }
  for(const [title,id] of [['Booking','book22'],['Customers','case21'],['Drivers','driver21'],['Availability','planDay'],['Finance','ledger'],['AI','ask21'],['Settings','sync21']]){
+ if(id==='driver21'){button(q('quick22'),title,()=>{location.hash='driver'});continue}
  const item=q(id)?.closest('details')
  if(item)button(q('quick22'),title,()=>{item.open=true;item.scrollIntoView({behavior:'smooth'})})
  }

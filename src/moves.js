@@ -15,15 +15,16 @@ const html=readFileSync(new URL('./moves.html',import.meta.url),'utf8')
 const deviceUI=readFileSync(new URL('./calendar-ui.html',import.meta.url),'utf8')
 const signingPage=readFileSync(new URL('./signature.html',import.meta.url),'utf8').replace('</html>',()=>deviceUI+'</html>')
 const qr=html.match(/<img alt="Google review QR code" src="data:image\/png;base64,[^"]+"/)?.[0]
-const qrPage='<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Review Vanooo</title><main style="margin:8vh auto;text-align:center;color:#301078;font:17px system-ui"><h1>Review Vanooo</h1><p>Scan with your camera to leave a Google review.</p>'+qr+' style="width:min(85vw,360px)"><p>Thank you for moving with us!</p></main>'
+const qrPage='<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Review Vanooo</title><main style="margin:8vh auto;text-align:center;color:#301078;font:17px system-ui"><h1>Review Vanooo</h1><p>Scan with your camera to leave a Google review.</p>'+qr+' style="width:min(85vw,360px)"><p>Thank you for moving with us!</p><a href="/control/moves#upcoming">← Upcoming moves</a></main>'
 const extras=readFileSync(new URL('./booking.html',import.meta.url),'utf8')+readFileSync(new URL('./hub.html',import.meta.url),'utf8')+readFileSync(new URL('./ops.html',import.meta.url),'utf8')
-const navigation=readFileSync(new URL('./moves-nav.html',import.meta.url),'utf8')+deviceUI
-const teamPage=html.replace('</main>',()=>'</main>'+navigation)
+const navigation=readFileSync(new URL('./document-view.html',import.meta.url),'utf8')+readFileSync(new URL('./moves-nav.html',import.meta.url),'utf8')+deviceUI
+const teamPage=html.replace('<b>VANOOO &nbsp; / &nbsp; Move day</b>','<button type="button" id="brandMenu" aria-label="More Team options" aria-haspopup="dialog"><img alt="" src="/control/icon-180.png">Vanooo Team</button>').replace('</main>',()=>'</main>'+navigation)
  .replace('<details id="create">',()=>extras+'<details id="create">')
 // Inspect the same staff template used on authenticated GET requests.
 export function staffPageReady(){
  return !html.includes('id="tabs"') && html.includes('id="guest"') &&
-  teamPage.includes('id="tabs"') && teamPage.includes('id="movesTab" aria-current="page"') &&
+  teamPage.includes('id="tabs"') && teamPage.includes('id="movesTab" data-move="moves"') &&
+  ['upcoming','driver'].every(key=>teamPage.includes('data-move="'+key+'"')) && teamPage.includes('id="moreTeam"') &&
   ['reviews','test','chats','activity','team'].every(key=>teamPage.includes('data-view="'+key+'"')) &&
   teamPage.includes('id="create"') && teamPage.includes('id="jobs"')
 }
@@ -93,7 +94,7 @@ export function moves(db,access,c={}){
     const suffix=/^(?:quote|sign)-(?:[a-f0-9-]{36}|[a-f0-9]{48})$/.test(target)?'#'+target:''
     res.writeHead(302,{Location:'/control/'+suffix,'Cache-Control':'no-store'});return res.end()
    }
-   if(path==='/control/moves'&&form)return access(key)?.name?send(200,signingPage,true):send(403,{})
+   if(path==='/control/moves'&&form)return access(key)?.name?send(200,signingPage,true,true):send(403,{})
    if(path==='/control/moves'&&quote){
     if(!access(key)?.name||!/^[a-f0-9-]{36}$/.test(quote))return send(403,{})
     const row=one("SELECT * FROM trips WHERE day>=? AND json_extract(details,'$.requestId')=?",todayUK(),quote)
@@ -105,7 +106,7 @@ export function moves(db,access,c={}){
      return res.end(Buffer.from(pdf,'base64'))
     }catch{return send(404,'The agreed PDF is unavailable. Check the original WhatsApp document.',true)}
    }
-   res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex','Content-Security-Policy':"default-src 'none'; img-src data:; frame-src https://www.openstreetmap.org; worker-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"})
+   res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex','Content-Security-Policy':"default-src 'none'; img-src 'self' data:; frame-src 'self' blob: https://www.openstreetmap.org; worker-src 'self'; script-src 'self' 'unsafe-inline'; font-src 'self' blob: data:; style-src 'unsafe-inline'; connect-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"})
    return res.end(path==='/control/moves'?teamPage:html)
   }
   if(req.method!=='POST'||req.headers.origin!=='https://pristine-blueviolet-manatee-98.hostingersite.com'||req.headers['x-vanooo']!=='control')return send(403,{})
