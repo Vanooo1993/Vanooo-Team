@@ -18,8 +18,12 @@ button,a{display:inline-block;font:inherit;font-weight:600;padding:12px 16px;bac
 </article>
 <div id="actions" hidden><button id="clear">Clear</button><button id="save">Sign and save</button></div>
 <p role="status" id="status">Checking the move…</p>
-<button hidden id="print">Print or save PDF</button><a href="/control/moves">Back to Moves</a></main>
+<button hidden id="print">Print or save PDF</button><a id="return" href="/control/moves#upcoming">← Upcoming moves</a></main>
 <script>
+if(window.parent!==window){
+ document.getElementById('return').textContent='← Back'
+ document.getElementById('return').onclick=e=>{e.preventDefault();parent.postMessage('closeTeamForm',location.origin)}
+}
 const key=new URLSearchParams(location.search).get('form')
 const el=s=>document.querySelector(s),pad=el('canvas'),ctx=pad.getContext('2d')
 let ink=[],line,proof,busy=false,pointer

@@ -246,8 +246,8 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 .promoGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:0 12px}
 #promoNote{font-weight:600;color:var(--brand)}
 </style>
-<nav><header><img alt="" src="/control/icon-180.png"><div>Vanooo Team</div><button id="how" aria-haspopup="dialog">Install app</button><button hidden id="logout">Sign out</button></header></nav>
-<main><small id="release">Vanooo Team · v14</small><h1 id="title">Vanooo Team</h1><small id="updated">Connecting…</small><p id="error" role="alert"></p><div id="alert" role="status"></div>
+<nav><header><button type="button" id="brandMenu" aria-label="More Team options" aria-haspopup="dialog"><img alt="" src="/control/icon-180.png">Vanooo Team</button><div></div><button id="how" aria-haspopup="dialog">Install app</button><button hidden id="logout">Sign out</button></header></nav>
+<main><button hidden id="menuBack" style="width:auto;margin-bottom:12px">← Back</button><small id="release">Vanooo Team · v14</small><h1 id="title">Vanooo Team</h1><small id="updated">Connecting…</small><p id="error" role="alert"></p><div id="alert" role="status"></div>
 <p id="offline" hidden role="alert">Connection lost. Reconnect to check the latest status before trying again.</p>
 <article hidden id="login">
 <h2 id="moveLabel" hidden></h2><h2 id="loginHeading">Sign in once</h2><p id="signHint">Use a device you trust. If you installed the app, open it from the home screen first.</p><button hidden id="copyMove">Copy move link</button>
@@ -492,14 +492,7 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 </div>
 <div id="otherSteps"><p>On Mac, choose <b>File → Add to Dock</b> in Safari. On Android, open the browser menu and select <b>Install app</b> or <b>Add to Home screen</b>.</p><button id="iphoneHelp">Show iPhone steps</button></div>
 <small>Open the new Vanooo Team icon to sign in with WhatsApp.</small>
-<button class="primary" id="dismissSetup">Close</button></dialog></main><div id="tabs" hidden role="navigation" aria-label="Team app">
-<button data-view="reviews"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H5V3h1M14 3v5h5M8 14l3 3 5-6"/></svg><span>Reviews <b hidden id="badge"></b></span></button>
-<button data-view="test"><svg viewBox="0 0 24 24"><path d="M10 3l2.5 7 7 2.5-7 2.5L10 22l-2.5-7-6-2.5 6-2.5zM19 2v6m-3-3h6"/></svg>AI Test</button>
-<button id="movesTab" onclick="location.href='/control/moves'"><svg viewBox="0 0 24 24"><path d="M12 22S4 14 4 9a8 8 0 1 1 16 0c0 5-8 13-8 13Z"/><circle cx="12" cy="9" r="3"/></svg>Moves</button><button data-view="chats"><svg viewBox="0 0 24 24"><path d="M4 4h16v13H9l-5 4zM8 9h8M8 13h5"/></svg>Chats</button>
-<button data-view="activity"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6l4 2"/></svg>Activity</button>
-<button data-view="team"><svg viewBox="0 0 24 24"><circle cx="10" cy="8" r="4"/><path d="M3 21v-2a6 5 0 0 1 6-5h2a6 5 0 0 1 6 5v2M17 5a4 4 0 0 1 0 7M19 15q3 1 3 5"/></svg>Team</button>
-</div>
-
+<button class="primary" id="dismissSetup">Close</button></dialog></main><!--team-navigation-->
 <script>
 const moveTarget=/^#(?:review|(?:inventory|quote|sign)-(?:[a-f0-9-]{36}|[a-f0-9]{48}))$/.test(location.hash)?location.hash:''
 const routeName={inventory:'Inventory checklist',quote:'Quotation PDF',sign:'Customer signature',review:'Google review QR'}[moveTarget.slice(1).split('-')[0]]
@@ -831,9 +824,8 @@ async function action(path,body){
  }
  if(!r.ok)throw Error(r.status===409?'Open both PDFs first and check the latest version.':r.status===400?'Check both PDFs, totals and recipient.':'Request failed. Check your access and refresh.')
  if(r.headers.get('content-type')==='application/pdf'){
- const url=URL.createObjectURL(await r.blob()),a=document.createElement('a')
- a.href=url;a.download=path.replace('/','-')+'.pdf';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)
- feedback('Open the downloaded PDF to check it.');return
+ window.teamPDF(await r.blob(),path.endsWith('/affordable')?'Affordable quotation':'Standard quotation')
+ feedback('Check the quotation. Use Save to keep a copy.');return
  }
  if(path.endsWith('/approve')){
  $('stage').value='';reviewSig='';feedback('Approved. Use Send both PDFs below when ready. Nothing has been sent.');await request();focusRevision(path.split('/')[0]);return
@@ -1299,7 +1291,7 @@ function showBookings(rows,notices=[],answers=[]){
   alert.style.color='var(--brand)'
  }
  for(const message of notices)note(root,'p',message)
- if(notices.some(v=>v.includes('review and approve the three-hour window')))note(root,'a','Review collection windows in Moves').href='/control/moves'
+ if(notices.some(v=>v.includes('review and approve the three-hour window')))note(root,'a','Review collection windows in Upcoming moves').href='/control/moves#upcoming'
  if(!rows){note(root,'p','Booking requests unavailable. Check the private chat.');return}
  if(!rows.length)return
  const others=rows.filter(r=>!invoicePending(r))
@@ -2306,16 +2298,13 @@ function showTestQuotes(root,items){
      pdf.textContent='✓ '+tier+' PDF'
     }
     pdf.onclick=async()=>{
-     const tab=window.open('about:blank','_blank')
+     pdf.disabled=true
      try{
       const res=await fetch(path+tier.toLowerCase(),{method:'POST',headers:{'X-Vanooo':'control'}})
       if(!res.ok||!res.headers.get('Content-Type')?.startsWith('application/pdf'))throw Error()
-      const url=URL.createObjectURL(await res.blob())
-      if(tab){tab.opener=null;tab.location.replace(url)}
-      else{const a=add('a','Open '+tier);a.href=url;a.target='_blank';a.rel='noopener'}
-      setTimeout(()=>URL.revokeObjectURL(url),120000)
+      window.teamPDF(await res.blob(),tier+' quotation')
       if(root===$('privateQuotes'))await request()
-     }catch{tab?.close();info.textContent='Refresh Reviews to check this version.'}
+     }catch{info.textContent='Refresh Reviews to check this version.'}finally{pdf.disabled=false}
     }
    }
    if(root===$('privateQuotes')&&refs?.engine&&refs.standard.total&&refs.affordable.total){
@@ -2388,6 +2377,11 @@ $('starters').onclick=e=>{if(e.target.tagName==='BUTTON'){$('testText').value=e.
 $('testAccess').onclick=()=>request('testpair')
 
 const views={test:'Private AI test',reviews:'Quotation reviews',chats:'Reply controls',activity:'Recent activity',team:'Team & settings'}
+$('menuBack').onclick=()=>{
+ const target=sessionStorage.getItem('teamReturn')||''
+ if(/^\/control\/moves(?:#(?:driver|upcoming|moves|customers|payments|booking-review|inventory-[a-f0-9-]{36,48}))?$/.test(target))location.assign(target)
+ else location.hash=target==='/control/#chats'?'chats':'reviews'
+}
 let installEvent=null
 function view(){
  const key=data?.testOnly?'test':Object.hasOwn(views,location.hash.slice(1))?location.hash.slice(1):'reviews'
@@ -2398,10 +2392,15 @@ function view(){
  if(b.dataset.view===key)b.setAttribute('aria-current','page')
  else b.removeAttribute('aria-current')
  }
+ $('menuBack').hidden=!data||!!data.testOnly||!['activity','team','test'].includes(key)
+ $('brandMenu').disabled=!data||!online||!!data?.testOnly
+ if($('brandMenu').disabled)$('moreTeam').close()
  $('movesTab').hidden=!!data?.testOnly
  $('tabs').hidden=!data||!online||!!data?.testOnly
  updateTest()
- $('how').hidden=!!moveTarget||installed||navigator.standalone===true||matchMedia('(display-mode: standalone)').matches
+ if(data&&!data.testOnly&&$('how').parentElement!==$('moreTeam'))$('moreTeam').insertBefore($('how'),$('moreTeam').lastElementChild)
+ else if((!data||data.testOnly)&&$('how').parentElement===$('moreTeam'))$('logout').before($('how'))
+ $('how').hidden=!!data?.testOnly||!!moveTarget||installed||navigator.standalone===true||matchMedia('(display-mode: standalone)').matches
 }
 for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>{location.hash=b.dataset.view;view();window.scrollTo(0,0)}
 window.addEventListener('hashchange',()=>{
@@ -2480,7 +2479,7 @@ function render(){
 }
 function openCalendarScreen(){
  const match=moveTarget.match(/^#(sign|quote)-([a-f0-9-]{36}|[a-f0-9]{48})$/)
- const suffix=match?'?'+(match[1]==='sign'?'form':'quote')+'='+match[2]:moveTarget
+ const suffix=match?.[1]==='sign'?'?form='+match[2]:moveTarget
  location.replace('/control/moves'+suffix)
 }
 async function request(path='status',body){

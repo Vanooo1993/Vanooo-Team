@@ -141,7 +141,7 @@ test('Safari goes straight to the target without notifications and retains optio
   const direct=panel.slice(panel.indexOf('function openCalendarScreen()'),panel.indexOf('async function request('))
   const opened=[]
   new Function('location','moveTarget',direct+';openCalendarScreen()')({replace:x=>opened.push(x)},hash)
-  assert.deepEqual(opened,['/control/moves'+(kind==='inventory'?hash:(kind==='quote'?'?quote=':'?form=')+hash.slice(1+kind.length+1))])
+  assert.deepEqual(opened,['/control/moves'+(kind!=='sign'?hash:'?form='+hash.slice(1+kind.length+1))])
   get('optionalDevice').open=true
   await get('optionalDevice').ontoggle()
   assert.deepEqual(calls,[{action:'linked'}])

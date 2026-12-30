@@ -25,7 +25,7 @@
  const get=id=>document.getElementById(id)
  const standalone=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches
  const notice=()=>location.hash.match(/^#open-([a-f0-9]{64})$/)?.[1]
- if(!standalone&&!notice())return
+ if(window.parent&&window.parent!==window||!standalone&&!notice())return
  const dialog=get('deviceDialog'),info=get('deviceInfo'),number=get('deviceNumber'),make=get('deviceCode'),forget=get('deviceForget')
  const button=document.createElement('button')
  button.id='teamDevice';button.textContent='Calendar links';button.hidden=false

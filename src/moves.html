@@ -3,13 +3,22 @@
 *{box-sizing:border-box}body{margin:0;background:#f6f5fa;color:#221738;font:16px/1.5 system-ui}header{background:#301078;color:white;padding:18px 5%;display:flex;justify-content:space-between}main{max-width:880px;margin:auto;padding:14px}article,details{background:white;border-radius:18px;padding:18px;margin:14px 0;box-shadow:0 3px 12px #37157b0a}summary,h2{font-size:1.15rem;font-weight:700;cursor:pointer}h1,h2,p{margin:6px 0 10px}h1{font-size:1.55rem}a,button,input,select,textarea{font:inherit;border-radius:11px;border:1px solid #d5cfe5;padding:10px;min-height:46px;color:#32116d;background:white}a,button{display:inline-block;cursor:pointer;text-decoration:none;font-weight:600;margin:3px}input,select,textarea{width:100%;min-width:0}label{display:block;margin:8px 0;font-weight:550;font-size:14px}input[type=checkbox]{min-height:auto;width:auto}form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:8px}.wide{grid-column:1/-1}.primary{background:#4912a5;color:white}.stop{color:#ab233c}small{display:block;color:#625973;margin:8px 0}.alert{background:#fff0ce;padding:10px;border-radius:9px}iframe{width:100%;height:300px;border:0;border-radius:12px}#note{position:sticky;top:0;background:#f8efc9;z-index:2}#note:not(:empty){padding:12px}header a{padding:3px;background:none;color:white;border:0;min-height:auto}button:disabled{opacity:.55}
 #jobs article{border-top:4px solid #6838bd}#jobs strong{font-size:1.13rem}#jobs label{display:flex;align-items:center;gap:12px;min-height:48px;border-bottom:1px solid #eceaf2;font-size:16px}#jobs input[type=checkbox]{width:24px;flex:none;height:24px;accent-color:#5324aa}#jobs label:has(:checked){color:#526259;background:#effbf3}
 #guide{padding:14px;background:#eee8ff;border-radius:14px}#ratings{text-align:center;max-width:420px;margin:auto}#ratings img{display:block;width:min(74vw,290px);margin:16px auto;padding:22px;background:white}#note{z-index:3}
+header{align-items:center;padding:calc(12px + env(safe-area-inset-top)) max(16px,5%);gap:8px}
+#jobs article{overflow-wrap:anywhere}#jobs article :is(a,button){max-width:100%}
+#guideText{display:block;margin:0 0 8px}#guide{margin:10px 0 16px}
+#driverRoute article{border-left:4px solid #6637b8;background:#f5f1ff;box-shadow:none}
+#driverRoute details{border:1px solid #e4d9fc}
+#jobs h2{margin:16px 0 10px}
+#tools details>summary{line-height:1.4}
+#quick22{flex-wrap:wrap}
 </style>
 <header><b>VANOOO &nbsp; / &nbsp; Move day</b><a id="back" href="/control/">Team app</a></header>
 <main><div id="note" role="status"></div><section id="guest" hidden><h1>Track your van</h1><article id="location">Checking for a driver update…</article><small>Approximate location only. Keep this link private. A map opens with OpenStreetMap when you select it.</small></section>
-<section id="staff" hidden><h1>Move day</h1>
-<div id="guide">Choose a move below for its checklist, quotation, signature and review QR. Ticks are shared with your team. <button id="openMove">Open a copied calendar link</button></div>
-<article hidden id="ratings"><h2>Review Vanooo on Google</h2><p>Scan with your camera to leave a review. Thank you!</p><img alt="Google review QR code" src="data:image/png;base64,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"><a href="https://g.page/r/CZMjwJpdzx-xEBE/review">Leave a Google review</a><button id="shareReview">Share link</button><button onclick="location.hash=''">Back to moves</button></article>
-<div id="jobs"></div><details id="tools"><summary>Booking tools, drivers &amp; settings</summary><p>Use Reviews for a new customer request. Add a move here only if it isn’t already booked.</p>
+<section id="staff" hidden><h1 id="moveHeading">Moves</h1>
+<div id="driverRoute" hidden></div>
+<div id="guide"><span id="guideText">Manage bookings, customers and availability here.</span> <button id="openMove">Open a copied calendar link</button></div>
+<article hidden id="ratings"><button onclick="returnFromJob()">← Back</button><h2>Review Vanooo on Google</h2><p>Scan with your camera to leave a review. Thank you!</p><img alt="Google review QR code" src="data:image/png;base64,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"><a href="https://g.page/r/CZMjwJpdzx-xEBE/review">Leave a Google review</a><button id="shareReview">Share link</button><button onclick="returnFromJob()">← Back</button></article>
+<div id="jobs"></div><section id="tools">
 <details id="create"><summary>＋ Add confirmed move</summary>
 <p>Check both calendars first. Enter UK times including travel to each stop. Use a separate booking for each van.</p>
 <form id="form">
@@ -24,11 +33,12 @@
 <input name="sign" type="hidden" value=""><label>Inventory link · collection only<input name="items" type="url"></label>
 <label class="wide"><input type="checkbox" name="verified" required> I verified the booking, payment and van availability.</label>
 <button class="primary wide">Save move in Team</button></form></details>
+</section><section id="driverTools" hidden>
 <details><summary>Arrival messages</summary><small>Review the timing and recipient before sending. Wording edits apply to this browser only.</small>
 <label>30 minutes · collection only. Edit for delivery.<textarea id="m30">Hello, the team is estimated to reach the collection point within roughly 30 minutes. Just a quick favor, could you kindly make sure any pets are safely indoors upon arrival? Just for everyone's safety and a smooth loading. Thank you!</textarea></label>
 <label>3 minutes · arrival<textarea id="m3">The team is about roughly 3 minutes. Would you mind coming out to wave for them if possible please? That would make it easier for them to find the exact location of the property and the best parking place. Thank you!</textarea></label></details>
 <small>Only the assigned driver can start GPS. Keep this page open and the phone awake. Set the ETA when parked. Live updates expire after four hours or at midnight, whichever comes first. Stop sharing on arrival.</small>
-<button id="notify">Enable alerts while Moves is open</button><div id="fleet"></div></details></section></main>
+<button id="notify">Enable alerts while Driver is open</button><div id="fleet"></div></section></section></main>
 <script>
 const $=id=>document.getElementById(id),guest=location.pathname==='/control/track',secret=location.hash.slice(1)
 const add=(parent,tag,t='',cls='')=>{const e=document.createElement(tag);e.textContent=t;e.className=cls;parent.append(e);return e}
@@ -85,6 +95,16 @@ async function start(j){
 }
 function wa(p,j,title,body){return link(p,title,'https://wa.me/'+j.phone.replace('+','')+'?text='+encodeURIComponent(body))}
 const reminded=new Set(),openCards=new Set(),links=new Map()
+let previousPage=null,restoreY=null
+function jobView(hash){
+ previousPage={hash:location.hash||'#upcoming',y:scrollY,parent:previousPage}
+ location.hash=hash
+}
+function returnFromJob(){
+ restoreY=previousPage?.y||0
+ location.hash=previousPage?.hash||'#upcoming'
+ previousPage=previousPage?.parent||null
+}
 function draw(d){
  $('staff').hidden=false;$('form').elements.day.min=d.day
  const root=$('jobs'),fleet=$('fleet');root.replaceChildren();fleet.replaceChildren()
@@ -95,20 +115,35 @@ function draw(d){
  if(j)map(c,j.fix,j.id)
  }
  const review=location.hash==='#review',focus=location.hash.match(/^#(inventory|quote)-([a-f0-9-]{36}|[a-f0-9]{48})$/)
+ const driver=location.hash==='#driver'
+ const upcoming=location.hash==='#upcoming'||!!focus||review
+ const section=driver?'driver':upcoming?'upcoming':'moves'
+ for(const tab of document.querySelectorAll('[data-move]')){
+  if(tab.dataset.move===section)tab.setAttribute('aria-current','page')
+  else tab.removeAttribute('aria-current')
+ }
  $('ratings').hidden=!review
- for(const el of document.querySelectorAll('#staff > :not(#ratings)'))el.hidden=review
+ $('tools').hidden=driver||upcoming
+ $('jobs').hidden=review||section==='moves'
+ $('moveHeading').hidden=review
+ $('moveHeading').textContent=driver?'Driver':focus?'Inventory checklist':upcoming?'Upcoming moves':'Moves'
+ $('driverTools').hidden=$('driverRoute').hidden=!driver
+ $('guide').hidden=review||!!focus
+ $('guideText').textContent=driver?'Today’s jobs, directions, signatures and arrival updates. Keep this page open while sharing GPS.':upcoming?'Open a checklist or quotation, collect a signature or check a booking. For today’s route and GPS, use Driver.':'Manage bookings, customers and availability. Find scheduled jobs in Upcoming moves.'
  if(review)return
- if(location.hash==='#booking-review')$('tools').open=true
  if(focus){
-  if(focus[1]==='quote'&&d.jobs.some(j=>j.quoteId&&j.requestId===focus[2])){location.replace('/control/moves?quote='+focus[2]);return}
-  $('tools').hidden=$('guide').hidden=true
-  button(root,'← All moves',()=>{location.hash=''})
+  button(root,'← Back',returnFromJob)
   d.jobs=d.jobs.filter(j=>(j.requestId||j.id)===focus[2])
   if(!d.jobs.length){add(root,'p','No upcoming move matches this link. Check the date or ask the team.');return}
- }else add(root,'h2','Upcoming moves · '+d.jobs.filter(j=>!j.done).length)
- if(!d.jobs.length)add(root,'p','No moves saved here yet. Add a confirmed booking above.')
+ }else if(driver){
+  d.jobs=d.jobs.filter(j=>j.day===d.day&&(!d.driver||j.driver===d.driver)).sort((a,b)=>a.start.localeCompare(b.start))
+  add(root,'h2','Today’s jobs · '+d.jobs.length)
+  button(root,'Jobs & payments',()=>{location.hash='payments'})
+  button(root,'Customer files',()=>{location.hash='customers'})
+ }
+ if(!d.jobs.length)add(root,'p',driver?'No jobs assigned for today.':'No moves scheduled. Add confirmed bookings in Moves.')
  for(const j of d.jobs){
- if(j.done){const done=add(root,'article');add(done,'p',j.name+' · Completed');if(j.signedAt)link(done,'View signed form',j.sign);button(done,'Google review QR',()=>{location.hash='review'});continue}
+ if(j.done){const done=add(root,'article');add(done,'p',j.name+' · Completed');if(j.signedAt)link(done,'View signed form',j.sign);button(done,'Google review QR',()=>{jobView('review')});continue}
  const c=add(root,'article'),act=(action,other={})=>api({action,id:j.id,...other})
  add(c,'strong',j.day+' · '+j.start+'–'+j.end+' · '+j.name)
  add(c,'p',j.from+' → '+j.to)
@@ -127,13 +162,18 @@ function draw(d){
      catch(e){box.checked=!box.checked;note(e.message)}finally{box.disabled=false}
     }
    })
-  }else button(c,'Inventory · '+count+' / '+j.checklist.length,()=>{location.hash='inventory-'+key},'primary')
-  if(j.quoteId)link(c,'Open '+j.tier+' quotation PDF','/control/moves?quote='+key).target='_self'
- }
- button(c,j.signedAt?'View signed form':'Customer signature',()=>location.assign('/control/moves?form='+(j.requestId||j.id)),'primary')
- button(c,'Google review QR',()=>{location.hash='review'})
+  }else button(c,'Inventory · '+count+' / '+j.checklist.length,()=>{jobView('inventory-'+key)},'primary')
+  }
+ if(j.quoteId)button(c,'Open '+j.tier+' quotation PDF',()=>window.teamPDF('/control/moves?quote='+(j.requestId||j.id),j.tier+' quotation'))
+ button(c,j.signedAt?'View signed form':'Customer signature',()=>window.teamSignature(j.requestId||j.id),'primary')
+ button(c,'Google review QR',()=>{jobView('review')})
  if(focus?.[1]==='inventory')continue
  add(c,'small',j.driver+' · '+j.van+' · '+j.crew+' movers · '+j.tier+' · '+j.phone)
+ if(driver){
+  link(c,'Collection map','https://maps.apple.com/?daddr='+encodeURIComponent(j.from))
+  link(c,'Delivery map','https://maps.apple.com/?daddr='+encodeURIComponent(j.to))
+  wa(c,j,'Contact customer','')
+ }else{
  if(j.events){
  add(c,'small',j.invoice+' · Return to base '+j.deliveryEnd+'–'+j.end)
  if(!j.requestId&&j.items)link(c,'Original inventory',j.items)
@@ -184,7 +224,7 @@ function draw(d){
  }
  },'primary')
  }
- if(!j.external){
+ if(!j.external&&(j.events||j.day&&j.start&&j.drop&&j.end)){
  const a=add(c,'details');add(a,'summary','Calendar · '+(j.van==='Transit'?'Vanooo':'Dr. Vanooo'))
  a.open=openCards.has(j.id);a.ontoggle=()=>{if(a.isConnected)a.open?openCards.add(j.id):openCards.delete(j.id)}
  add(a,'small','Check '+calendars[j.van]+' before saving each event in Google. Alternatively import the pair once. Check for duplicates.')
@@ -192,9 +232,10 @@ function draw(d){
  events(j).forEach((e,i)=>link(a,j.events?j.events[i].kind:(i?'Delivery':'Collection'),'https://calendar.google.com/calendar/render?'+new URLSearchParams({action:'TEMPLATE',...e})))
  button(a,'Download calendar (.ics)',()=>calendar(j))
  }
+ }
  if(j.day===d.day){
- if(j.driver===d.driver&&!j.active)button(c,'Start sharing GPS',()=>start(j),'primary')
- if(j.active){
+ if(driver&&j.driver===d.driver&&!j.active)button(c,'Start sharing GPS',()=>start(j),'primary')
+ if(driver&&j.active){
  button(c,'Stop tracking & revoke link',async()=>{await act('stop');if(j.mine)halt();links.delete(j.id);await refresh()},'stop')
  if(j.mine){
  button(c,'Set minutes to arrival',async()=>{const m=prompt('Current minutes to arrival (1–240)');if(m){await act('eta',{minutes:Number(m)});await refresh()}})
@@ -209,30 +250,34 @@ function draw(d){
  }
  }
  const mins=Math.ceil((j.eta-Date.now())/60000)
- if(j.active)add(c,'p',j.eta&&mins>0?'Driver ETA '+time(j.eta)+' UK · '+mins+' min':'Driver update needed','alert')
+ if(driver&&j.active)add(c,'p',j.eta&&mins>0?'Driver ETA '+time(j.eta)+' UK · '+mins+' min':'Driver update needed','alert')
  for(const n of [30,3]){
  const sent=j.notices[n]
- if(sent){add(c,'small',n+' min · recorded by '+sent.by+' at '+time(sent.at));continue}
+ if(sent){if(driver)add(c,'small',n+' min · recorded by '+sent.by+' at '+time(sent.at));continue}
  if(!j.active||!j.eta||!j.fix||mins>n||mins<1)continue
- if(mins<n-(n===30?2:1)){add(c,'small',n+' min notice missed. Check with the driver.');continue}
+ if(mins<n-(n===30?2:1)){if(driver)add(c,'small',n+' min notice missed. Check with the driver.');continue}
  const key=j.id+'-'+n
  if(!reminded.has(key)){
   reminded.add(key)
   note(j.driver+' · '+n+' minute arrival notice due. Check the driver ETA and customer chat.')
-  if('Notification' in window&&Notification.permission==='granted'){try{new Notification('Vanooo • '+n+' minute arrival notice due',{body:'Review the current ETA in Moves before sending.',tag:key})}catch{}}
+  if('Notification' in window&&Notification.permission==='granted'){try{new Notification('Vanooo • '+n+' minute arrival notice due',{body:'Review the current ETA in Driver before sending.',tag:key})}catch{}}
  }
+ if(!driver)continue
  add(c,'p',n+' min notice due · check the chat and ETA before sending.','alert')
  wa(c,j,'Review '+n+' min WhatsApp',$('m'+n).value)
  button(c,'Mark '+n+' min sent',async()=>{if(confirm('Have you sent this notice to '+j.name+'?')){await act('sent',{minutes:n});await refresh()}})
  }
  }
- if(!j.events)button(c,'Remove from Team',async()=>{if(confirm('Remove '+j.name+' from Team and end tracking? Google Calendar events are separate.')){await act('remove');if(j.mine)halt();await refresh()}},'stop')
+ if(!driver&&!j.events)button(c,'Remove from Team',async()=>{if(confirm('Remove '+j.name+' from Team and end tracking? Google Calendar events are separate.')){await act('remove');if(j.mine)halt();await refresh()}},'stop')
  }
 }
 async function refresh(){
  if(!guest){
   const quote=location.hash.match(/^#quote-([a-f0-9-]{36})$/)?.[1]
-  if(quote){location.replace('/control/moves?quote='+quote);return}
+  if(quote){
+   history.replaceState(null,'','#upcoming')
+   window.teamPDF('/control/moves?quote='+quote,'Quotation')
+  }
   const key=location.hash.match(/^#sign-([a-f0-9-]{36}|[a-f0-9]{48})$/)?.[1]
   if(key){location.replace('/control/moves?form='+key);return}
  }
@@ -247,7 +292,8 @@ async function refresh(){
  const badge=$('badge')
  if(badge){badge.hidden=!d.pending;badge.textContent=d.pending||''}
  if(!d.jobs.some(j=>j.mine))halt();for(const id of links.keys())if(!d.jobs.some(j=>j.id===id&&j.mine))links.delete(id)
- draw(d)
+ draw({...d})
+ if(restoreY!==null){const y=restoreY;restoreY=null;requestAnimationFrame(()=>window.scrollTo(0,y))}
  window.dispatchEvent(new CustomEvent('teamRefresh',{detail:d}))
  }
  }catch(e){if(i!==serial)return
@@ -261,21 +307,60 @@ else{
  $('form').onsubmit=async e=>{e.preventDefault();const x=Object.fromEntries(new FormData(e.target));x.phone=x.phone.replace(/[ ()-]/g,'');try{await api({...x,action:'book'});e.target.reset();$('create').open=false;note('Saved in Team. Open Calendar below to add the events.');await refresh()}catch(err){note(err.message)}}
 }
 if(!guest){
+ $('driverRoute').append($('driverDashboard'))
+ for(const section of document.querySelectorAll('#tools details, #driverTools details')){
+  if(section.id==='book22')continue
+  const close=document.createElement('button')
+  close.type='button';close.textContent='Close'
+  close.onclick=()=>{section.open=false;section.querySelector('summary').focus();section.scrollIntoView({block:'nearest'})}
+  section.append(close)
+ }
+ window.addEventListener('documentClosed',()=>refresh())
+ document.addEventListener('click',e=>{
+  const a=e.target.closest('a')
+  if(!a||a.origin!==location.origin||a.pathname!=='/control/moves')return
+  const match=a.hash.match(/^#(sign|quote|inventory)-([a-f0-9-]{36}|[a-f0-9]{48})$/)
+  if(!match)return
+  e.preventDefault()
+  if(match[1]==='sign')window.teamSignature(match[2])
+  else if(match[1]==='quote')window.teamPDF('/control/moves?quote='+match[2],'Quotation')
+  else jobView(a.hash)
+ })
  $('openMove').onclick=()=>{
   const value=prompt('Paste the link copied from Calendar or the Team sign-in page.')
   if(!value)return
   try{
    const url=new URL(value)
    if(url.origin===location.origin&&url.pathname==='/control/moves'){
-    if(url.searchParams.get('review')==='qr'){location.hash='review';return}
+    if(url.searchParams.get('review')==='qr'){jobView('review');return}
     const target=url.searchParams.has('quote')?'#quote-'+url.searchParams.get('quote'):url.hash
-    if(/^#(?:review|(?:inventory|sign|quote)-(?:[a-f0-9-]{36}|[a-f0-9]{48}))$/.test(target)){location.hash=target;return}
+    if(/^#(?:review|(?:inventory|sign|quote)-(?:[a-f0-9-]{36}|[a-f0-9]{48}))$/.test(target)){if(target.startsWith('#sign-'))window.teamSignature(target.slice(6))
+     else if(target.startsWith('#quote-'))window.teamPDF('/control/moves?quote='+target.slice(7),'Quotation')
+     else jobView(target)
+     return}
    }
   }catch{}
   note('Please use a Vanooo move link.')
  }
  $('shareReview').onclick=async()=>{const url='https://g.page/r/CZMjwJpdzx-xEBE/review';try{if(navigator.share)await navigator.share({url});else{await navigator.clipboard.writeText(url);note('Review link copied')}}catch{}}
- window.addEventListener('hashchange',()=>{window.scrollTo(0,0);refresh()})
+ const openSection=()=>{
+  window.scrollTo(0,0)
+  const id=location.hash==='#payments'?'ledger':location.hash==='#customers'?'case21':null
+  if(id){
+   $('tools').hidden=false
+   const section=$(id).closest('details')
+   section.open=true
+   if(!section.querySelector('.toDriver')){
+    const back=document.createElement('button')
+    back.className='toDriver';back.textContent='← Back to Driver';back.onclick=()=>{location.hash='driver'}
+    section.querySelector('summary').after(back)
+   }
+   requestAnimationFrame(()=>section.scrollIntoView())
+  }
+  if(!/^#(?:inventory-|review)/.test(location.hash))previousPage=null
+ }
+ window.addEventListener('hashchange',()=>{openSection();refresh()})
+ openSection()
 }
 refresh();setInterval(refresh,20000);window.addEventListener('pageshow',()=>{if(document.visibilityState==='visible')refresh()})
 </script></html>

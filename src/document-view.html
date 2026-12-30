@@ -1,0 +1,129 @@
+<style>
+#documentView{position:fixed;inset:0;padding:0;border:none;width:100vw;max-width:100vw;height:100vh;height:100dvh;max-height:100dvh;margin:0;background:#eae7f2;color:#301078}
+#documentView[open]{display:flex;flex-direction:column}
+#documentView::backdrop{background:#201136aa}
+#documentView .documentBar{display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;background:#301078;color:white}
+#documentView strong{font:600 16px system-ui;flex:1;overflow-wrap:anywhere}
+#documentView button{font:600 15px system-ui;color:#301078;background:white;border:0;padding:9px 12px;width:auto;min-height:44px;margin:0;border-radius:12px}
+#documentView iframe{display:block;width:100%;height:100%;border:0;border-radius:0}
+#documentBody{flex:1;min-height:0;overflow:auto;padding-bottom:env(safe-area-inset-bottom);overscroll-behavior:contain}
+#documentBody canvas{display:block;margin:8px auto;background:white;width:min(100%,940px);box-shadow:0 1px 5px #21124126}
+#documentBody.zoom canvas{width:min(180%,1700px)}
+#documentBody p{padding:20px}
+body:has(#documentView[open]){overflow:hidden}
+</style>
+<dialog id="documentView" aria-labelledby="documentName">
+<div class="documentBar"><button type="button" id="documentBack">← Back</button><strong id="documentName"></strong><button type="button" hidden id="documentZoom">Zoom</button><button type="button" id="documentSave" hidden>Save</button></div>
+<div id="documentBody"></div>
+</dialog>
+<script>
+;(()=>{
+ const get=id=>document.getElementById(id),view=get('documentView'),body=get('documentBody'),save=get('documentSave')
+ const zoom=get('documentZoom')
+ let url,file,generation=0,returnTo,position,task
+ zoom.onclick=()=>{zoom.textContent=body.classList.toggle('zoom')?'Fit':'Zoom'}
+ function close(){
+  if(!view.open)return
+  const ink=body.querySelector('iframe[data-form]')?.contentDocument?.querySelector('canvas[data-signing]')
+  if(ink&&!confirm('Leave without saving this signature?'))return
+  view.close()
+ }
+ get('documentBack').onclick=close
+ view.oncancel=e=>{e.preventDefault();close()}
+ view.onclose=()=>{
+  generation++
+  task?.destroy().catch(()=>{});task=null
+  zoom.hidden=true;zoom.textContent='Zoom';body.classList.remove('zoom')
+  body.replaceChildren()
+  if(url)URL.revokeObjectURL(url)
+  url=file=null
+  if(returnTo?.isConnected)returnTo.focus({preventScroll:true})
+  window.scrollTo(0,position)
+  window.dispatchEvent(new Event('documentClosed'))
+ }
+ function frame(src,title,form=false){
+  const f=document.createElement('iframe')
+  f.title=title
+  if(form)f.dataset.form='true'
+  f.src=src
+  body.replaceChildren(f)
+ }
+ function start(title){
+  if(view.open)return
+  returnTo=document.activeElement;position=window.scrollY
+  get('documentName').textContent=title
+  save.hidden=true
+  body.textContent='Loading…'
+  view.showModal()
+  return ++generation
+ }
+ window.teamPDF=async(source,title)=>{
+  const n=start(title)
+  if(!n)return
+  try{
+   let pdf=source
+   if(typeof source==='string'){
+    const res=await fetch(source,{signal:AbortSignal.timeout(20000),cache:'no-store'})
+    if(!res.ok)throw Error()
+    pdf=await res.blob()
+   }
+   if(n!==generation||!view.open)return
+   if(!pdf.type.startsWith('application/pdf'))throw Error()
+   file=new File([pdf],'Vanooo.pdf',{type:'application/pdf'})
+   url=URL.createObjectURL(file)
+   save.hidden=false
+   try{
+    const lib=await import('/control/pdf.mjs')
+    lib.GlobalWorkerOptions.workerSrc='/control/pdf.worker.mjs'
+    const data=await file.arrayBuffer()
+    if(n!==generation||!view.open)return
+    task=lib.getDocument({data,useWasm:false,isEvalSupported:false,useSystemFonts:true})
+    const doc=await task.promise
+    for(let i=1;i<=doc.numPages;i++){
+     const page=await doc.getPage(i)
+     if(n!==generation||!view.open)return
+     const scale=Math.min(2.5,1600/page.getViewport({scale:1}).width)
+     const viewport=page.getViewport({scale}),canvas=document.createElement('canvas')
+     canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height)
+     canvas.setAttribute('aria-label','Page '+i+' of '+doc.numPages)
+     await page.render({canvas,canvasContext:canvas.getContext('2d'),viewport}).promise
+     if(n!==generation||!view.open)return
+     if(i===1){body.replaceChildren();zoom.hidden=false}
+     body.append(canvas)
+     page.cleanup()
+    }
+   }catch{
+    if(n!==generation||!view.open)return
+    zoom.hidden=true
+    frame(url,title)
+    const help=document.createElement('p')
+    help.textContent='Using the browser preview. If the page looks blank, tap Save to open the PDF on your device.'
+    body.prepend(help)
+   }
+  }catch{
+   if(n===generation)body.textContent='The PDF could not be opened. Go back and check your connection and Team sign-in.'
+  }
+ }
+ save.onclick=async()=>{
+  if(!file)return
+  if(navigator.canShare?.({files:[file]})){
+   try{await navigator.share({files:[file]})}catch{}
+  }else{
+   const a=document.createElement('a');a.download=file.name;a.href=url;a.click()
+  }
+ }
+ window.teamSignature=key=>{
+  if(!/^(?:[a-f0-9-]{36}|[a-f0-9]{48})$/.test(key)||!start('Job confirmation'))return
+  frame('/control/moves?form='+key,'Job confirmation',true)
+ }
+ window.addEventListener('message',e=>{
+  if(e.origin===location.origin&&e.source===body.querySelector('iframe[data-form]')?.contentWindow&&e.data==='closeTeamForm')close()
+ })
+ document.addEventListener('click',e=>{
+  const a=e.target.closest('a')
+  if(!a||a.download||!a.href.startsWith('blob:'))return
+  e.preventDefault()
+  window.teamPDF(a.href,a.textContent.replace(' ↗',''))
+ },true)
+})()
+</script>

@@ -13,6 +13,10 @@ async function start(){
   process.env.TEAM_WASM=require.resolve('@ffmpeg/core/wasm')
  }catch{console.warn('Video decoding unavailable')}
  try{process.env.TEAM_WEB_PUSH=require.resolve('web-push')}catch{console.warn('Calendar notifications unavailable')}
+ try{
+  process.env.TEAM_PDF_VIEW=require.resolve('pdfjs-dist/legacy/build/pdf.min.mjs')
+  process.env.TEAM_PDF_WORKER=require.resolve('pdfjs-dist/legacy/build/pdf.worker.min.mjs')
+ }catch{console.warn('PDF canvas unavailable')}
  const release=stage(process.env)
  console.log('Team Git release: storage and assets verified')
  await import(pathToFileURL(join(release,'server.js')).href)

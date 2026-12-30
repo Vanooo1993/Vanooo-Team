@@ -20,18 +20,22 @@ test('Public tracking contains no internal navigation',async()=>{
  assert.equal(res.body,read('moves.html'))
  assert.doesNotMatch(res.body,/id="tabs"/)
 })
-test('Staff retain operations and the six Team destinations',async()=>{
+test('Staff retain all tools with five bottom tabs and three logo menu destinations',async()=>{
  const {body,status}=await get('/control/moves','staff')
  assert.equal(status,200)
  for(const name of ['booking.html','hub.html','ops.html'])assert.ok(body.includes(read(name)))
  const tabs=body.split('id="tabs"')
  assert.equal(tabs.length,2)
  const nav=tabs[1].split('</div>')[0]
- assert.equal(nav.match(/<button/g).length,6)
- assert.match(nav,/id="movesTab" aria-current="page"/)
- const icons=s=>s.match(/<svg.*?<\/svg>/g)
- assert.deepEqual(icons(nav),icons(read('panel.html').split('id="tabs"')[1].split('</div>')[0]))
- assert.deepEqual([...nav.matchAll(/data-view="(\w+)"/g)].map(m=>m[1]),['reviews','test','chats','activity','team'])
+ assert.equal(nav.match(/<button/g).length,5)
+ assert.deepEqual([...nav.matchAll(/data-(?:view|move)="(\w+)"/g)].map(m=>m[1]),['reviews','moves','upcoming','driver','chats'])
+ const menu=body.split('id="moreTeam"')[1].split('</dialog>')[0]
+ assert.deepEqual([...menu.matchAll(/data-view="(\w+)"/g)].map(m=>m[1]),['team','activity','test'])
+ assert.ok(body.includes(read('moves-nav.html')))
+ assert.ok(body.includes(read('document-view.html')))
+ assert.match(body,/id="documentBack"/)
+ assert.match(body,/id="driverRoute"/)
+ assert.doesNotMatch(body,/location.replace\('\/control\/moves\?quote=/)
  assert.match(body,/#tabs\{position:fixed;bottom:0/)
  assert.match(body,/env\(safe-area-inset-bottom\)/)
 })
