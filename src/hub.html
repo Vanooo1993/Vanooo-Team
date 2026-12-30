@@ -81,6 +81,7 @@ function renderCases(){
  add(a,'small','+'+r.phone+' · '+(r.date||'Date pending'))
  button(a,'Edit',()=>openCase(r));link(a,'WhatsApp','https://wa.me/'+r.phone)
  const j=data.jobs.find(j=>j.id===r.job),w=data.work.find(w=>w.id===r.job)
+ if(j)window.jobRemoval(a,j.id)
  if(j)add(a,'p',j.van+' · '+j.driver+' · '+j.from+' → '+j.to)
  if(w)add(a,'p',w.invoice+' · '+pounds(w.total-w.paid)+' outstanding · '+(w.signed?'Signed':'Pending signature'))
  for(const [label,url] of [['Inventory',r.inventory||j?.items],['Quote',r.quote],['Photos & videos',r.media],['Form',w?.form||j?.sign]])if(url)link(a,label,url)
@@ -103,6 +104,7 @@ function drivers(){
  if(!w?.done&&j.driver===driver&&hub.steps[i])button(a,'Mark '+hub.steps[i],async()=>{
  if(confirm('Record '+hub.steps[i]+' for '+j.name+'? Arrival ends location sharing.')){await api({action:'hubStep',id:j.id,step:hub.steps[i]});await refresh()}
  },'primary')
+ window.jobRemoval(a,j.id)
  add(a,'small','Use the job below for GPS. Record payments and completion in Jobs. Save photos in Customers.')
  }
  if(!p.childElementCount)add(p,'small','No assigned Team moves today.')

@@ -141,7 +141,7 @@ export function moves(db,access,c={}){
      canAsk:!!(u.admin&&j.phone==='__PRIVATE_OWNER_NUMBER__'&&j.confirmationMid&&!j.questions&&j.confirmationStatus!=='failed'),...reviewWindow(r,j,now),canRepair:!!u.admin,checklist:checks(j.inventory),
      locations:j.events?.map(e=>e.address?full(e.address+', '+e.location):e.location),external:c.writer?.status(r.id),done:!!one("SELECT id FROM work WHERE id=? AND json_extract(data,'$.done')=1",r.id),test:armed.has(r.id),id:r.id,active:r.until>now,mine:r.device===key,fix:fresh(r,now),eta:r.eta,notices:JSON.parse(r.notices)}
    })
-   return send(200,{jobs,day,driver:driver(u),pending:(c.inbox?.bookings?.count()||0)+(c.inbox?.answerReviews?.().length||0)})
+   return send(200,{jobs,day,removals:c.writer?.removals?.()||[],driver:driver(u),pending:(c.inbox?.bookings?.count()||0)+(c.inbox?.answerReviews?.().length||0)})
   }
   if(x.action==='book'){
    const j={}
@@ -225,7 +225,7 @@ export function moves(db,access,c={}){
    return send(200,{ok:true})
   }
   if(x.action==='stop'){armed.delete(r.id);stop(r.id);return send(200,{})}
-  if(j.events&&x.action==='remove')return error('Linked booking. Review the invoice and schedule before cancellation.')
+  if((c.writer||j.events)&&x.action==='remove')return error('Refresh Team and use Delete job to review linked records.')
   if(x.action==='remove'&&(u.admin||j.by===u.name)){run('DELETE FROM trips WHERE id=?',r.id);return send(200,{})}
   if(one("SELECT id FROM work WHERE id=? AND json_extract(data,'$.done')=1",r.id))return error('Job completed.')
   if(r.day!==day)return error('Available on moving day only.')

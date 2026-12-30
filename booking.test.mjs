@@ -427,3 +427,71 @@ test('Invoice replies accept conversational billing names without overwriting kn
  }
  assert.equal(details({...pending,name:'Example Person'},'My full name is Jamie Example').name,'Example Person')
 })
+
+test('Named staff can remove only a confirmed snapshot, with backup and authenticated Google acknowledgement',async t=>{
+ const db=new DatabaseSync(':memory:')
+ t.after(()=>db.close())
+ const {moves}=await import('./src/moves.js')
+ moves(db,()=>null)
+ const id=randomUUID(),j={day:'2031-02-13',name:'Example',van:'Transit',invoice:'EXAMPLE',requestId:randomUUID(),start:'08:00',drop:'09:00',end:'10:00'}
+ db.prepare("INSERT INTO trips(id,day,details,notices) VALUES(?,?,?,?)").run(id,j.day,JSON.stringify(j),'{"signedForm":{"at":1}}')
+ db.prepare('INSERT INTO work VALUES(?,1,?)').run(id,JSON.stringify({...j,paid:2000}))
+ db.prepare('INSERT INTO cases21 VALUES(?,1,?)').run('case',JSON.stringify({job:id,stage:'Confirmed'}))
+ let copy,broken=true
+ const writer=approvals(db,{APP_SECRET:'example',archiveJob:()=>({save:r=>{if(broken)throw Error();copy=JSON.parse(JSON.stringify(r))},load:()=>copy})},{})
+ const act=(action,opts={},u={name:'Staff'})=>writer.action({id,action,...opts},u,(status,d)=>({status,...d}))
+ const call=async(op,opts={})=>{
+  const bytes=Buffer.from(JSON.stringify({op,id,nonce:randomUUID(),at:Date.now(),...opts}))
+  const key=createHmac('sha256','example').update('approved-bookings-23').digest('hex')
+  return writer.receive({method:'POST',headers:{'x-approval':createHmac('sha256',key).update(bytes).digest('hex')},async *[Symbol.asyncIterator](){yield bytes}},(status,d)=>({status,...d}))
+ }
+ assert.equal(act('writerDeletePreview').status,409)
+ await call('removals')
+ assert.equal(act('writerDeletePreview',{},{}).status,403)
+ const {hash}=act('writerDeletePreview')
+ assert.equal(act('writerDelete',{hash}).status,400)
+ assert.equal(act('writerDelete',{hash,confirm:true}).status,409)
+ broken=false
+ db.exec('UPDATE work SET rev=2')
+ assert.equal(act('writerDelete',{hash,confirm:true}).status,409)
+ assert.equal(act('writerDelete',{hash:act('writerDeletePreview').hash,confirm:true}).status,200)
+ assert.equal(JSON.parse(copy.snapshot.work.data).paid,2000)
+ assert.equal(JSON.parse(copy.snapshot.trip.notices).signedForm.at,1)
+ assert.equal(db.prepare('SELECT id FROM trips').get(),undefined)
+ assert.equal(db.prepare('SELECT id FROM work').get(),undefined)
+ assert.equal(JSON.parse(db.prepare('SELECT data FROM cases21').get().data).job,'')
+ const task=await call('removals')
+ assert.equal(task.id,id)
+ assert.equal((await call('removals')).ok,false)
+ await call('removed',{stage:'verified',lease:task.lease-1})
+ assert.equal(writer.status(id).state,'Removal processing')
+ await call('removed',{stage:'verified',lease:task.lease})
+ assert.equal(writer.status(id).state,'Removal complete')
+})
+
+test('Calendar and sheet removal refuses ambiguous matches and resumes safely after partial failure',()=>{
+ const events=['Collection','Delivery','Returning Home'].map((kind,i)=>({kind,title:kind,start:['08:00','09:00','10:00'][i],end:['09:00','10:00','11:00'][i]}))
+ const job={events,invoice:'EX',van:'Transit',day:'2031-01-01',start:'08:00',end:'11:00',name:'Example',sign:'https://example.org/sign',expected:true,linked:true}
+ let duplicate=true,fail=true,props=new Map(),saved=[Date.parse(job.day)/86400000+25569,'Private','EX','Example']
+ const local=t=>Date.parse(job.day+'T'+t+':00Z')
+ const live=events.map(e=>({getTitle:()=>e.title,getId:()=>e.kind,getDescription:()=>job.sign,getStartTime:()=>local(e.start),getEndTime:()=>local(e.end),getGuestList:()=>[],isRecurringEvent:()=>false,deleteEvent(){
+  if(e.kind==='Delivery'&&fail)throw Error('mock outage')
+  live.splice(live.indexOf(this),1)
+ }}))
+ const range={getValues:()=>[saved],canEdit:()=>true,getFormulas:()=>[[]],clearContent(){saved=null}}
+ const sheet={getParent:()=>({getSpreadsheetTimeZone:()=>''}),getMaxRows:()=>10,getRange:(r,c)=>r===1?{getDisplayValues:()=>[['','','Invoice/Number','Name','','','','','','','','','Invoice price','']]}:c===3?{getDisplayValues:()=>duplicate?[['EX'],['EX']]:saved?[['EX']]:[['']]}:range}
+ const ctx={PropertiesService:{getScriptProperties:()=>({getProperty:k=>props.get(k),setProperty:(k,v)=>props.set(k,v)})},CalendarApp:{getCalendarById:()=>({getEventsForDay:()=>live})},SpreadsheetApp:{openById:()=>({getSheetByName:()=>sheet}),flush(){}},Utilities:{parseDate:s=>Date.parse(s.replace(' ','T')+':00Z')}}
+ vm.runInNewContext(readFileSync('src/writer.gs','utf8'),ctx)
+ const remove=()=>ctx.removeTeamCopies('job',job)
+ assert.throws(remove)
+ assert.equal(live.length,3)
+ duplicate=false
+ assert.throws(remove)
+ assert.equal(live.length,2)
+ assert.ok(saved)
+ fail=false
+ remove()
+ assert.equal(live.length,0)
+ assert.equal(saved,null)
+ remove()
+})

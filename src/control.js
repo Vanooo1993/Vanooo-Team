@@ -151,7 +151,10 @@ export function controls(c,root=tmpdir()){
  for(const guest of guests)if(isGuest(guest))tx(()=>track(guest,'Guest · test'))
  const review=reviews({db,get,run,tx,ownerBrowser,owner,role,team:c.team,seed:c.seed,notify:c.notify,services:c.quoteServices||quotationServices(c)})
  const tester=k=>get('SELECT t.op,t.name FROM testonly t JOIN sessions s ON t.k=s.k JOIN operators o ON t.op=o.k WHERE t.k=? AND s.approved=2 AND s.until>?',k,Date.now())
- const sync=calendar(db,c),writer=approvals(db,c,sync)
+ const sync=calendar(db,c),writer=approvals(db,{...c,archiveJob:id=>{
+  if(!c.APP_SECRET||!/^([a-f0-9-]{36}|[a-f0-9]{48})$/.test(id))throw Error('Private backup unavailable.')
+  return memory(dir,c,'removed-job-'+id,Number.MAX_SAFE_INTEGER)
+ }},sync)
  let copies,liveBot
  const queue=pricing(c,{db,get,run,access:review.access,owner,services:c.quoteServices||quotationServices(c)})
  const bridge=c.APP_SECRET&&calendarBridge(memory(dir,c,'calendar-links',366*86400000),tx,review.access)
@@ -313,6 +316,26 @@ export function controls(c,root=tmpdir()){
  if(path.startsWith('/control/reviews/'))return review.handle(req,res,path,key,send)
  const actor=get('SELECT name FROM bindings WHERE k=?',key)?.name||(ownerBrowser(key)?'__PRIVATE_LABEL_1__':'Previously paired device')
  let found=''
+ if(path==='/control/contact-names'){
+  if(!review.access(key)?.admin)return send(403,{})
+  let raw=''
+  req.setEncoding('utf8')
+  for await(const chunk of req){raw+=chunk;if(raw.length>12000)return send(413,{})}
+  try{
+   const rows=raw.trim().split(/\r?\n/)
+   if(rows.length>50)throw Error()
+   const count=tx(()=>{
+    for(const line of rows){
+     const parts=line.trim().match(/^\+([1-9]\d{7,14})\s+(.{1,70})$/u)
+     if(!parts||!/[\p{L}]/u.test(parts[2])||/[\p{Cc}\p{Cf}]/u.test(parts[2]))throw Error()
+     const [,n,name]=parts,k=scope(n)
+     if(isTester(n)||role(n)||!run("UPDATE directory SET name=? WHERE k=? AND coalesce(name,'')=''",name.trim(),k).changes)throw Error()
+    }
+    return rows.length
+   })
+   return send(200,{count})
+  }catch{return send(409,{})}
+ }
  if(path==='/control/find'){
   let input=''
   for await(const chunk of req){input+=chunk;if(input.length>60)return send(400,{})}
