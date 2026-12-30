@@ -179,7 +179,12 @@ function calendarView(){
   root.append(area);area.focus();area.select()
  })
  const status=add($('setup21'),'small','Checking Google booking connection…')
- api({action:'writerHealth'}).then(r=>status.textContent=r.connected?'Google booking connection online · approval required':'Google booking connection offline · no writes').catch(()=>status.textContent='Check Google booking connection')
+ const checkGoogle=()=>api({action:'writerHealth'}).then(r=>{
+  const booking=r.connected?'Google booking connection online · approval required':'Google booking connection offline · no writes'
+  status.textContent=booking+' · '+(r.removalConnected?'Job removal connected':'Job removal offline')
+ }).catch(()=>status.textContent='Check Google booking connection')
+ checkGoogle()
+ button(root,'Refresh Google status',checkGoogle)
  if(data.admin)button($('setup21'),'Prepare private booking script',async()=>{
  const r=await api({action:'writerSetup'})
  const t=add($('setup21'),'textarea');t.setAttribute('aria-label','Private writer code');t.readOnly=true;t.value=r.code;t.focus();t.select()

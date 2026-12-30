@@ -4,6 +4,7 @@
 !/src/*.js
 !/src/*.html
 !/src/writer.gs
+!/src/removals.gs
 !/src/icon-*.png
 !/src/app.webmanifest
 !/src/package.json

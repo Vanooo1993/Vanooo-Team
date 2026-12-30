@@ -5,7 +5,7 @@ import {readFileSync,mkdtempSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {bookingIntent} from './src/intent.js'
-import {requests,amounts} from './src/requests.js'
+import {requests,amounts,bookingResolved} from './src/requests.js'
 import {booking} from './src/booking.js'
 import {operations} from './src/ops.js'
 import {hub} from './src/hub.js'
@@ -460,6 +460,9 @@ test('Named staff can remove only a confirmed snapshot, with backup and authenti
  assert.equal(db.prepare('SELECT id FROM trips').get(),undefined)
  assert.equal(db.prepare('SELECT id FROM work').get(),undefined)
  assert.equal(JSON.parse(db.prepare('SELECT data FROM cases21').get().data).job,'')
+ assert.equal(act('writerHealth').removalConnected,true)
+ assert.ok(bookingResolved(db,j.requestId))
+ assert.ok(!bookingResolved(db,randomUUID()))
  const task=await call('removals')
  assert.equal(task.id,id)
  assert.equal((await call('removals')).ok,false)
@@ -481,17 +484,19 @@ test('Calendar and sheet removal refuses ambiguous matches and resumes safely af
  const range={getValues:()=>[saved],canEdit:()=>true,getFormulas:()=>[[]],clearContent(){saved=null}}
  const sheet={getParent:()=>({getSpreadsheetTimeZone:()=>''}),getMaxRows:()=>10,getRange:(r,c)=>r===1?{getDisplayValues:()=>[['','','Invoice/Number','Name','','','','','','','','','Invoice price','']]}:c===3?{getDisplayValues:()=>duplicate?[['EX'],['EX']]:saved?[['EX']]:[['']]}:range}
  const ctx={PropertiesService:{getScriptProperties:()=>({getProperty:k=>props.get(k),setProperty:(k,v)=>props.set(k,v)})},CalendarApp:{getCalendarById:()=>({getEventsForDay:()=>live})},SpreadsheetApp:{openById:()=>({getSheetByName:()=>sheet}),flush(){}},Utilities:{parseDate:s=>Date.parse(s.replace(' ','T')+':00Z')}}
- vm.runInNewContext(readFileSync('src/writer.gs','utf8'),ctx)
+ vm.runInNewContext(readFileSync('src/writer.gs','utf8')+'\n'+readFileSync('src/removals.gs','utf8'),ctx)
+ const later={getTitle:()=>'Returning Home',getDescription:()=>'',getStartTime:()=>local('19:00')}
+ live.push(later)
  const remove=()=>ctx.removeTeamCopies('job',job)
  assert.throws(remove)
- assert.equal(live.length,3)
+ assert.equal(live.length,4)
  duplicate=false
  assert.throws(remove)
- assert.equal(live.length,2)
+ assert.equal(live.length,3)
  assert.ok(saved)
  fail=false
  remove()
- assert.equal(live.length,0)
+ assert.deepEqual(live,[later])
  assert.equal(saved,null)
  remove()
 })
