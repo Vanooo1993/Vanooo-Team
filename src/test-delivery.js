@@ -51,7 +51,7 @@ export function staffDelivery(clock=Date.now){
  function view(number){
   const e=latest.get(hash(number))
   const restricted=number.startsWith('963')
-  const hint=restricted?'WhatsApp Business Platform does not support +963 delivery. Use AI Test in Team.':''
+  const hint=restricted?'WhatsApp Business Platform does not support +963 delivery. Sign in to Team without WhatsApp and use AI Test there.':''
   if(!e||clock()-e.at>=86400000)return {hint,stage:'No test seen since restart or in the past day'}
   const stage=e.state==='processing'&&clock()-e.at>210000?'Test interrupted · check Activity':states[e.state]
   const code=e.code?' · Meta '+e.code+(e.code===130497?' · country restriction':''):''
