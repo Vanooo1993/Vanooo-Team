@@ -1,3 +1,4 @@
+import {iphoneInbox} from './iphone.js'
 import {calendarBridge} from './calendar-bridge.js'
 import {answerReviews,recordAnswers,recoverAnswers} from './move-answers.js'
 import {serviceStatus,confirmationReceipt} from './team-status.js'
@@ -187,6 +188,7 @@ export function controls(c,root=tmpdir()){
   inbox.calls=callDesk({c,store:memory(dir,c,'call-enquiries'),tx,excluded,blocked,
    allow:(n,at)=>inbox.recorder.status().ready&&callActive(n,at)&&!inbox.customers.hasThread(n),
    smsActive:(n,at)=>inbox.recorder.status().ready&&callActive(n,at),own:inbox.own})
+  inbox.iphone=iphoneInbox(memory(dir,c,'iphone-queue',365*86400000),id=>memory(dir,c,'iphone-'+id,2*86400000),inbox.calls,()=>inbox.recorder.status().ready)
   inbox.recorder=callReceiver(c,inbox.calls,memory(dir,c,'recording-input'),tx)
   inbox.customers=customers({db,c:{...c,callDesk:inbox.calls,callActive:(n,at)=>inbox.recorder.status().ready&&callActive(n,at),market:queue.compare},store:memory(dir,c,'customer-inbox'),tx,scope,permit,change,claim,own:inbox.own,
    sync,writer,access:review.access,...inbox.bookingTools,
@@ -206,6 +208,7 @@ export function controls(c,root=tmpdir()){
  async function handle(req,res,path,bot){
  const secure="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; font-src 'self' blob: data:; connect-src 'self' blob:; worker-src 'self'; manifest-src 'self'; frame-src blob:; img-src 'self' data:; media-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
  const send=(n,data,html=false,teamFrame=false)=>{res.writeHead(n,{'Content-Type':html?'text/html; charset=utf-8':'application/json','Content-Security-Policy':teamFrame===true?secure.replace("frame-ancestors 'none'","frame-ancestors 'self'"):secure,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex'});res.end(html?data:JSON.stringify(data))}
+ if(path.startsWith('/control/iphone/')&&inbox.iphone)return inbox.iphone.receive(req,send,path)
  if(path.startsWith('/control/incoming-recording')&&inbox.recorder)return inbox.recorder.receive(req,(status,data)=>{
   send(status,data)
   if(status===201||status===200&&path.endsWith('/ping'))inbox.customers.resumeCalls().catch(()=>{})
@@ -268,6 +271,10 @@ export function controls(c,root=tmpdir()){
  if(path==='/control/status')renew(res,token,key,now)
  if(path.startsWith('/control/calls/')){
   if(!review.access(key)?.admin||!inbox.calls)return send(403,{})
+  if(path.startsWith('/control/calls/iphone/')){
+   if(req.headers['x-confirm']!=='yes'||!inbox.iphone)return send(400,{})
+   try{return send(200,inbox.iphone.manage(path.slice('/control/calls/iphone/'.length)))}catch{return send(400,{})}
+  }
   if(path==='/control/calls/template'){
    try{
     const checked=await verifiedTemplate(c)
@@ -374,7 +381,7 @@ export function controls(c,root=tmpdir()){
  if(viewer?.name)fillPhones(chats,customer)
  let calls
  if(viewer?.admin&&inbox.calls){
-  try{calls={...inbox.recorder.status(),rows:inbox.calls.list()}}catch{calls={unavailable:true}}
+  try{calls={...inbox.recorder.status(),iphone:inbox.iphone.status(),rows:inbox.calls.list()}}catch{calls={unavailable:true}}
  }
  const services=viewer?.admin?serviceStatus(c,sync,writer,db,copies):undefined
  const jobRates=viewer?.admin?{fuel:0.50,wage:8,whole:[20],extra:[10,15,20]}:undefined

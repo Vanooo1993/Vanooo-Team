@@ -226,3 +226,83 @@ test('An ordinary word or greeting links only a fresh call with the same sender'
   assert.equal(a.desk.match('447700900123',word,now),undefined)
  }
 })
+
+import {iphoneInbox} from './src/iphone.js'
+import {createHash as digestForTest} from 'node:crypto'
+test('Private iPhone shortcut → encrypted queue → verified Drive file → review without customer outreach',async()=>{
+ const memory=()=>{let data={};return {save:v=>{data=structuredClone(v)},load:()=>structuredClone(data),clear:()=>{data={}}}}
+ const config=memory(),file=memory(),a=setup()
+ let time=now,active=true
+ const api=iphoneInbox(config,()=>file,a.desk,()=>active,()=>time)
+ const call=(action,token,data=testAudio,extra={})=>{
+  const r=Readable.from([data])
+  r.method='POST'
+  r.headers={'x-vanooo-key':token,...extra}
+  return api.receive(r,(code,value)=>({code,value}),'/control/iphone/'+action)
+ }
+ assert.throws(()=>api.manage('key'))
+ const script=api.manage('worker').script
+ const code=script.match(/'pair','([a-f0-9]{64})'/)[1]
+ const {worker}=(await call('pair',code)).value
+ assert.equal((await call('pair',code)).code,403)
+ const key=api.manage('key').token
+ assert.equal((await call('next',key)).code,403)
+ assert.equal((await call('upload',worker)).code,403)
+ assert.equal((await call('upload',key,Buffer.alloc(512))).code,400)
+ assert.equal((await call('upload',key,testAudio,{origin:'https://example.invalid'})).code,403)
+ const audio=Buffer.concat([Buffer.from('0000ftypM4A '),Buffer.alloc(1000)])
+ assert.equal((await call('upload',key,audio)).code,202)
+ assert.equal((await call('upload',key,audio)).code,200)
+ assert.equal(api.status().pending,1)
+ assert.equal(a.count(),0)
+ const job=(await call('next',worker)).value
+ assert.equal(job.ext,'m4a')
+ assert.equal((await call('saved',worker)).code,409)
+ let written,fail=true,acks=0
+ const folder={getFilesByName:name=>{
+  let found=written&&written.name===name
+  return {hasNext:()=>!!found,next(){found=false;return written}}
+ },createFile:b=>{assert.equal(written,undefined);written=b;return b}}
+ const ctx={recordingFolder:'testdrive',LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})},
+  PropertiesService:{getUserProperties:()=>({getProperty:()=>worker})},
+  DriveApp:{getFolderById:id=>{assert.equal(id,'testdrive');return folder}},
+  Utilities:{formatDate:()=> '20300520_120000',DigestAlgorithm:{SHA_256:'sha256'},computeDigest:(algo,b)=>[...digestForTest(algo).update(b).digest()],
+   base64Decode:v=>Buffer.from(v,'base64'),newBlob:(b,type,name)=>({name,type,getBlob:()=>({getBytes:()=>b})})}}
+ vm.runInNewContext(script,ctx)
+ ctx.iphonePost_=(action,t,id)=>{
+  assert.equal(t,worker)
+  if(action==='next')return job
+  assert.equal(action,'saved')
+  assert.equal(id,job.id)
+  if(fail)throw Error('receipt lost')
+  acks++
+ }
+ assert.throws(()=>ctx.saveIphoneRecordings(),/receipt lost/)
+ assert.deepEqual(written.getBlob().getBytes(),audio)
+ assert.match(written.name,/^Vanooo_iPhone_.*\.m4a$/)
+ fail=false
+ ctx.saveIphoneRecordings()
+ assert.equal(acks,1)
+ assert.equal((await call('saved',worker,testAudio,{'x-file-hash':job.id})).code,200)
+ assert.equal(a.count(),1)
+ assert.deepEqual(file.load(),{})
+ assert.equal(api.status().pending,0)
+ assert.equal((await call('upload',key,audio)).code,200)
+ assert.equal(a.desk.list()[0].phone,'')
+ assert.equal(a.desk.list()[0].code,undefined)
+ assert.match(a.desk.list()[0].draft,/one sofa/)
+ assert.ok(!JSON.stringify(config.load()).includes(key))
+ assert.equal((await call('next',worker)).value.data,undefined)
+ time+=960000
+ assert.equal((await call('upload',key)).code,503)
+ await call('next',worker)
+ assert.equal((await call('upload',key)).code,202)
+ time+=86400001
+ await call('next',worker)
+ assert.deepEqual(file.load(),{})
+ assert.match(api.status().issue,/expired/)
+ api.manage('stop')
+ assert.equal((await call('upload',key)).code,403)
+ active=false
+ assert.equal((await call('next',worker)).code,403)
+})
