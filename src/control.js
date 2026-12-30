@@ -110,7 +110,38 @@ export function controls(c,root=tmpdir()){
  })
  }
  }
- const {track,staff,command,role,isTester:isTeamTester,scope,ownerBrowser,sharedEnabled}=commandService({db,run,get,tx,claim,change,status,owner,secret:c.APP_SECRET,hash,team:c.team})
+ // Keep full numbers separate from the control log and its masked identifiers.
+ const contacts=c.APP_SECRET&&memory(dir,c,'chat-contacts',365*86400000)
+ function rememberContact(n,k){
+  if(!contacts||isTester(n)||Object.hasOwn(c.team||{},n))return
+  try{
+   const rows=contacts.load().rows||{}
+   if(rows[k]===n)return
+   rows[k]=n
+   contacts.save({rows})
+  }catch{console.error('Chat contact storage unavailable')}
+ }
+ function fillPhones(chats,customer){
+  const needed=new Map(chats.filter(g=>!g.name&&!g.tester).map(g=>[g.k,g]))
+  function match(phone){
+   const n=String(phone||'').replace(/^\+/,'')
+   if(!/^[1-9]\d{7,14}$/.test(n)||role(n)||isTester(n)||Object.hasOwn(c.team||{},n))return
+   const k=scope(n),chat=needed.get(k)
+   if(chat){chat.phone='+'+n;needed.delete(k)}
+  }
+  if(!needed.size)return
+  for(const r of customer?.rows||[])match(r.phone)
+  try{
+   const rows=contacts?.load().rows||{}
+   for(const k of needed.keys())if(rows[k])match(rows[k])
+  }catch{console.error('Chat contact storage unavailable')}
+  if(!needed.size)return
+  for(const row of db.prepare(`SELECT json_extract(details,'$.phone') phone FROM trips
+   UNION SELECT json_extract(data,'$.phone') FROM cases21
+   UNION SELECT json_extract(data,'$.phone') FROM leads
+   UNION SELECT json_extract(data,'$.phone') FROM work`).all())match(row.phone)
+ }
+ const {track,staff,command,role,isTester:isTeamTester,scope,ownerBrowser,sharedEnabled}=commandService({rememberContact,db,run,get,tx,claim,change,status,owner,secret:c.APP_SECRET,hash,team:c.team})
  // A guest can receive private test replies only. Never enrol them as an operator.
  const guests=new Set(Object.keys(process.env)
   .filter(k=>/^WA_GUEST_TEST_NUMBER(?:_[1-9]\d*)?$/.test(k))
@@ -317,6 +348,7 @@ export function controls(c,root=tmpdir()){
  if(inbox.customers&&viewer){
   try{customer=inbox.customers.list(viewer)}catch{customer={unavailable:true}}
  }
+ if(viewer?.name)fillPhones(chats,customer)
  let calls
  if(viewer?.admin&&inbox.calls){
   try{calls={...inbox.recorder.status(),rows:inbox.calls.list()}}catch{calls={unavailable:true}}

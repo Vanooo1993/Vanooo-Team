@@ -362,6 +362,15 @@ test('The signed-in Team API saves the owner switch and respects staff takeover 
  gate.change('all',false,'test',status.body.all.rev)
  const m={id:'mock-customer',from:sender,type:'text',text:{body:'Could you move my sofa?'},timestamp:(Date.now()+10)/1000}
  gate.echo('messages',{messages:[m]})
+ const other='4477008'+sender.slice(-4)
+ gate.echo('messages',{messages:[{...m,id:'second-contact',from:other}]})
+ gate=controls(config)
+ const rows=(await request('status',member)).body.chats
+ assert.ok(rows.some(r=>r.phone==='+'+sender))
+ assert.ok(rows.some(r=>r.phone==='+'+other))
+ assert.equal((await request('status')).status,401)
+ gate.echo('messages',{contacts:[{wa_id:other,profile:{name:'Example'}}],messages:[{...m,id:'contact-name',from:other}]})
+ assert.equal((await request('status',member)).body.chats.find(r=>r.name==='Example').phone,undefined)
  gate.inbox.customers.receive(m)
  const card=(await request('status',member)).body.customer.rows[0]
  assert.equal(card.phone,sender)

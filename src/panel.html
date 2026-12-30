@@ -391,7 +391,7 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 
 <article data-screen="chats"><div class="row"><h2 id="global"></h2><button id="all"></button></div><div id="customerControl"></div><small>Private staff tests remain separate. Global restart preserves individual pauses.</small></article>
 <article data-screen="chats"><div class="row"><h2>Conversations</h2><select id="filter" aria-label="Chat state"><option value="">All chats</option><option value="1">Paused</option><option value="0">Unpaused</option></select></div>
-<p>Search new WhatsApp names or last four digits. For older chats, enter the full number and tap Find.</p>
+<p>Search by name or number. If only the last four digits are saved, enter the full number and tap Find.</p>
 <div class="row"><input type="search" id="q" placeholder="Name or number" aria-label="Name or number"><button id="find">Find</button></div><p id="count"></p><div id="list"></div></article>
 <article data-screen="activity" hidden id="loadDesk">
 <details id="loadTool" hidden><summary>Marketplace job calculator</summary>
@@ -2455,7 +2455,7 @@ function render(){
  const rows=[{...data.chat,name:'Personal test',tail:'__PRIVATE_LABEL_10__'},...data.chats.map(g=>{
   const stage=data.customer?.rows?.find(r=>r.key===g.k)?.state
   return stage?{...g,label:[g.label,stage].filter(Boolean).join(' · ')}:g
- })].filter(g=>(!filter||filter===String(g.paused))&&(found?g.k===found:!q||[g.name,g.label,g.tail].some(x=>x&&x.toLowerCase().includes(q))))
+ })].filter(g=>(!filter||filter===String(g.paused))&&(found?g.k===found:!q||[g.name,g.label,g.phone,g.tail].some(x=>x&&x.toLowerCase().includes(q))))
  const stamp=JSON.stringify([rows,online,data.all.paused,data.customer?.enabled])
  if(stamp===prev)return
  prev=stamp
@@ -2465,8 +2465,8 @@ function render(){
  const s=document.createElement('section'),d=document.createElement('div'),b=document.createElement('button')
  s.className='row'
  function line(tag,value){const x=document.createElement(tag);x.textContent=value;d.append(x);return x}
- line('b',(g.label||g.name||'WhatsApp')+' · •'+g.tail)
- line('small',g.label&&g.name?g.name:'')
+ line('b',!g.name&&g.phone?g.phone:(g.label||g.name||'WhatsApp')+' · •'+g.tail)
+ line('small',g.label&&g.name?g.name:g.phone&&g.label||'')
  line('strong',g.paused?'Paused':data.all.paused?'Global stop':g.diagnostic?.hint?'Check WhatsApp delivery':(g.k==='chat'||g.tester)?'Test replies enabled':data.customer?.enabled?'Incoming enquiries enabled':'Customer replies off').className=g.paused||data.all.paused?'held':''
  if(g.diagnostic){
   const {stage,at,hint}=g.diagnostic
