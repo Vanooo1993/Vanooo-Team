@@ -46,7 +46,18 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 #apphelp h2{font-size:16px;margin-top:16px}
 #apphelp p{margin:4px 0 10px}
 #install,#pair,#wa,#submitReview,#relink{width:100%}
-#wa{margin-top:10px}
+#wa{margin-top:10px;display:block;text-align:center;border-radius:12px;padding:14px;background:#301078;color:white;font-weight:650;text-decoration:none}
+#wa[hidden],#phoneLink[hidden],#routeSetup[hidden],#pair[hidden]{display:none}
+#phoneLink{border:1px solid #dfd4fc;border-radius:16px;background:#f6f2ff;padding:16px;margin:0 0 18px}
+#phoneLink button,#phoneLink input{display:block;width:100%;margin:8px 0}
+#phoneLink input{font:600 22px system-ui;letter-spacing:3px;background:white}
+#routeInfo{color:#49218a;font-weight:600;white-space:pre-line}
+#phoneLink h2{margin:0}
+#phoneLink p{margin:10px 0}
+#phoneLink button[hidden]{display:none}
+#phoneLink details{padding:10px;box-shadow:none}
+#waHelp{overflow-wrap:anywhere}
+#login #copyMove{margin:6px 0}
 #login{margin-top:16px}
 #login h2{font-size:22px}
 #login p{font-size:15px}
@@ -238,8 +249,23 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <nav><header><img alt="" src="/control/icon-180.png"><div>Vanooo Team</div><button id="how" aria-haspopup="dialog">Install app</button><button hidden id="logout">Sign out</button></header></nav>
 <main><small id="release">Vanooo Team · v14</small><h1 id="title">Vanooo Team</h1><small id="updated">Connecting…</small><p id="error" role="alert"></p><div id="alert" role="status"></div>
 <p id="offline" hidden role="alert">Connection lost. Reconnect to check the latest status before trying again.</p>
-<article hidden id="login"><h2>Sign in once</h2><p id="signHint">Use a device you trust. If you installed the app, open it from the home screen first.</p><button hidden id="copyMove">Copy move link</button>
-<button class="primary" id="pair">Continue with WhatsApp</button><a hidden id="wa" rel="noreferrer" target="_blank">Reopen WhatsApp</a>
+<article hidden id="login">
+<section hidden id="phoneLink">
+<h2 id="moveLabel"></h2>
+<div id="routeSetup" hidden>
+<p>Connect once to open Calendar links in your signed-in Team app.</p>
+<ol><li>Open <b>Vanooo Team</b> from your Home Screen.</li>
+<li>Tap <b>Calendar links</b> at the top, then <b>Get connection code</b>. Allow notifications for a shortcut back to Team.</li>
+<li>Return to Safari and enter that code here.</li></ol>
+<label>Team connection code<input id="routeCode" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="8 digits"></label>
+</div>
+<button class="primary" id="routeSend" disabled>Checking connection…</button>
+<p id="routeInfo" role="status"></p>
+<button hidden id="routeReset">Connect a different device</button>
+</section><h2 id="loginHeading">Sign in once</h2><p id="signHint">Use a device you trust. If you installed the app, open it from the home screen first.</p><button hidden id="copyMove">Copy move link</button>
+<p id="directQR" hidden><a href="/control/moves?review=qr">Show Google review QR without signing in</a></p>
+<button class="primary" id="pair">Continue with WhatsApp</button><a hidden id="wa" rel="noreferrer">Open WhatsApp</a>
+<div hidden id="waHelp"><p>If WhatsApp does not open, copy this sign-in message and send it to the company WhatsApp from your authorised number. Never forward it to anyone else.</p><button id="copyPair">Copy sign-in message</button></div>
 <p>Tap Send from your authorised WhatsApp, then return here within 5 minutes. Only send the message you started here. No typing needed.</p>
 <details><summary>Can’t use WhatsApp? Request AI Test access</summary><p>Ask __PRIVATE_LABEL_1__ to verify you privately. This opens only the test chat for 24 hours.</p><button id="testAccess">Request test access</button><p id="testCode" role="status"></p></details><small>This device stays signed in for a year, renewed with regular use. Sign out when you finish on a shared device.</small></article>
 <div hidden id="dashboard"><article data-screen="test" id="lab" hidden>
@@ -467,10 +493,45 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 
 <script>
 const moveTarget=/^#(?:review|(?:inventory|quote|sign)-(?:[a-f0-9-]{36}|[a-f0-9]{48}))$/.test(location.hash)?location.hash:''
+const routeName={inventory:'Inventory checklist',quote:'Quotation PDF',sign:'Customer signature',review:'Google review QR'}[moveTarget.slice(1).split('-')[0]]
+if(moveTarget==='#review')location.replace('/control/moves?review=qr')
 if(moveTarget){
- const label={inventory:'inventory checklist',quote:'quotation PDF',sign:'signature form',review:'Google review QR'}[moveTarget.slice(1).split('-')[0]]
- document.getElementById('signHint').textContent='Sign in here to open the '+label+' automatically. Already signed in on your home screen? Copy the link, then open Team → Moves → Open a copied calendar link.'
- const copy=document.getElementById('copyMove')
+ const get=id=>document.getElementById(id)
+ get('phoneLink').hidden=false
+ get('directQR').hidden=false
+ get('moveLabel').textContent=routeName
+ get('loginHeading').textContent='Or open here in Safari'
+ get('signHint').textContent='Sign in once in this browser. Team will take you straight to the selected move.'
+ const setup=get('routeSetup'),send=get('routeSend'),code=get('routeCode'),info=get('routeInfo')
+ let canNotify=false
+ const configure=linked=>{
+  setup.hidden=linked
+  get('routeReset').hidden=!linked
+  send.disabled=false
+  send.textContent=linked?'Send to Vanooo Team':'Connect and open in Team'
+  info.textContent=linked?(canNotify?'Tap the notification to open this exact screen, or open Team from your Home Screen.':'After sending, tap your Team icon to open this exact screen.') :''
+ }
+ get('routeReset').onclick=()=>configure(false)
+ const call=async data=>{
+  const r=await fetch('/control/calendar-link',{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify(data),signal:AbortSignal.timeout(9000)})
+  if(r.status===429)throw Error('Please wait a minute before trying again.')
+  if(r.status===409){configure(false);throw Error('Use a new connection code from the Team app.')}
+  if(!r.ok)throw Error('Could not connect. Try again or sign in below.')
+  return r.json()
+ }
+ call({action:'linked'}).then(d=>{canNotify=d.notify;configure(d.linked)}).catch(()=>configure(false))
+ send.onclick=async()=>{
+  const digits=code.value.replace(/\s/g,'')
+  if(!setup.hidden&&!/^\d{8}$/.test(digits)){info.textContent='Enter the 8 digits from Calendar links in Team.';code.focus();return}
+  send.disabled=true;info.textContent='Sending to your app…'
+  try{
+   const d=await call({action:'queue',route:moveTarget,code:setup.hidden?undefined:digits})
+   canNotify=!!d.notified;configure(true);code.value=''
+   info.textContent=(d.notified?'Tap the Vanooo Team notification or open your Team icon.':'Open Vanooo Team from your Home Screen now.')+' It will go to '+routeName+' for this move. The link waits for five minutes.'
+  }catch(e){info.textContent=e.message}
+  finally{send.disabled=false}
+ }
+ const copy=get('copyMove')
  copy.hidden=false
  copy.onclick=async()=>{
   const url=location.origin+'/control/moves'+moveTarget
@@ -2268,7 +2329,7 @@ const views={test:'Private AI test',reviews:'Quotation reviews',chats:'Reply con
 let installEvent=null
 function view(){
  const key=data?.testOnly?'test':Object.hasOwn(views,location.hash.slice(1))?location.hash.slice(1):'reviews'
- $('title').textContent=data?views[key]:'Team sign-in'
+ $('title').textContent=data?views[key]:moveTarget?'Open in Team':'Team sign-in'
  for(const el of document.querySelectorAll('[data-screen]'))el.hidden=el.dataset.screen!==key
  for(const b of document.querySelectorAll('[data-view]')){
  b.hidden=!!data?.testOnly&&b.dataset.view!=='test'
@@ -2278,7 +2339,7 @@ function view(){
  $('movesTab').hidden=!!data?.testOnly
  $('tabs').hidden=!data||!online||!!data?.testOnly
  updateTest()
- $('how').hidden=installed||navigator.standalone===true||matchMedia('(display-mode: standalone)').matches
+ $('how').hidden=!!moveTarget||installed||navigator.standalone===true||matchMedia('(display-mode: standalone)').matches
 }
 for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>{location.hash=b.dataset.view;view();window.scrollTo(0,0)}
 window.addEventListener('hashchange',view)
@@ -2352,8 +2413,8 @@ function render(){
  toggle(b,g);s.append(d,b);$('list').append(s)
  }
 }
-async function request(path='status',body,tab){
- if(busy){if(path!=='status')setTimeout(()=>request(path,body,tab),120);return}
+async function request(path='status',body){
+ if(busy){if(path!=='status')return new Promise(resolve=>setTimeout(()=>resolve(request(path,body)),120));return}
  busy=true
  try{
  const r=await fetch('/control/'+path,{method:'POST',body,headers:{'X-Vanooo':'control'},signal:AbortSignal.timeout(6500)})
@@ -2377,15 +2438,17 @@ async function request(path='status',body,tab){
  $('wa').hidden=!code
  $('pair').disabled=!!code
  $('pair').textContent=code?'Waiting for WhatsApp…':d.pending?'Start again':'Continue with WhatsApp'
- if(code)$('wa').href='https://wa.me/__PRIVATE_BUSINESS_NUMBER__?text='+encodeURIComponent('AI LINK '+code)
+ if(code)$('wa').href=(/iPhone|iPad|iPod/i.test(navigator.userAgent)?'whatsapp://send?phone=__PRIVATE_BUSINESS_NUMBER__&text=':'https://wa.me/__PRIVATE_BUSINESS_NUMBER__?text=')+encodeURIComponent('AI LINK '+code)
  else $('wa').removeAttribute('href')
- if(d.code&&tab&&!tab.closed){tab.opener=null;tab.location.replace($('wa').href);tab=null}
- if(d.code&&!tab&&$('wa').hidden===false)$('wa').textContent='Open WhatsApp'
+ $('pair').hidden=!!code
+ $('waHelp').hidden=!code
+ if(code)$('wa').textContent='Open WhatsApp to sign in'
+ if(d.code&&code)$('wa').focus()
  return
  }
  if(!r.ok){$('error').textContent=r.status===429?'Too many pairing requests. Please try again in five minutes.':r.status===409?'Chat changed. Check again before resuming.':r.status===400?'Use a full UK or +international customer number.':'Action refused. Check your access.';return}
  sessionStorage.removeItem('pair');sessionStorage.removeItem('testPair');$('testCode').textContent=''
- $('wa').removeAttribute('href')
+ $('wa').removeAttribute('href');$('waHelp').hidden=true;$('copyPair').textContent='Copy sign-in message'
  $('dashboard').hidden=$('logout').hidden=false;$('login').hidden=true
  if(!online||path!=='status')$('error').textContent=''
  if(data&&data.actor!==d.actor)forgetTest()
@@ -2415,7 +2478,7 @@ async function request(path='status',body,tab){
  last=top;render()
  }catch{
  offline()
- }finally{if(tab&&!tab.closed)tab.close();busy=false}
+ }finally{busy=false}
 }
 $('q').oninput=()=>{found='';$('error').textContent='';render()}
 $('filter').onchange=render
@@ -2425,10 +2488,17 @@ $('logout').onclick=()=>request('logout')
 $('pair').onclick=async()=>{
  if($('pair').disabled)return
  $('pair').disabled=true
- const tab=window.open('about:blank','_blank')
- await request('pair',undefined,tab)
+ $('pair').textContent='Preparing WhatsApp…'
+ await request('pair')
+ $('pair').textContent='Continue with WhatsApp'
  if(!sessionStorage.getItem('pair'))$('pair').disabled=false
 }
+$('copyPair').onclick=async()=>{
+ const code=sessionStorage.getItem('pair')
+ if(!code)return
+ try{await navigator.clipboard.writeText('AI LINK '+code);$('copyPair').textContent='Copied · Send to company WhatsApp'}catch{prompt('Copy your sign-in message','AI LINK '+code)}
+}
+window.addEventListener('pageshow',event=>{if(event.persisted)request()})
 document.onvisibilitychange=()=>{if(!document.hidden)request()}
 request();setInterval(()=>{if(!document.hidden)request()},4000)
 </script></html>
