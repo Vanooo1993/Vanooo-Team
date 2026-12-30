@@ -55,20 +55,26 @@ let data,hub,driver,editing,seq=0
 const pounds=p=>'£'+(p/100).toFixed(2),stamp=t=>new Date(t).toLocaleString('en-GB',{timeZone:'Europe/London',dateStyle:'short',timeStyle:'short'})
 const option=(p,t,v)=>{const o=add(p,'option',t);o.value=v}
 const showJob=j=>j.day+' · '+j.name+' · '+j.van
+function caseJobs(){
+ const van=location.hash==='#customers'&&$('vanPicker').dataset.driver
+ return van?data.jobs.filter(j=>j.van===van):data.jobs
+}
 function openCase(r){
  const f=$('case21'),e=f.elements
  editing=r;f.reset();f.hidden=false
  $('title21').textContent=r?'Update customer':'New customer'
  e.stage.replaceChildren();hub.stages.forEach(s=>option(e.stage,s,s))
  e.job.replaceChildren();option(e.job,'No linked move','')
- data.jobs.forEach(j=>option(e.job,showJob(j),j.id))
+ caseJobs().forEach(j=>option(e.job,showJob(j),j.id))
  if(r)for(const k of ['name','phone','date','inventory','media','quote','stage','job'])e[k].value=r[k]||''
  f.scrollIntoView({block:'center'})
 }
 function renderCases(){
  const p=$('cards21'),q=$('query21').value.toLowerCase()
- p.replaceChildren();$('count21').textContent='· '+hub.cases.length
- for(const r of hub.cases.sort((a,b)=>b.at-a.at)){
+ const ids=location.hash==='#customers'&&$('vanPicker').dataset.driver?new Set(caseJobs().map(j=>j.id)):null
+ const cases=ids?hub.cases.filter(r=>ids.has(r.job)):hub.cases
+ p.replaceChildren();$('count21').textContent='· '+cases.length
+ for(const r of cases.sort((a,b)=>b.at-a.at)){
  if(![r.name,r.phone,r.stage,r.date].join(' ').toLowerCase().includes(q))continue
  const a=add(p,'article')
  add(a,'strong',r.name+' · '+r.stage)
@@ -85,7 +91,7 @@ function renderCases(){
 }
 function drivers(){
  const p=$('driver21');p.replaceChildren()
- for(const j of data.jobs.filter(j=>j.day===data.day&&(!driver||driver===j.driver)).sort((a,b)=>a.start.localeCompare(b.start))){
+ for(const j of data.jobs.filter(j=>j.van===$('vanPicker').dataset.current&&j.day===data.day&&(!driver||driver===j.driver)).sort((a,b)=>a.start.localeCompare(b.start))){
  const w=data.work.find(w=>w.id===j.id),a=add(p,'article')
  const last=hub.history.find(h=>h.ref===j.id&&h.kind.startsWith('Driver • ')),i=last?hub.steps.indexOf(last.kind.slice(9))+1:0
  add(a,'strong',j.start+' · '+j.name+' · '+j.driver+' · '+j.van)
@@ -184,7 +190,12 @@ function calendarView(){
  }
  add(p,'p',hub.calendar?.fresh?'Busy times updated '+stamp(hub.calendar.at):'No fresh sync. Check both calendars in Google.','alert')
 }
-window.addEventListener('teamRefresh',e=>driver=e.detail.driver)
+window.addEventListener('hashchange',()=>{if(data&&hub)renderCases()})
+window.addEventListener('vanChanged',()=>{if(data&&hub)drivers()})
+window.addEventListener('teamRefresh',e=>{
+ driver=e.detail.driver
+ if(data&&hub)drivers()
+})
 window.addEventListener('teamClear',()=>{seq++;$('hub').hidden=true;location.replace('/control/')})
 window.addEventListener('opsReady',async e=>{
  const n=++seq

@@ -82,11 +82,14 @@ function plan(){
 function ledger(){
  const p=$('ledger'),q=$('findJob').value.toLowerCase(),filter=$('showJob').value
  p.replaceChildren()
- const map=new Map(current.work.map(w=>[w.id,w]))
- const jobs=new Map(current.jobs.map(j=>[j.id,j]))
- for(const w of current.work)if(!jobs.has(w.id))jobs.set(w.id,w)
- const sum=k=>current.work.reduce((n,w)=>n+w[k],0)
- $('money').textContent='Paid '+gb(sum('paid'))+' · Outstanding '+gb(sum('total')-sum('paid'))+' · '+current.work.filter(w=>w.done).length+' completed'
+ const van=location.hash==='#payments'&&$('vanPicker').dataset.driver
+ const records=current.work.filter(w=>!van||w.van===van)
+ const trips=current.jobs.filter(j=>!van||j.van===van)
+ const map=new Map(records.map(w=>[w.id,w]))
+ const jobs=new Map(trips.map(j=>[j.id,j]))
+ for(const w of records)if(!jobs.has(w.id))jobs.set(w.id,w)
+ const sum=k=>records.reduce((n,w)=>n+w[k],0)
+ $('money').textContent='Paid '+gb(sum('paid'))+' · Outstanding '+gb(sum('total')-sum('paid'))+' · '+records.filter(w=>w.done).length+' completed'
  for(const j of jobs.values()){
  const w=map.get(j.id)||{},label=[j.day,j.name,j.van,w.invoice].filter(Boolean).join(' · ')
  if(!label.toLowerCase().includes(q)||filter==='Outstanding'&&!(w.total>w.paid)||filter==='Completed'&&!w.done||filter==='Awaiting signature'&&w.signed)continue
@@ -161,6 +164,7 @@ async function load(){
 }
 window.addEventListener('teamClear',clear)
 window.addEventListener('calendarReady',plan)
+window.addEventListener('hashchange',()=>{if(current)ledger()})
 window.addEventListener('teamRefresh',load)
 window.addEventListener('DOMContentLoaded',()=>{
  $('planDay').onchange=plan

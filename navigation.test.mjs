@@ -161,3 +161,26 @@ test('Move questions require confirmation and never retry after an ambiguous sen
  await Promise.all([ask(),ask()])
  assert.equal(calls,1)
 })
+
+test('Driver and upcoming switches separate van routes without changing the source or calendar links',()=>{
+ const html=read('moves.html')
+ const buttons=['Transit','Luton'].map(van=>({dataset:{van},setAttribute(k,v){this[k]=v},querySelector(){return this}}))
+ const picker={dataset:{},querySelectorAll:()=>buttons}
+ const input={dataset:{}}
+ const choose=new Function('$','localStorage','draw','window','Event',html.slice(html.indexOf('const selectedVan='),html.indexOf('function draw(d)'))+';return chooseVan')(
+  id=>id==='vanPicker'?picker:input,{getItem:()=>null},()=>{},{dispatchEvent(){}},Event)
+ const d={day:'today',driver:'X',jobs:[
+  {van:'Transit',driver:'X',day:'today',start:'09:00'},
+  {van:'Luton',driver:'Y',day:'today',start:'08:30'},
+  {van:'Luton',driver:'X',day:'later'}]}
+ assert.deepEqual(choose(d,'upcoming'),[d.jobs[0]])
+ buttons[1].onclick()
+ assert.deepEqual(choose(d,'upcoming'),d.jobs.slice(1))
+ assert.equal(buttons[1]['aria-pressed'],'true')
+ assert.deepEqual(choose(d,'driver'),[d.jobs[0]])
+ buttons[1].onclick()
+ assert.deepEqual(choose(d,'driver'),[])
+ assert.deepEqual(choose({...d,driver:''},'driver'),[d.jobs[1]])
+ assert.equal(d.jobs.length,3)
+ assert.ok(html.includes("if(!$('vanPicker').hidden)d.jobs=chooseVan"))
+})

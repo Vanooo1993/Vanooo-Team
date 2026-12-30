@@ -12,7 +12,7 @@ export function number(input){
  return /^[1-9]\d{7,14}$/.test(n)?n:''
 }
 export const trustedSeconds=365*86400
-export function commandService({db,run,get,tx,claim,change,status,owner,secret,hash,team={}}){
+export function commandService({db,run,get,tx,claim,change,status,owner,secret,hash,team={},rememberContact}){
  const business='__PRIVATE_BUSINESS_NUMBER__'
  const key=n=>createHmac('sha256',secret||'unconfigured').update('wa-control-v1/'+n).digest('hex')
  db.exec(`CREATE TABLE IF NOT EXISTS operators (k TEXT PRIMARY KEY,tail TEXT,added INTEGER);
@@ -60,6 +60,7 @@ export function commandService({db,run,get,tx,claim,change,status,owner,secret,h
   run("INSERT OR IGNORE INTO gates VALUES (?,0,0,0,'No individual pause')",k)
   const clean=typeof name==='string'?name.replace(/[\p{Cc}\p{Cf}]/gu,'').trim().slice(0,70):''
   run("INSERT INTO directory VALUES(?,?,?) ON CONFLICT(k) DO UPDATE SET seen=excluded.seen,name=coalesce(nullif(excluded.name,''),directory.name) WHERE excluded.seen>=directory.seen",k,clean,seen)
+  if(!clean)rememberContact?.(n,k)
   return k
  }
  const ownerBrowser=k=>!!get('SELECT k FROM ownersessions WHERE k=?',k)

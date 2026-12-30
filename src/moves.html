@@ -8,6 +8,11 @@ header{align-items:center;padding:calc(12px + env(safe-area-inset-top)) max(16px
 #guideText{display:block;margin:0 0 8px}#guide{margin:10px 0 16px}
 #driverRoute article{border-left:4px solid #6637b8;background:#f5f1ff;box-shadow:none}
 #driverRoute details{border:1px solid #e4d9fc}
+#vanPicker:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 16px}
+#vanPicker button{margin:0;display:grid;justify-items:center;gap:3px;padding:12px 4px;border-radius:16px;background:white;color:#4a3276;border:2px solid #ddd5ef;font-size:16px;font-weight:750}
+#vanPicker button[aria-pressed=true]{background:#52259a;color:white;border-color:#52259a;box-shadow:0 3px 9px #30107826}
+#vanPicker span{font-size:13px;font-weight:500}
+#vanPicker svg{width:48px;height:32px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round}
 #jobs h2{margin:16px 0 10px}
 #tools details>summary{line-height:1.4}
 #quick22{flex-wrap:wrap}
@@ -15,6 +20,10 @@ header{align-items:center;padding:calc(12px + env(safe-area-inset-top)) max(16px
 <header><b>VANOOO &nbsp; / &nbsp; Move day</b><a id="back" href="/control/">Team app</a></header>
 <main><div id="note" role="status"></div><section id="guest" hidden><h1>Track your van</h1><article id="location">Checking for a driver update…</article><small>Approximate location only. Keep this link private. A map opens with OpenStreetMap when you select it.</small></section>
 <section id="staff" hidden><h1 id="moveHeading">Moves</h1>
+<div id="vanPicker" role="group" aria-label="Choose a van" hidden>
+<button type="button" data-van="Transit"><svg viewBox="0 0 48 32" aria-hidden="true"><path d="M6 24H3V8Q3 5 7 5H29L39 16L44 18V24H41M33 24H15M26 6V16H39M26 16V23"/><circle cx="11" cy="24" r="4"/><circle cx="37" cy="24" r="4"/></svg>Vanooo<span></span></button>
+<button type="button" data-van="Luton"><svg viewBox="0 0 48 32" aria-hidden="true"><path d="M7 24H3V3H36Q42 3 42 9H29V24H15M29 11H39L45 19V24H42M29 24H34M33 12V18H44"/><circle cx="11" cy="24" r="4"/><circle cx="38" cy="24" r="4"/></svg>Dr. Vanooo<span></span></button>
+</div>
 <div id="driverRoute" hidden></div>
 <div id="guide"><span id="guideText">Manage bookings, customers and availability here.</span> <button id="openMove">Open a copied calendar link</button></div>
 <article hidden id="ratings"><button onclick="returnFromJob()">← Back</button><h2>Review Vanooo on Google</h2><p>Scan with your camera to leave a review. Thank you!</p><img alt="Google review QR code" src="data:image/png;base64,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"><a href="https://g.page/r/CZMjwJpdzx-xEBE/review">Leave a Google review</a><button id="shareReview">Share link</button><button onclick="returnFromJob()">← Back</button></article>
@@ -105,15 +114,54 @@ function returnFromJob(){
  location.hash=previousPage?.hash||'#upcoming'
  previousPage=previousPage?.parent||null
 }
+function checkAlerts(jobs){
+ for(const j of jobs){
+  if(!j.active||!j.eta||!j.fix)continue
+  const mins=Math.ceil((j.eta-Date.now())/60000)
+  for(const n of [30,3]){
+   if(j.notices[n]||mins>n||mins<n-(n===30?2:1))continue
+    const key=j.id+'-'+n
+    if(!reminded.has(key)){
+     reminded.add(key)
+     note(j.driver+' · '+n+' minute arrival notice due. Check the driver ETA and customer chat.')
+     if('Notification' in window&&Notification.permission==='granted'){try{new Notification('Vanooo • '+n+' minute arrival notice due',{body:'Review the current ETA in Driver before sending.',tag:key})}catch{}}
+    }
+  }
+ }
+}
+const selectedVan={}
+function vanJobs(jobs,section,day,driver){
+ return section==='driver'?jobs.filter(j=>j.day===day&&(!driver||j.driver===driver)).sort((a,b)=>a.start.localeCompare(b.start)):jobs
+}
+function chooseVan(d,section){
+ const allJobs=d.jobs,picker=$('vanPicker'),jobs=vanJobs(d.jobs,section,d.day,d.driver)
+ const van=selectedVan[section]||(jobs.some(j=>j.van==='Luton')&&!jobs.some(j=>j.van==='Transit')?'Luton':'Transit')
+ picker.dataset.current=van
+ for(const b of picker.querySelectorAll('button')){
+  const value=b.dataset.van,count=jobs.filter(j=>j.van===value).length
+  b.setAttribute('aria-pressed',String(van===value))
+  b.querySelector('span').textContent=value+' · '+count+(count===1?' job':' jobs')
+  b.onclick=()=>{
+   selectedVan[section]=value
+   draw({...d,jobs:allJobs})
+   window.dispatchEvent(new Event('vanChanged'))
+  }
+ }
+ if(section==='driver'){
+  picker.dataset.driver=van
+  for(const id of ['m3','m30']){
+   const a=$(id),key='quick20'+id
+   if(a.dataset.van===van)continue
+   a.dataset.van=van
+   a.value=localStorage.getItem(key+van)??localStorage.getItem(key)??a.defaultValue
+   a.oninput=()=>localStorage.setItem(key+van,a.value)
+  }
+ }
+ return jobs.filter(j=>j.van===van)
+}
 function draw(d){
  $('staff').hidden=false;$('form').elements.day.min=d.day
  const root=$('jobs'),fleet=$('fleet');root.replaceChildren();fleet.replaceChildren()
- add(fleet,'h2','Drivers today')
- for(const name of ['__PRIVATE_LABEL_1__','__PRIVATE_LABEL_0__']){
- const j=d.jobs.find(j=>j.driver===name&&j.active)
- const c=add(fleet,'article');add(c,'strong',name+(j?' · '+j.van:' · Offline'))
- if(j)map(c,j.fix,j.id)
- }
  const review=location.hash==='#review',focus=location.hash.match(/^#(inventory|quote)-([a-f0-9-]{36}|[a-f0-9]{48})$/)
  const driver=location.hash==='#driver'
  const upcoming=location.hash==='#upcoming'||!!focus||review
@@ -130,13 +178,20 @@ function draw(d){
  $('driverTools').hidden=$('driverRoute').hidden=!driver
  $('guide').hidden=review||!!focus
  $('guideText').textContent=driver?'Today’s jobs, directions, signatures and arrival updates. Keep this page open while sharing GPS.':upcoming?'Open a checklist or quotation, collect a signature or check a booking. For today’s route and GPS, use Driver.':'Manage bookings, customers and availability. Find scheduled jobs in Upcoming moves.'
+ $('vanPicker').hidden=!!focus||review||section==='moves'
+ if(!$('vanPicker').hidden)d.jobs=chooseVan(d,section)
  if(review)return
  if(focus){
   button(root,'← Back',returnFromJob)
   d.jobs=d.jobs.filter(j=>(j.requestId||j.id)===focus[2])
   if(!d.jobs.length){add(root,'p','No upcoming move matches this link. Check the date or ask the team.');return}
  }else if(driver){
-  d.jobs=d.jobs.filter(j=>j.day===d.day&&(!d.driver||j.driver===d.driver)).sort((a,b)=>a.start.localeCompare(b.start))
+  for(const name of new Set(d.jobs.map(j=>j.driver))){
+   const j=d.jobs.find(j=>j.driver===name&&j.active)
+   const card=add(fleet,'article')
+   add(card,'strong',name+(j?' · '+j.van:' · Offline'))
+   if(j)map(card,j.fix,j.id)
+  }
   add(root,'h2','Today’s jobs · '+d.jobs.length)
   button(root,'Jobs & payments',()=>{location.hash='payments'})
   button(root,'Customer files',()=>{location.hash='customers'})
@@ -256,12 +311,6 @@ function draw(d){
  if(sent){if(driver)add(c,'small',n+' min · recorded by '+sent.by+' at '+time(sent.at));continue}
  if(!j.active||!j.eta||!j.fix||mins>n||mins<1)continue
  if(mins<n-(n===30?2:1)){if(driver)add(c,'small',n+' min notice missed. Check with the driver.');continue}
- const key=j.id+'-'+n
- if(!reminded.has(key)){
-  reminded.add(key)
-  note(j.driver+' · '+n+' minute arrival notice due. Check the driver ETA and customer chat.')
-  if('Notification' in window&&Notification.permission==='granted'){try{new Notification('Vanooo • '+n+' minute arrival notice due',{body:'Review the current ETA in Driver before sending.',tag:key})}catch{}}
- }
  if(!driver)continue
  add(c,'p',n+' min notice due · check the chat and ETA before sending.','alert')
  wa(c,j,'Review '+n+' min WhatsApp',$('m'+n).value)
@@ -292,6 +341,7 @@ async function refresh(){
  const badge=$('badge')
  if(badge){badge.hidden=!d.pending;badge.textContent=d.pending||''}
  if(!d.jobs.some(j=>j.mine))halt();for(const id of links.keys())if(!d.jobs.some(j=>j.id===id&&j.mine))links.delete(id)
+ checkAlerts(d.jobs)
  draw({...d})
  if(restoreY!==null){const y=restoreY;restoreY=null;requestAnimationFrame(()=>window.scrollTo(0,y))}
  window.dispatchEvent(new CustomEvent('teamRefresh',{detail:d}))
@@ -302,7 +352,7 @@ async function refresh(){
 }
 if(guest){$('back').hidden=true;$('guest').hidden=false;}
 else{
- for(const id of ['m3','m30']){const a=$(id);a.value=localStorage.getItem('quick20'+id)||a.value;a.oninput=()=>localStorage.setItem('quick20'+id,a.value)}
+
  $('notify').onclick=async()=>{try{note(await Notification.requestPermission()==='granted'?'Move alerts enabled while this page is active.':'Use the on-screen alerts.')}catch{note('Use the on-screen alerts on this device.')}}
  $('form').onsubmit=async e=>{e.preventDefault();const x=Object.fromEntries(new FormData(e.target));x.phone=x.phone.replace(/[ ()-]/g,'');try{await api({...x,action:'book'});e.target.reset();$('create').open=false;note('Saved in Team. Open Calendar below to add the events.');await refresh()}catch(err){note(err.message)}}
 }
@@ -355,8 +405,11 @@ if(!guest){
     back.className='toDriver';back.textContent='← Back to Driver';back.onclick=()=>{location.hash='driver'}
     section.querySelector('summary').after(back)
    }
+   const van=$('vanPicker').dataset.driver
+   section.querySelector('.toDriver').textContent='← Back to Driver'+(van?' · '+van:'')
    requestAnimationFrame(()=>section.scrollIntoView())
   }
+  for(const btn of document.querySelectorAll('.toDriver'))btn.hidden=!id
   if(!/^#(?:inventory-|review)/.test(location.hash))previousPage=null
  }
  window.addEventListener('hashchange',()=>{openSection();refresh()})
