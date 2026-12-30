@@ -95,7 +95,7 @@ export function approvals(db,c,sync){
   return send(200,{ok:true})
  }
  if(x.action==='writerSetup'&&u.admin&&c.APP_SECRET)return send(200,{code:readFileSync(new URL('./writer.gs',import.meta.url),'utf8').replace('WRITER_KEY',key)})
- if(x.action==='writerHealth')return send(200,{connected:connected()})
+ if(x.action==='writerHealth')return send(200,{connected:connected(),removalConnected:removalOnline()})
  if(x.action==='writerUpdate'&&u.admin){
   const code=readFileSync(new URL('./writer.gs',import.meta.url),'utf8')
   return send(200,{code:code.slice(code.indexOf('function approvedMoves(){'))})

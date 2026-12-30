@@ -4,7 +4,7 @@ import {period,updateDue} from './timing.js'
 import {createHash} from 'node:crypto'
 import {dayAt} from './dates.js'
 import {build} from './booking.js'
-import {amounts} from './requests.js'
+import {amounts,bookingResolved} from './requests.js'
 import {deposit} from './deposit.js'
 import {post} from './meta.js'
 import {journey} from './engine.js'
@@ -220,7 +220,7 @@ export function bookingChat(db,c,confirm){
    if(x.action==='quickPreview')return send(200,{proof,summary})
    if(x.action!=='quickApprove'||x.approve!==true||x.proof!==proof)throw Error('Availability changed. Check again.')
    const saved=desk.update(x,(row,rows)=>{
-    if(rows.some(a=>a.quick&&a.stage!=='Closed'&&!db.prepare("SELECT id FROM trips WHERE json_extract(details,'$.requestId')=?").get(a.id)))throw Error('Finish the current WhatsApp request first.')
+    if(rows.some(a=>a.quick&&a.stage!=='Closed'&&!bookingResolved(db,a.id)))throw Error('Finish the current WhatsApp request first.')
     row.quick={...plan,by:u.name,delivery:'Check WhatsApp'}
     row.tier=plan.tier;row.quoteId=x.quoteId;row.quoteRev=x.quoteRev
    })
