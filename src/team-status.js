@@ -34,6 +34,10 @@ export function confirmationReceipt(db,phone,mid,status){
  WHERE json_extract(details,'$.questions.mid')=? AND json_extract(details,'$.phone')=?
  AND json_extract(details,'$.questions.status') NOT IN ('read','failed')
  AND (json_extract(details,'$.questions.status')!='delivered' OR ?='read')`).run(status,mid,phone,status)
+ db.prepare(`UPDATE trips SET notices=json_set(notices,'$.answers.tip.status',?)
+ WHERE json_extract(notices,'$.answers.tip.mid')=? AND json_extract(details,'$.phone')=?
+ AND json_extract(notices,'$.answers.tip.status') NOT IN ('read','failed')
+ AND (json_extract(notices,'$.answers.tip.status')!='delivered' OR ?='read')`).run(status,mid,phone,status)
  const text={sent:'Confirmation sent',read:'Confirmation read',delivered:'Confirmation delivered',failed:'Confirmation failed · check WhatsApp'}
  db.prepare(`UPDATE trips SET details=json_set(details,'$.confirmation',?,'$.confirmationStatus',?)
  WHERE json_extract(details,'$.confirmationMid')=? AND json_extract(details,'$.phone')=?

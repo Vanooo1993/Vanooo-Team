@@ -20,6 +20,7 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
  const diagnostics=staffDelivery(clock)
  // Recover the last missed handoff, without sending a reply or booking anything.
  if(gate?.inbox?.bookings&&c.APP_SECRET)try{gate.inbox.bookings.recover(memory(dir,c).load())}catch{}
+ if(gate?.inbox?.recoverAnswers&&c.APP_SECRET)try{gate.inbox.recoverAnswers(memory(dir,c).load())}catch{}
  const limited=()=>{
   const cutoff=clock()-3600000
   recent=recent.filter(t=>t>cutoff)
@@ -122,7 +123,7 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
  answer='command'
  if(Date.now()/1000-Number(m.timestamp)>200){state='stale';mark('stale');return}
  let text,updated
- const direct=to===owner&&!image&&allowed()&&await gate?.inbox?.bookingChat?.incoming(body,allowed,ref)
+ const direct=to===owner&&!image&&allowed()&&(gate?.inbox?.recordAnswers?.({body,ref,at:Number(m.timestamp)*1000,replyTo:m.context?.id})||await gate?.inbox?.bookingChat?.incoming(body,allowed,ref))
  if(direct===true){state='accepted';mark('accepted');return}
  if(direct)text=direct
  else if(/^reset$/i.test(body)){

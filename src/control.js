@@ -1,4 +1,5 @@
 import {calendarBridge} from './calendar-bridge.js'
+import {answerReviews,recordAnswers,recoverAnswers} from './move-answers.js'
 import {serviceStatus,confirmationReceipt} from './team-status.js'
 import {verifiedTemplate} from './call-intake.js'
 import {callDesk,callReceiver,callBytes} from './call-desk.js'
@@ -130,6 +131,9 @@ export function controls(c,root=tmpdir()){
   const ticket=permit(last.stamp/1000,owner)
   return ticket&&[ticket,last.stamp]
  }
+ inbox.recordAnswers=m=>recordAnswers(db,{...m,phone:owner})
+ inbox.recoverAnswers=saved=>recoverAnswers(db,owner,saved)
+ inbox.answerReviews=()=>answerReviews(db,inbox.windowTicket)
  inbox.schedule=schedule(db,sync)
  if(c.APP_SECRET)inbox.bookings=requests({db,tx,owner,store:memory(dir,c,'booking-requests')})
  const trips=moves(db,review.access,{...c,sync,writer,inbox,botStatus:()=>liveBot?.status(),reserve:()=>liveBot?.reserveTest(),backup:()=>({...copies?.status(),persistent})})
@@ -315,7 +319,7 @@ export function controls(c,root=tmpdir()){
  }
  const services=viewer?.admin?serviceStatus(c,sync,writer,db,copies):undefined
  const jobRates=viewer?.admin?{fuel:0.50,wage:8,whole:[20],extra:[10,15,20]}:undefined
- send(200,{...status(),jobRates,services,calls,customer,bookings,bookingNotices,pricing:queue.list(key),reviews:review.list(key),quoteReady:!c.quoteToken||!!c.quoteToken(),named:!!viewer,actor,staff:staff(),chats,found,shared:sharedEnabled(),canRestart:ownerBrowser(key),events:db.prepare('SELECT id,at,action FROM events ORDER BY id DESC LIMIT 6').all(),delivery:bot.status(),answer:bot.details().answer})
+ send(200,{...status(),jobRates,services,calls,customer,bookings,bookingNotices,moveAnswers:viewer?inbox.answerReviews():[],pricing:queue.list(key),reviews:review.list(key),quoteReady:!c.quoteToken||!!c.quoteToken(),named:!!viewer,actor,staff:staff(),chats,found,shared:sharedEnabled(),canRestart:ownerBrowser(key),events:db.prepare('SELECT id,at,action FROM events ORDER BY id DESC LIMIT 6').all(),delivery:bot.status(),answer:bot.details().answer})
  }
  const testStatus=()=>{
   const staff=Object.keys(c.team||{}).filter(n=>isTester(n)&&n!==owner)

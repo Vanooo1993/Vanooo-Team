@@ -940,3 +940,81 @@ test('Recorder to transcription, missing detail, simulated inbound greeting and 
  assert.match(f.sent[0].text.body,/delivery postcode/)
  assert.equal(desk.list()[0].stage,'Continued on WhatsApp')
 })
+
+import {answerReviews,recordAnswers,recoverAnswers,approveAnswers,packingTip} from './src/move-answers.js'
+import {dayAt} from './src/dates.js'
+function confirmedFixture(t,initial=true){
+ const f=fixture(t)
+ const add=id=>{
+  const j={day:date,phone:sender,invoice:'demo',name:'Example',requestId:id,questions:{at:f.cfg.now-1000,mid:'questions-'+id,status:'read'}}
+  f.db.prepare("INSERT INTO trips VALUES(?,?,?,0,'{}')").run(id,date,JSON.stringify(j))
+  f.db.prepare('INSERT INTO work VALUES(?,1,?)').run(id,JSON.stringify({...j,done:false}))
+ }
+ if(initial)add('one')
+ return {...f,add}
+}
+test('Confirmed customer answers create a review and only the latest approval sends one packing tip',async t=>{
+ const f=confirmedFixture(t,false)
+ await f.enable()
+ await f.inbound('I need a removal quote NR1 1AA to CB1 2AB')
+ const state=f.store.load()
+ f.add('one')
+ state.rows[0].bookings=[{id:'one',plan:{invoice:'demo',day:date,phone:sender},stage:'Awaiting deposit',at:f.cfg.now}]
+ f.store.save(state)
+ await f.inbound('We already have the keys.')
+ const list=()=>answerReviews(f.db,f.desk.windowTicket)
+ assert.match(f.sent.at(-1).text.body,/passed your answers/)
+ const a=list()[0]
+ assert.equal(a.canSend,true)
+ assert.equal(a.answers.length,1)
+ const sent=[]
+ const approve=r=>approveAnswers(f.db,{...r,approved:true},{name:'Example'},f.desk.windowTicket,(phone,text)=>{sent.push({phone,text});return 'tip-mid'})
+ await f.inbound('We must be out by noon. No valuables.')
+ await assert.rejects(approve(a))
+ assert.equal(sent.length,0)
+ const b=list()[0]
+ assert.equal(b.answers.length,2)
+ assert.equal((await Promise.allSettled([approve(b),approve(b)])).filter(x=>x.status==='fulfilled').length,1)
+ assert.deepEqual(sent,[{phone:sender,text:packingTip}])
+ assert.match(packingTip,/kitchen boxes red.*Bedroom 1 boxes blue.*door frame/)
+ assert.equal(list().length,0)
+ confirmationReceipt(f.db,other,'tip-mid','failed')
+ assert.equal(list().length,0)
+ confirmationReceipt(f.db,sender,'tip-mid','failed')
+ assert.equal(list()[0].status,'failed')
+ await assert.rejects(approve(list()[0]))
+ assert.equal(sent.length,1)
+})
+test('Private reply recovery needs a matching handoff and never sends or repeats on restart',t=>{
+ const f=confirmedFixture(t),at=Date.now()
+ const saved={t:at,history:[{receivedUK:dayAt(at/1000),body:'Yes we have the keys and no valuables',sent:'Our team will need to check that before confirming anything.'}]}
+ recoverAnswers(f.db,other,saved)
+ assert.equal(answerReviews(f.db).length,0)
+ recoverAnswers(f.db,sender,saved)
+ recoverAnswers(f.db,sender,saved)
+ const a=answerReviews(f.db)
+ assert.equal(a.length,1)
+ assert.equal(a[0].recovered,true)
+ assert.equal(a[0].canSend,false)
+ assert.equal(a[0].answers.length,1)
+ assert.equal(f.sent.length,0)
+})
+test('Ambiguous bookings, stale windows, opt-outs and uncertain sends fail closed',async t=>{
+ const f=confirmedFixture(t),at=Date.now(),ticket=()=>true
+ f.add('two')
+ const input={phone:sender,at,ref:'test',body:'No valuables'}
+ assert.equal(recordAnswers(f.db,input),undefined)
+ assert.equal(recordAnswers(f.db,{...input,replyTo:'questions-two',body:'Stop messaging me about the keys'}),undefined)
+ recordAnswers(f.db,{...input,replyTo:'questions-two'})
+ const a=answerReviews(f.db,ticket)[0]
+ assert.equal(a.id,'two')
+ assert.equal(answerReviews(f.db,ticket,at+86400000)[0].canSend,false)
+ const x={...a,approved:true},u={name:'Example'}
+ let calls=0
+ const fail=()=>{calls++;throw Error()}
+ await assert.rejects(approveAnswers(f.db,x,u,()=>false,fail))
+ await approveAnswers(f.db,x,u,ticket,fail)
+ assert.equal(answerReviews(f.db,ticket)[0].status,'unconfirmed')
+ await assert.rejects(approveAnswers(f.db,x,u,ticket,fail))
+ assert.equal(calls,1)
+})
