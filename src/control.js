@@ -19,7 +19,7 @@ import {quotationServices} from './quotation.js'
 import {reviews} from './review.js'
 import {commandService,number,trustedSeconds} from './commands.js'
 import {DatabaseSync} from 'node:sqlite'
-import {createHash,randomBytes} from 'node:crypto'
+import {createHash,randomBytes,randomInt} from 'node:crypto'
 import {mkdirSync,readFileSync,statSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -142,7 +142,7 @@ export function controls(c,root=tmpdir()){
    UNION SELECT json_extract(data,'$.phone') FROM leads
    UNION SELECT json_extract(data,'$.phone') FROM work`).all())match(row.phone)
  }
- const {track,staff,command,role,isTester:isTeamTester,scope,ownerBrowser,sharedEnabled,approveStaffDevice,canApproveStaff}=commandService({rememberContact,db,run,get,tx,claim,change,status,owner,secret:c.APP_SECRET,hash,team:c.team})
+ const {track,staff,command,role,isTester:isTeamTester,scope,ownerBrowser,sharedEnabled,approveStaffDevice,canApproveStaff,waitingStaff,deviceProof}=commandService({rememberContact,db,run,get,tx,claim,change,status,owner,secret:c.APP_SECRET,hash,team:c.team})
  // A guest can receive private test replies only. Never enrol them as an operator.
  const guests=new Set(Object.keys(process.env)
   .filter(k=>/^WA_GUEST_TEST_NUMBER(?:_[1-9]\d*)?$/.test(k))
@@ -234,13 +234,14 @@ export function controls(c,root=tmpdir()){
  const now=Date.now()
  if(path==='/control/calendar-link'&&bridge)return bridge(req,res,key,send)
  const s=get('SELECT * FROM sessions WHERE k=? AND until>?',key,now)
- if(['/control/pair','/control/testpair','/control/staffpair'].includes(path)&&!s?.approved){
- const staffPair=path==='/control/staffpair'
+ if(['/control/pair','/control/testpair','/control/staffpair','/control/staff-device'].includes(path)&&!s?.approved){
+ const shortPair=path==='/control/staff-device'
+ const staffPair=shortPair||path==='/control/staffpair'
  let requested=''
  if(staffPair){
   let input=''
   for await(const chunk of req){input+=chunk;if(input.length>60)return send(400,{})}
-  requested=number(input)
+  requested=number(input.replace(/[٠-٩۰-۹]/g,d=>String(d.charCodeAt(0)&15)))
   if(!requested)return send(400,{})
  }
  // Do not reveal whether a number belongs to staff to an unauthenticated visitor.
@@ -252,8 +253,8 @@ export function controls(c,root=tmpdir()){
  run('DELETE FROM sessions WHERE until<=?',now)
  run('DELETE FROM trusted WHERE k NOT IN (SELECT k FROM sessions)')
  if(get('SELECT count(*) AS n FROM sessions WHERE approved=0').n>=100)return send(429,{})
- const secret=randomBytes(32).toString('hex'),code=randomBytes(8).toString('hex').toUpperCase()
- run('INSERT INTO sessions VALUES (?,?,?,0)',hash(secret),hash((testOnly?'test:':staffPair?'staff:'+requested+':':'')+code),now+300000)
+ const secret=randomBytes(32).toString('hex'),code=shortPair?String(randomInt(10000000,100000000)):randomBytes(8).toString('hex').toUpperCase()
+ run('INSERT INTO sessions VALUES (?,?,?,0)',hash(secret),shortPair?deviceProof(requested,code):hash((testOnly?'test:':staffPair?'staff:'+requested+':':'')+code),now+300000)
  run('INSERT INTO trusted VALUES(?,0)',hash(secret))
  cookie(res,secret,300)
  return send(200,{code,testOnly,...(staffPair?{staffPair:true}:{})})
@@ -406,7 +407,7 @@ export function controls(c,root=tmpdir()){
  }
  const services=viewer?.admin?serviceStatus(c,sync,writer,db,copies):undefined
  const jobRates=viewer?.admin?{fuel:0.50,wage:8,whole:[20],extra:[10,15,20]}:undefined
- send(200,{...status(),jobRates,services,calls,customer,bookings,bookingNotices,moveAnswers:viewer?inbox.answerReviews():[],pricing:queue.list(key),reviews:review.list(key),quoteReady:!c.quoteToken||!!c.quoteToken(),named:!!viewer,actor,staff:staff(),chats,found,shared:sharedEnabled(),canRestart:ownerBrowser(key),canApproveStaff:canApproveStaff(key),events:db.prepare('SELECT id,at,action FROM events ORDER BY id DESC LIMIT 6').all(),delivery:bot.status(),answer:bot.details().answer})
+ send(200,{...status(),jobRates,services,calls,customer,bookings,bookingNotices,moveAnswers:viewer?inbox.answerReviews():[],pricing:queue.list(key),reviews:review.list(key),quoteReady:!c.quoteToken||!!c.quoteToken(),named:!!viewer,actor,staff:staff(),chats,found,shared:sharedEnabled(),canRestart:ownerBrowser(key),canApproveStaff:canApproveStaff(key),staffRequests:waitingStaff(key),events:db.prepare('SELECT id,at,action FROM events ORDER BY id DESC LIMIT 6').all(),delivery:bot.status(),answer:bot.details().answer})
  }
  const testStatus=()=>{
   const staff=Object.keys(c.team||{}).filter(n=>isTester(n)&&n!==owner)
