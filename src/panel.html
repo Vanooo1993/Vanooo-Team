@@ -2469,7 +2469,7 @@ function view(){
  $('menuBack').hidden=!data||!!data.testOnly||!['activity','team','test'].includes(key)
  $('brandMenu').disabled=!data||!online||!!data?.testOnly
  if($('brandMenu').disabled)$('moreTeam').close()
- $('staffApproval').hidden=!data?.canRestart
+ $('staffApproval').hidden=!data?.canApproveStaff
  $('movesTab').hidden=!!data?.testOnly
  $('tabs').hidden=!data||!online||!!data?.testOnly
  updateTest()

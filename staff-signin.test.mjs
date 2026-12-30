@@ -20,7 +20,7 @@ test('Owner-approved Syrian staff sign-in grants normal staff access without Wha
  const root=mkdtempSync(join(tmpdir(),'staff-pair-'))
  t.after(()=>rmSync(root,{recursive:true,force:true}))
  const syrian='963900000111',other='447000000112',unknown='963900000222'
- const config={APP_SECRET:randomUUID(),productionStorage:true,team:{[syrian]:'Synthetic Syrian',[other]:'Synthetic other'},VANOOO_DATA_ROOT:root,practiceAI:async()=>({record:{},reply:'Which day do you need?'})}
+ const config={APP_SECRET:randomUUID(),productionStorage:true,team:{[syrian]:'Synthetic Syrian',[other]:'__PRIVATE_LABEL_1__'},VANOOO_DATA_ROOT:root,practiceAI:async()=>({record:{},reply:'Which day do you need?'})}
  let sends=0
  const gate=controls(config)
  const bot=pilot(config,undefined,async()=>{sends++},root,gate)
@@ -33,12 +33,21 @@ test('Owner-approved Syrian staff sign-in grants normal staff access without Wha
   return {cookie:responseCookie.split(';')[0],setCookie:responseCookie,status,result}
  }
  const cmd=(body,from=owner)=>gate.command(body,{id:randomUUID(),timestamp:Date.now()/1000,from})
- const link=async(n)=>{
+ const link=async(n,explicitOwner=n===owner)=>{
   const pair=await req('pair')
-  cmd('AI LINK '+(n===owner?'OWNER ':'')+pair.result.code,n)
+  cmd('AI LINK '+(explicitOwner?'OWNER ':'')+pair.result.code,n)
   return pair.cookie
  }
- const admin=await link(owner),staff=await link(other)
+ const admin=await link(owner),staff=await link(other) // Same display name is not the owner identity.
+ // A previously signed-in owner using the standard WhatsApp link is recognised
+ // by their authenticated number, without granting the separate restart right.
+ const ordinaryOwner=await link(owner,false)
+ const ownerStatus=await req('status',ordinaryOwner)
+ assert.equal(ownerStatus.status,200)
+ assert.equal(ownerStatus.result.canApproveStaff,true)
+ assert.equal(ownerStatus.result.canRestart,false)
+ assert.equal((await req('status',admin)).result.canApproveStaff,true)
+ assert.equal((await req('status',staff)).result.canApproveStaff,false)
  const pending=await req('staffpair','','+963 900 000 111')
  assert.equal(pending.status,200)
  assert.equal(pending.result.staffPair,true)
@@ -54,12 +63,13 @@ test('Owner-approved Syrian staff sign-in grants normal staff access without Wha
  assert.equal((await req('staff-approve',admin,{...approve,code:'0000000000000000'})).status,409)
  assert.match(cmd('AI LINK OWNER '+pending.result.code),/expired or invalid/)
  assert.equal((await req('status',pending.cookie)).status,401)
- assert.equal((await req('staff-approve',admin,approve)).status,200)
+ assert.equal((await req('staff-approve',ordinaryOwner,approve)).status,200)
  const active=await req('status',pending.cookie)
  assert.equal(active.status,200)
  assert.equal(active.result.actor,'Synthetic Syrian')
  assert.equal(active.result.named,true)
  assert.equal(active.result.canRestart,false)
+ assert.equal(active.result.canApproveStaff,false)
  assert.equal(active.result.testOnly,undefined)
  assert.match(active.setCookie,/Max-Age=31536000/)
  assert.equal((await req('move-session',pending.cookie)).status,200)
@@ -67,6 +77,8 @@ test('Owner-approved Syrian staff sign-in grants normal staff access without Wha
  assert.equal((await req('customer',pending.cookie,{action:'mode',on:true,confirm:true,version:0})).status,403)
  assert.equal((await req('staff-approve',pending.cookie,approve)).status,403)
  assert.equal((await req('staff-approve',admin,approve)).status,409)
+ assert.equal((await req('logout',ordinaryOwner)).status,200)
+ assert.equal((await req('staff-approve',ordinaryOwner,approve)).status,401)
  const ai=await req('test/send',pending.cookie,'Can I move a chair?')
  assert.equal(ai.result.messages[0].sent,'Which day do you need?')
  assert.equal(sends,0)
