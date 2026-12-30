@@ -1,4 +1,5 @@
 import {capacities,spaceFor} from './load-plan.js'
+import {sendQuestions} from './driver.js'
 import {period,updateDue} from './timing.js'
 import {createHash} from 'node:crypto'
 import {dayAt} from './dates.js'
@@ -90,7 +91,7 @@ function ok(response){
  if(!response||response.status>=400)throw Error(response?.message||'Check Reviews.')
  return response
 }
-export function bookingChat(db,c,confirm,signing){
+export function bookingChat(db,c,confirm){
  const desk=c.inbox.bookings,owner=desk.owner
  const enabled=()=>c.inbox.enabled()&&!!(c.quoteToken?.()||c.WA_PILOT_TOKEN)
  async function message(body){
@@ -185,18 +186,17 @@ export function bookingChat(db,c,confirm,signing){
   const a=ok(confirm({...v,action:'preview22'},u,day,result))
   if(!current()||a.j.window!==r.quick.window)throw Error('Review the collection window.')
   const {id}=ok(confirm({...v,signature:a.signature,verified:true,action:'confirm22'},u,day,result))
-  let status=x.manualNotice?'Send confirmation manually':'Check WhatsApp',calendar='Check DocuSeal and Google in Moves'
+  let status=x.manualNotice?'Send confirmation manually':'Check WhatsApp',calendar='Check Google sync in Moves'
   try{
    if(current()&&!x.manualNotice){
     const mid=await message(a.j.message)
     status='Confirmation accepted by WhatsApp'
     db.prepare("UPDATE trips SET details=json_set(details,'$.confirmation',?,'$.confirmationMid',?) WHERE id=?").run(status,mid,id)
+    if(current()&&enabled())await sendQuestions(db,id,u.name,body=>message(body))
    }
   }catch{}
   if(x.manualNotice)try{db.prepare("UPDATE trips SET details=json_set(details,'$.confirmation',?) WHERE id=?").run(status,id)}catch{}
   try{
-   const preview=ok(await signing({id,action:'sealPreview'},u,result,current))
-   ok(await signing({id,action:'sealApprove',approve:true,hash:preview.hash},u,result,current))
    if(!current())throw Error()
    const w=ok(c.writer.action({id,action:'writerPreview'},u,result))
    ok(c.writer.action({id,action:'writerApprove',approve:true,hash:w.hash},u,result))
@@ -236,7 +236,7 @@ export function bookingChat(db,c,confirm,signing){
    const j=JSON.parse(details)
    const tomorrow=dayAt(Date.now()/1000,1)
    const hint=sent?'Collection update · '+sent:j.day===today()?'Today · verify driver ETA and 30-minute notices':j.day===tomorrow?(updateDue(j)?'Tomorrow · review and approve the three-hour window in Moves':'Tomorrow · review the three-hour window in Moves from noon'):''
-   return [j.day,j.invoice,'Confirmed in Team',hint,j.window,j.confirmation||'Check WhatsApp',c.writer?.status(id)?.state||'Check DocuSeal and Google in Moves'].filter(Boolean).join(' · ')
+   return [j.day,j.invoice,'Confirmed in Team',hint,j.window,j.confirmation||'Check WhatsApp',j.questions?.status&&'Move questions · '+j.questions.status,c.writer?.status(id)?.state||'Check Google sync in Moves'].filter(Boolean).join(' · ')
   })
  }
  return {action,incoming,notices}

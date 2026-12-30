@@ -92,3 +92,63 @@ test('Confirmed day-before window requires one current staff check and sends onc
  confirmationReceipt(db,job.phone,'fake','read')
  assert.equal((await list()).notices.windowSend.status,'read')
 })
+
+import {sendQuestions} from './src/driver.js'
+test('Deep links preserve destinations and only the review QR is public',async t=>{
+ const db=new DatabaseSync(':memory:')
+ t.after(()=>db.close())
+ const app=moves(db,k=>k==='staff'?{name:'Staff'}:null)
+ const key='00000000-1111-2222-3333-444444444444'
+ async function open(query,who){
+  const res={writeHead(status,h){this.status=status;this.to=h.Location},end(){return this}}
+  return app({method:'GET',url:'/control/moves?'+query},res,'/control/moves',who,(status,body)=>({status,body}))
+ }
+ assert.equal((await open('quote='+key)).to,'/control/#quote-'+key)
+ assert.equal((await open('form='+key)).to,'/control/#sign-'+key)
+ assert.match((await open('form='+key,'staff')).body,/Sign and save/)
+ const qr=await open('review=qr')
+ assert.match(qr.body,/data:image\/png;base64,/)
+ assert.doesNotMatch(qr.body,/driver|jobs|<script/i)
+})
+test('Staff signature captures the reviewed form once, protects ink and retains the PDF and ticks',async t=>{
+ const db=new DatabaseSync(':memory:')
+ t.after(()=>db.close())
+ const app=moves(db,k=>k==='staff'?{name:'Driver'}:null)
+ const key='00000000-1111-2222-3333-444444444444'
+ const j={name:'Example',day:'2099-02-01',from:'1 Example St NR11AA',to:'2 Example St CB12AB',requestId:key,total:20000,paid:5000,deposit:5000,inventory:'2 chairs',invoice:'Example'}
+ db.prepare("INSERT INTO trips(id,day,details,notices) VALUES('trip',?,?,?)").run(j.day,JSON.stringify(j),JSON.stringify({pdf:'doc',ticks:{i0:1}}))
+ db.prepare("INSERT INTO work VALUES('trip',1,?)").run(JSON.stringify({...j,signed:false}))
+ const post=(data,k='staff')=>app({method:'POST',headers:{origin:'https://pristine-blueviolet-manatee-98.hostingersite.com','x-vanooo':'control'},setEncoding(){},async *[Symbol.asyncIterator](){yield JSON.stringify({key,...data})}},{},'/control/moves',k,(status,body)=>({status,body}))
+ const get={action:'getSignature'}
+ assert.equal((await post(get,'guest')).status,403)
+ const {body}=await post(get)
+ assert.equal(body.fields.Balance,'£150.00')
+ assert.match(body.fields.Collection,/NR1 1AA$/)
+ const save={action:'saveSignature',proof:body.proof,agree:true,ink:[[1,2,40,52,120,85]]}
+ for(const change of [{ink:[]},{ink:[[1,1,1,1]]},{ink:[[0,2,900,2]]},{agree:false},{proof:'wrong'}])assert.equal((await post({...save,...change})).status,409)
+ assert.equal((await post(save,'guest')).status,403)
+ assert.equal((await post(save)).status,200)
+ assert.equal((await post(save)).status,409)
+ assert.deepEqual((await post(get)).body.ink,save.ink)
+ const listed=(await post({action:'list'})).body.jobs[0]
+ assert.ok(listed.signedAt)
+ assert.equal(listed.notices.signedForm,undefined)
+ assert.equal(listed.notices.ticks.i0,1)
+ assert.equal(JSON.parse(db.prepare('SELECT notices FROM trips').get().notices).pdf,'doc')
+ const w=JSON.parse(db.prepare('SELECT data FROM work').get().data)
+ assert.equal(w.signed,true)
+ assert.ok(w.form.endsWith('#sign-'+key))
+})
+test('Move questions require confirmation and never retry after an ambiguous send',async t=>{
+ const db=new DatabaseSync(':memory:')
+ t.after(()=>db.close())
+ moves(db,()=>null)
+ db.exec("INSERT INTO trips(id,day,details,notices) VALUES('j','2099-02-01','{}','{}')")
+ let calls=0
+ const ask=()=>sendQuestions(db,'j','staff',async()=>{calls++;throw Error('timeout')})
+ await ask()
+ assert.equal(calls,0)
+ db.exec("UPDATE trips SET details=json_set(details,'$.confirmationMid','synthetic')")
+ await Promise.all([ask(),ask()])
+ assert.equal(calls,1)
+})

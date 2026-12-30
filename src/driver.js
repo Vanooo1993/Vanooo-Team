@@ -49,3 +49,33 @@ export function savedPDF(db,j){
  const buf=Buffer.from(row[kind])
  if(buf.subarray(0,5).toString()==='%PDF-')return buf.toString('base64')
 }
+
+export const questions=`Thank you so much for choosing us for your move! 😊
+
+Could you please confirm the following:
+
+• Do you already have the keys to the property?
+• If not, when will you have the keys?
+• Do you need to be out of the property by a specific time?
+• Are there any high-value or particularly valuable items included in the move?
+
+If possible, please pack any loose items into boxes before we arrive and arrange a safe, legal parking space for the van close to both properties on moving day.
+
+Thank you so much! 😊`
+
+export async function sendQuestions(db,id,by,send){
+ const claim=db.prepare(`UPDATE trips SET details=json_set(details,'$.questions',json(?))
+ WHERE id=? AND json_extract(details,'$.confirmationMid') IS NOT NULL
+ AND coalesce(json_extract(details,'$.confirmationStatus'),'')!='failed'
+ AND json_extract(details,'$.questions') IS NULL`).run(JSON.stringify({at:Date.now(),by,status:'pending'}),id)
+ if(!claim.changes)return false
+ try{
+  const mid=await send(questions)
+  if(!mid)throw Error()
+  db.prepare("UPDATE trips SET details=json_set(details,'$.questions.mid',?,'$.questions.status','accepted') WHERE id=?").run(mid,id)
+  return true
+ }catch{
+  db.prepare("UPDATE trips SET details=json_set(details,'$.questions.status','unconfirmed') WHERE id=?").run(id)
+  return false
+ }
+}

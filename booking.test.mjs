@@ -109,6 +109,11 @@ test('Staff approval checks availability. Only verified payment creates a single
  assert.doesNotMatch(output.job.events[1].description,/Inventory checklist/)
  assert.match(output.job.events[1].description,/quotation PDF/)
  assert.match(output.job.events[1].description,/Google review/)
+ for(const event of output.job.events.slice(0,2)){
+  assert.match(event.description,/moves#sign-/)
+  assert.match(event.description,/moves\?review=qr/)
+  assert.doesNotMatch(event.description,/Share Google|docuseal/i)
+ }
  assert.ok(output.job.events[0].location.includes(output.job.events[0].address))
  assert.equal(output.connected,false)
  // Same private conversation, new quote. A price edit or date change
@@ -247,8 +252,9 @@ test('Direct Reviews checks the private quote, collects details, requires verifi
  const saved=await call('quickVerify',funds)
  assert.equal(saved.s,200,saved.message)
  assert.equal((await call('quickVerify',funds)).s,409)
- assert.deepEqual(actions,['sealPreview','sealApprove','writerPreview','writerApprove'])
- assert.equal(sent.length,2)
+ assert.deepEqual(actions,['writerPreview','writerApprove'])
+ assert.equal(sent.length,3)
+ for(const term of ['keys','specific time','valuable','loose items','parking'])assert.ok(sent[2].includes(term))
  assert.match(sent[0],/morning collection · same-day delivery/)
  assert.match(sent[1],/Collection: morning/)
  assert.doesNotMatch(sent.join(' '),/07:30|10:30/)

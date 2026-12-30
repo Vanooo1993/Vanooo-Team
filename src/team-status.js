@@ -4,7 +4,7 @@ import {knowledgeStatus} from './knowledge.js'
 export function serviceStatus(c,sync,writer,db,copies){
  const calendar=sync.view(),credential=c.health?.().token,guide=knowledgeStatus().knowledge
  const connected=!!writer.connected()
- const signing=!!db.prepare('SELECT 1 FROM sealConfig23 WHERE id=1').get()
+ const signing=!!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='trips'").get()
  const backup=copies?.status()
  const items=[
   ['WhatsApp access',['valid','quote-backup-verified'].includes(credential),credential==='quote-backup-verified'?'Backup verified':credential==='valid'?'Verified':'Check access'],
@@ -12,7 +12,7 @@ export function serviceStatus(c,sync,writer,db,copies){
   ['AI access',!!c.OPENAI_API_KEY,c.OPENAI_API_KEY?'Configured':'Missing'],
   ['Calendar availability',!!calendar.fresh,calendar.fresh?'Current':'Refresh needed'],
   ['Google Calendar and Sheets',connected,connected?'Connected':'Check sync'],
-  ['DocuSeal',signing,signing?'Configured':'Setup needed']
+  ['Team signature forms',signing,signing?'Available':'Check storage']
  ]
  if(c.productionStorage){
   const files=!!(c.TEAM_CORE&&c.TEAM_WASM&&existsSync(c.TEAM_CORE)&&existsSync(c.TEAM_WASM))
@@ -30,6 +30,10 @@ export function confirmationReceipt(db,phone,mid,status){
  WHERE json_extract(notices,'$.windowSend.mid')=? AND json_extract(details,'$.phone')=?
  AND json_extract(notices,'$.windowSend.status') NOT IN ('read','failed')
  AND (json_extract(notices,'$.windowSend.status')!='delivered' OR ?='read')`).run(status,mid,phone,status)
+ db.prepare(`UPDATE trips SET details=json_set(details,'$.questions.status',?)
+ WHERE json_extract(details,'$.questions.mid')=? AND json_extract(details,'$.phone')=?
+ AND json_extract(details,'$.questions.status') NOT IN ('read','failed')
+ AND (json_extract(details,'$.questions.status')!='delivered' OR ?='read')`).run(status,mid,phone,status)
  const text={sent:'Confirmation sent',read:'Confirmation read',delivered:'Confirmation delivered',failed:'Confirmation failed · check WhatsApp'}
  db.prepare(`UPDATE trips SET details=json_set(details,'$.confirmation',?,'$.confirmationStatus',?)
  WHERE json_extract(details,'$.confirmationMid')=? AND json_extract(details,'$.phone')=?

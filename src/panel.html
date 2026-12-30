@@ -238,7 +238,7 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <nav><header><img alt="" src="/control/icon-180.png"><div>Vanooo Team</div><button id="how" aria-haspopup="dialog">Install app</button><button hidden id="logout">Sign out</button></header></nav>
 <main><small id="release">Vanooo Team · v14</small><h1 id="title">Vanooo Team</h1><small id="updated">Connecting…</small><p id="error" role="alert"></p><div id="alert" role="status"></div>
 <p id="offline" hidden role="alert">Connection lost. Reconnect to check the latest status before trying again.</p>
-<article hidden id="login"><h2>Sign in once</h2><p>Use a device you trust. If you installed the app, open it from the home screen first.</p>
+<article hidden id="login"><h2>Sign in once</h2><p id="signHint">Use a device you trust. If you installed the app, open it from the home screen first.</p><button hidden id="copyMove">Copy move link</button>
 <button class="primary" id="pair">Continue with WhatsApp</button><a hidden id="wa" rel="noreferrer" target="_blank">Reopen WhatsApp</a>
 <p>Tap Send from your authorised WhatsApp, then return here within 5 minutes. Only send the message you started here. No typing needed.</p>
 <details><summary>Can’t use WhatsApp? Request AI Test access</summary><p>Ask __PRIVATE_LABEL_1__ to verify you privately. This opens only the test chat for 24 hours.</p><button id="testAccess">Request test access</button><p id="testCode" role="status"></p></details><small>This device stays signed in for a year, renewed with regular use. Sign out when you finish on a shared device.</small></article>
@@ -466,6 +466,17 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 </div>
 
 <script>
+const moveTarget=/^#(?:review|(?:inventory|quote|sign)-(?:[a-f0-9-]{36}|[a-f0-9]{48}))$/.test(location.hash)?location.hash:''
+if(moveTarget){
+ const label={inventory:'inventory checklist',quote:'quotation PDF',sign:'signature form',review:'Google review QR'}[moveTarget.slice(1).split('-')[0]]
+ document.getElementById('signHint').textContent='Sign in here to open the '+label+' automatically. Already signed in on your home screen? Copy the link, then open Team → Moves → Open a copied calendar link.'
+ const copy=document.getElementById('copyMove')
+ copy.hidden=false
+ copy.onclick=async()=>{
+  const url=location.origin+'/control/moves'+moveTarget
+  try{await navigator.clipboard.writeText(url);copy.textContent='Copied · Open Team → Moves'}catch{prompt('Copy this link',url)}
+ }
+}
 if(location.pathname==='/control')location.replace('/control/'+location.hash)
 const $=id=>document.getElementById(id),clock=t=>new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:'Europe/London'})
 let reviewSig=''
@@ -2381,7 +2392,7 @@ async function request(path='status',body,tab){
  showJobTool(d.testOnly?null:d.jobRates||null,!!data&&data.actor!==d.actor)
  data=d;online=true;view()
  if(d.testOnly){$('updated').textContent=d.actor+' · Test access only';return}
- if(/^#(?:review|(?:inventory|quote)-[a-f0-9-]{36})$/.test(location.hash)){location.replace('/control/moves'+location.hash);return}
+ if(moveTarget&&location.hash===moveTarget){location.replace('/control/moves'+moveTarget);return}
  showReviews(d)
  showActivity(d)
  $('priceTool').hidden=!Array.isArray(d.pricing)

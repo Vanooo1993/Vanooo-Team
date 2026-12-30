@@ -2,7 +2,8 @@ import {windowMessage} from './timing.js'
 import {checks,savedPDF,full,confirmation} from './driver.js'
 import {bookingChat} from './booking-chat.js'
 import {deposit} from './deposit.js'
-import {seal} from './seal.js'
+import {formURL,signature} from './signature.js'
+import {questions,sendQuestions} from './driver.js'
 import {post} from './meta.js'
 import {booking} from './booking.js'
 import {hub} from './hub.js'
@@ -10,6 +11,9 @@ import {operations} from './ops.js'
 import {randomBytes,createHash} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 const html=readFileSync(new URL('./moves.html',import.meta.url),'utf8')
+const signingPage=readFileSync(new URL('./signature.html',import.meta.url),'utf8')
+const qr=html.match(/<img alt="Google review QR code" src="data:image\/png;base64,[^"]+"/)?.[0]
+const qrPage='<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Review Vanooo</title><main style="margin:8vh auto;text-align:center;color:#301078;font:17px system-ui"><h1>Review Vanooo</h1><p>Scan with your camera to leave a Google review.</p>'+qr+' style="width:min(85vw,360px)"><p>Thank you for moving with us!</p></main>'
 const extras=readFileSync(new URL('./booking.html',import.meta.url),'utf8')+readFileSync(new URL('./hub.html',import.meta.url),'utf8')+readFileSync(new URL('./ops.html',import.meta.url),'utf8')
 const navigation=readFileSync(new URL('./moves-nav.html',import.meta.url),'utf8')
 const teamPage=html.replace('</main>',()=>'</main>'+navigation)
@@ -26,11 +30,11 @@ const token=()=>randomBytes(24).toString('hex')
 export const todayUK=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/London'})
 export function moves(db,access,c={}){
  db.exec('CREATE TABLE IF NOT EXISTS trips (id TEXT PRIMARY KEY,day TEXT,details TEXT,share TEXT UNIQUE,until INTEGER,fix TEXT,eta INTEGER,notices TEXT,device TEXT)')
- const ops=operations(db),signing=seal(db,c)
+ const ops=operations(db)
  const desk=hub(db,c)
  const confirm=booking(db,c,ops)
- if(c.inbox?.bookings)c.inbox.bookingTools={confirm,signing}
- if(c.inbox?.bookings)c.inbox.bookingChat=bookingChat(db,c,confirm,signing)
+ if(c.inbox?.bookings)c.inbox.bookingTools={confirm}
+ if(c.inbox?.bookings)c.inbox.bookingChat=bookingChat(db,c,confirm)
  const run=(q,...a)=>db.prepare(q).run(...a)
  const one=(q,...a)=>db.prepare(q).get(...a)
  const driver=u=>u?.name==='__PRIVATE_LABEL_1__'?'__PRIVATE_LABEL_1__':u?.name==='__PRIVATE_LABEL_2__'?'__PRIVATE_LABEL_0__':''
@@ -79,8 +83,15 @@ export function moves(db,access,c={}){
  setInterval(sweep,60000).unref()
  return async function(req,res,path,key,send){
   if(req.method==='GET'){
-   if(path==='/control/moves'&&!access(key)) {res.writeHead(302,{Location:'/control/','Cache-Control':'no-store'});return res.end()}
-   const quote=new URL(req.url||path,'https://localhost').searchParams.get('quote')
+   const params=new URL(req.url||path,'https://localhost').searchParams
+   const quote=params.get('quote'),form=params.get('form')
+   if(path==='/control/moves'&&params.get('review')==='qr'&&qr)return send(200,qrPage,true)
+   if(path==='/control/moves'&&!access(key)){
+    const target=quote?'quote-'+quote:form?'sign-'+form:''
+    const suffix=/^(?:quote|sign)-(?:[a-f0-9-]{36}|[a-f0-9]{48})$/.test(target)?'#'+target:''
+    res.writeHead(302,{Location:'/control/'+suffix,'Cache-Control':'no-store'});return res.end()
+   }
+   if(path==='/control/moves'&&form)return access(key)?.name?send(200,signingPage,true):send(403,{})
    if(path==='/control/moves'&&quote){
     if(!access(key)?.name||!/^[a-f0-9-]{36}$/.test(quote))return send(403,{})
     const row=one("SELECT * FROM trips WHERE day>=? AND json_extract(details,'$.requestId')=?",todayUK(),quote)
@@ -98,8 +109,9 @@ export function moves(db,access,c={}){
   if(req.method!=='POST'||req.headers.origin!=='https://pristine-blueviolet-manatee-98.hostingersite.com'||req.headers['x-vanooo']!=='control')return send(403,{})
   let raw='',x
   req.setEncoding('utf8')
-  for await(const part of req){raw+=part;if(raw.length>6500)return send(400,{})}
+  for await(const part of req){raw+=part;if(raw.length>(path==='/control/moves'?32000:6500))return send(400,{})}
   try{x=JSON.parse(raw);if(!x||typeof x!=='object')throw Error()}catch{return send(400,{})}
+  if(raw.length>6500&&x.action!=='saveSignature')return send(400,{})
   const now=Date.now(),day=todayUK(),error=message=>send(400,{message})
   if(path==='/control/track'){
    if(!/^[0-9a-f]{48}$/.test(x.token))return send(404,{})
@@ -112,17 +124,18 @@ export function moves(db,access,c={}){
   if(!u)return send(403,{})
   sweep()
   if(c.inbox?.bookingChat&&['quickPreview','quickApprove','quickVerify','quickInvoiceReview','quickInvoice'].includes(x.action))return c.inbox.bookingChat.action(x,u,day,send,()=>access(key))
-  if(typeof x.action==='string'&&x.action.startsWith('seal'))return signing(x,u,send,()=>access(key))
+  if(x.action==='getSignature'||x.action==='saveSignature')return signature(db,x,u,send)
   if(typeof x.action==='string'&&x.action.startsWith('hub'))return desk(x,u,day,send,()=>access(key))
   if(typeof x.action==='string'&&x.action.startsWith('ops'))return ops.handle(x,u,now,day,send)
   if(typeof x.action==='string'&&x.action.startsWith('writer')&&c.writer)return c.writer.action(x,u,send)
   if(['depositPreview','depositSend'].includes(x.action))return deposit(x,c,c.inbox.bookings,()=>access(key),send)
   if(['preview22','confirm22','requestPreview','requestApprove','requestClose','requestLoad'].includes(x.action))return confirm(x,u,day,send)
   if(x.action==='list'){
-   const jobs=db.prepare("SELECT id,day,details,until,device,fix,eta,json_remove(notices,'$.pdf') notices FROM trips WHERE day>=? ORDER BY day").all(day).map(r=>{
+   const jobs=db.prepare("SELECT id,day,details,until,device,fix,eta,json_extract(notices,'$.signedForm.at') signedAt,json_remove(notices,'$.pdf','$.signedForm') notices FROM trips WHERE day>=? ORDER BY day").all(day).map(r=>{
     const j=JSON.parse(r.details)
     const preview=j.events&&j.window?confirmation(j,day):j.message
-    return {...j,preview,...reviewWindow(r,j,now),canRepair:!!u.admin,checklist:checks(j.inventory),
+    return {...j,preview,sign:formURL(j,r.id),signedAt:r.signedAt,questionsDraft:questions,
+     canAsk:!!(u.admin&&j.phone==='__PRIVATE_OWNER_NUMBER__'&&j.confirmationMid&&!j.questions&&j.confirmationStatus!=='failed'),...reviewWindow(r,j,now),canRepair:!!u.admin,checklist:checks(j.inventory),
      locations:j.events?.map(e=>e.address?full(e.address+', '+e.location):e.location),external:c.writer?.status(r.id),done:!!one("SELECT id FROM work WHERE id=? AND json_extract(data,'$.done')=1",r.id),test:armed.has(r.id),id:r.id,active:r.until>now,mine:r.device===key,fix:fresh(r,now),eta:r.eta,notices:JSON.parse(r.notices)}
    })
    return send(200,{jobs,day,driver:driver(u),pending:c.inbox?.bookings?.count()})
@@ -151,6 +164,18 @@ export function moves(db,access,c={}){
   const r=one('SELECT * FROM trips WHERE id=?',x.id)
   if(!r)return send(404,{})
   const j=JSON.parse(r.details)
+  if(x.action==='askMoveQuestions'){
+   if(!u.admin||!u.name||x.approved!==true||j.phone!=='__PRIVATE_OWNER_NUMBER__'||j.day<day||!j.requestId||j.invoice!==x.invoice||!c.inbox?.windowTicket?.(j)||!one("SELECT id FROM work WHERE id=? AND json_extract(data,'$.done')=0",r.id))return error('Check the private chat and booking first.')
+   const credential=c.quoteToken?.()||c.replyToken?.()||c.WA_PILOT_TOKEN
+   if(!credential)return error('Check WhatsApp access.')
+   const accepted=await sendQuestions(db,r.id,u.name,async body=>{
+    const data=await (c.testPost||post)('https://graph.facebook.com/v27.0/__PRIVATE_PHONE_ID__/messages',credential,{messaging_product:'whatsapp',recipient_type:'individual',to:j.phone,type:'text',text:{body}})
+    const mid=data?.messages?.[0]?.id
+    if(mid)c.inbox.own(mid)
+    return mid
+   })
+   return accepted?send(200,{ok:true}):error('Check delivery in WhatsApp. Repeat sending blocked.')
+  }
   if(x.action==='approveWindow'){
    const {windowDraft:body,windowProof}=reviewWindow(r,j,Date.now())
    if(!u.name||x.approved!==true||!windowProof||x.proof!==windowProof)return send(409,{message:'Review the latest booking, chat and WhatsApp reply window in Moves.'})

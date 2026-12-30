@@ -47,7 +47,7 @@
 <small>Ask about Team bookings, quotation reminders or costs. Use keyboard dictation for voice. Only job times, vehicle assignments, amounts, open lead names and your question go to OpenAI. No live listings or external actions.</small>
 <form id="ask21"><textarea class="wide" maxlength="450" required name="question" placeholder="Which quotes have been unanswered for three days?"></textarea><button class="primary">Ask</button></form>
 <output id="answer21"></output></details>
-<details><summary>Google Calendar · both vans & DocuSeal</summary><div id="sync21"></div><div id="setup21"></div></details>
+<details><summary>Google Calendar · both vans</summary><div id="sync21"></div><div id="setup21"></div></details>
 </div>
 <script>
 (()=>{
@@ -169,30 +169,6 @@ function calendarView(){
   const area=document.createElement('textarea')
   area.readOnly=true;area.value=code;area.id='writerUpdateCode';area.setAttribute('aria-label','Booking writer update')
   root.append(area);area.focus();area.select()
- })
- const sealStatus=add(root,'small','Checking DocuSeal…')
- api({action:'sealHealth'}).then(r=>sealStatus.textContent=r.name?'DocuSeal · '+r.name:'DocuSeal · setup required').catch(()=>sealStatus.textContent='Check DocuSeal')
- if(data.admin)button(root,'Connect DocuSeal',async()=>{
- const box=add(root,'article')
- add(box,'small','Use the private API token from docuseal.vanooo.co.uk and the job confirmation template number. No signature or invitation is sent during setup.')
- const key=add(add(box,'label','API token'),'input');key.type='password';key.autocomplete='off'
- const template=add(add(box,'label','Template ID'),'input');template.type='number'
- button(box,'Read template fields',async()=>{
- const config={token:key.value.trim(),id:Number(template.value)}
- const r=await api({action:'sealFields',...config})
- box.replaceChildren();add(box,'strong',r.name)
- const picks=r.names.map(k=>{
- const pick=add(add(box,'label',k),'select')
- pick.add(new Option('Leave for signer',''))
- for(const v of r.fields)pick.add(new Option(v,v))
- return [k,pick]
- })
- button(box,'Save field mapping',async()=>{
- const map=Object.fromEntries(picks.filter(([k,p])=>p.value).map(([k,p])=>[k,p.value]))
- await api({action:'sealSetup',...config,map})
- box.remove();sealStatus.textContent='DocuSeal · '+r.name
- })
- })
  })
  const status=add($('setup21'),'small','Checking Google booking connection…')
  api({action:'writerHealth'}).then(r=>status.textContent=r.connected?'Google booking connection online · approval required':'Google booking connection offline · no writes').catch(()=>status.textContent='Check Google booking connection')
