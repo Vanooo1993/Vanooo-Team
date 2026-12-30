@@ -1,3 +1,4 @@
+import {recordAnswers} from './move-answers.js'
 import {planningText} from './load-plan.js'
 import {thanks} from './compose.js'
 import {period,bookingAnswer} from './timing.js'
@@ -224,6 +225,11 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
     j.day>dayAt(clock()/1000)&&!one("SELECT 1 FROM work WHERE json_extract(data,'$.invoice')=? AND json_extract(data,'$.done')=1",j.invoice)){
     return reply(row,bookingAnswer(j,clock()),ch)
    }
+   if(exact&&!visuals.length&&ch.current()){
+    const answer=recordAnswers(db,{phone:row.phone,body:spoken||body,ref:row.latest,at:row.last,replyTo:row.history.at(-1)?.replyTo})
+    if(answer===true)return
+    if(answer)return reply(row,answer,ch)
+   }
    hold(row,'Existing booking');return
   }
   if(row.phoneEnquiry?.first===row.latest&&!attachments.length){
@@ -403,7 +409,7 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    const burst=row.history.filter(m=>m.at>=clock()-60000).length
    row.rev++;row.at=clock();row.last=Math.max(row.last||0,stamp);row.latest=ref
    const body=enquiry?'Please continue my phone quotation on WhatsApp.':raw&&!privateFields.test(raw)?raw.slice(0,1800):attachment?'['+kind+'] '+caption:'['+(raw?'Private information':kind)+']'
-   row.history=[...row.history,{body,ref,at:stamp}].slice(-14)
+   row.history=[...row.history,{body,ref,at:stamp,replyTo:typeof m.context?.id==='string'?m.context.id.slice(0,512):undefined}].slice(-14)
    if(attachment&&tag==='Enquiry')row.history.at(-1).media={type:kind,id:m[kind].id}
    if(row.ackPending){row.ackPending=false;row.hold=true;change(key,true,'Team requested')}
    if(row.waitCall){

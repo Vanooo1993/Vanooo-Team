@@ -137,6 +137,12 @@ function draw(d){
  if(j.events){
  add(c,'small',j.invoice+' · Return to base '+j.deliveryEnd+'–'+j.end)
  if(!j.requestId&&j.items)link(c,'Original inventory',j.items)
+ if(j.canFlagAnswers&&!j.done)button(c,'Flag replies for team review',async()=>{
+  if(confirm('Add a review for '+j.name+' on '+j.day+'? The team will need to check the original WhatsApp replies. No message will be sent.')){
+   await act('flagAnswers',{approved:true,invoice:j.invoice});await refresh();note('Added to Reviews.')
+  }
+ })
+ if(j.tipStatus)add(c,'small','Packing tip · '+j.tipStatus)
  if(j.questions)add(c,'small','Move questions · '+j.questions.status)
  else if(j.canAsk)button(c,'Send move questions to private WhatsApp',async()=>{
   if(confirm(j.day+' · '+j.name+' · private WhatsApp ending '+j.phone.slice(-4)+'\n\n'+j.questionsDraft+'\n\nSend these questions once?')){

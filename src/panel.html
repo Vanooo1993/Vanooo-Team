@@ -1005,7 +1005,7 @@ function showActivity(d){
  const jobs=[...(d?.bookings||[]),...(d?.customer?.bookings||[])]
  const cards=rows.filter(inboxAction).sort(inboxOrder)
  const notices=d?.bookingNotices||[]
- const stamp=JSON.stringify([d?.services,jobs,cards,notices,d?.customer?.enabled,d?.all?.paused])
+ const stamp=JSON.stringify([d?.services,d?.moveAnswers,jobs,cards,notices,d?.customer?.enabled,d?.all?.paused])
  if(stamp===lastActivity)return
  lastActivity=stamp
  root.replaceChildren()
@@ -1013,6 +1013,7 @@ function showActivity(d){
  const note=(tag,text,cls)=>customerNode(root,tag,text,cls)
  note('h2','Team activity')
  note('p',d.all.paused?'Global stop is active':d.customer?.enabled?'Customer replies are on':'Customer replies are off')
+ if(d.moveAnswers?.length)customerButton(root,'Review move answers · '+d.moveAnswers.length,()=>{location.hash='reviews';view();window.scrollTo(0,0)},'primary')
  const metrics=note('div','','activityStats')
  for(const [name,n] of [['WhatsApp actions',cards.length],['Booking requests',jobs.length],['Upcoming confirmations',notices.length]]){
   const box=customerNode(metrics,'div')
@@ -1255,13 +1256,41 @@ function showCustomers(info){
 
 const invoicePending=r=>!!(r.quick?.confirmed&&!r.reported&&!r.conflict&&(!r.dispatch||r.dispatch==='Check WhatsApp'||r.delivery?.startsWith('failed')))
 let bookingSignature=''
-function showBookings(rows,notices=[]){
- const root=$('bookingRequests'),signature=JSON.stringify([rows,notices])
+function showBookings(rows,notices=[],answers=[]){
+ const root=$('bookingRequests'),signature=JSON.stringify([rows,notices,answers])
  if(bookingSignature===signature)return
  bookingSignature=signature
  root.replaceChildren()
  const note=(parent,tag,text)=>{
   const el=document.createElement(tag);el.textContent=text;parent.append(el);return el
+ }
+ if(answers.length){
+  const title=note(root,'h2','Move answers to review · '+answers.length)
+  title.setAttribute('role','alert')
+  for(const a of answers){
+   const card=note(root,'section','')
+   card.className='estimateCard'
+   card.style.cssText='border-left:5px solid var(--brand);background:#f6f3ff;padding:16px'
+   note(card,'h3',a.name+' · '+a.day)
+   note(card,'small','WhatsApp ending '+a.tail+' · Check keys, leaving time, valuables and parking')
+   if(!a.answers.length)note(card,'p','Check the replies in the original WhatsApp chat before confirming. No answer text was imported.')
+   if(a.recovered)note(card,'p','Recovered reply · Check the original chat for any other answers.')
+   for(const body of a.answers)note(card,'p',body).style.whiteSpace='pre-wrap'
+   const submit=async manual=>{
+    if(!confirm(manual?'Close this review without sending anything?':'Have you checked the answers? Send the confirmation and packing tip to '+a.name+' on WhatsApp ending '+a.tail+'?'))return
+    const res=await fetch('/control/moves',{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify({action:'approveAnswers',id:a.id,proof:a.proof,approved:true,manual}),signal:AbortSignal.timeout(25000)})
+    const result=await res.json()
+    await request()
+    alert(result.message||'Check the latest status in Moves.')
+   }
+   if(a.canSend){
+    const preview=note(card,'details','')
+    note(preview,'summary','Preview WhatsApp confirmation and packing tip')
+    note(preview,'p',a.preview).style.whiteSpace='pre-wrap'
+    customerButton(card,'Confirm answers & send packing tip',()=>submit(false),'primary')
+   }else note(card,'p',a.status?'Packing tip · '+a.status+'. Check WhatsApp before replying manually.':'Automatic sending unavailable. Check the conversation and reply window.')
+   if(a.status!=='pending')customerButton(card,'Reviewed without sending',()=>submit(true))
+  }
  }
  const invoices=rows?.filter(invoicePending)||[]
  if(invoices.length){
@@ -1503,8 +1532,8 @@ function showReviews(d){
  showCalls(d.calls)
  showCustomers(d.customer)
  const requests=d.bookings?[...d.bookings,...(d.customer?.bookings||[])]:null
- showBookings(requests,d.bookingNotices)
- const pending=(d.calls?.rows||[]).filter(r=>r.stage!=='Continued on WhatsApp').length+d.reviews.filter(r=>r.state==='Review requested').length+(requests?.length||0)+(d.customer?.rows||[]).filter(r=>!r.booking&&inboxAction(r)).length
+ showBookings(requests,d.bookingNotices,d.moveAnswers)
+ const pending=(d.moveAnswers?.length||0)+(d.calls?.rows||[]).filter(r=>r.stage!=='Continued on WhatsApp').length+d.reviews.filter(r=>r.state==='Review requested').length+(requests?.length||0)+(d.customer?.rows||[]).filter(r=>!r.booking&&inboxAction(r)).length
  $('badge').hidden=!pending;$('badge').textContent=pending
  $('relink').hidden=d.named;$('tools').hidden=!d.named
  const sig=JSON.stringify([d.named,d.quoteReady,d.reviews])

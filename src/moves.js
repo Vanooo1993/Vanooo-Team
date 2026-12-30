@@ -1,3 +1,4 @@
+import {approveAnswers} from './move-answers.js'
 import {windowMessage} from './timing.js'
 import {checks,savedPDF,full,confirmation} from './driver.js'
 import {bookingChat} from './booking-chat.js'
@@ -132,14 +133,14 @@ export function moves(db,access,c={}){
   if(['depositPreview','depositSend'].includes(x.action))return deposit(x,c,c.inbox.bookings,()=>access(key),send)
   if(['preview22','confirm22','requestPreview','requestApprove','requestClose','requestLoad'].includes(x.action))return confirm(x,u,day,send)
   if(x.action==='list'){
-   const jobs=db.prepare("SELECT id,day,details,until,device,fix,eta,json_extract(notices,'$.signedForm.at') signedAt,json_remove(notices,'$.pdf','$.signedForm') notices FROM trips WHERE day>=? ORDER BY day").all(day).map(r=>{
+   const jobs=db.prepare("SELECT id,day,details,until,device,fix,eta,json_extract(notices,'$.signedForm.at') signedAt,json_extract(notices,'$.answers.at') answersAt,json_extract(notices,'$.answers.tip.status') tipStatus,json_remove(notices,'$.pdf','$.signedForm','$.answers') notices FROM trips WHERE day>=? ORDER BY day").all(day).map(r=>{
     const j=JSON.parse(r.details)
     const preview=j.events&&j.window?confirmation(j,day):j.message
-    return {...j,preview,sign:formURL(j,r.id),signedAt:r.signedAt,questionsDraft:questions,
+    return {...j,tipStatus:r.tipStatus,canFlagAnswers:!!(u.admin&&j.questions?.mid&&!r.answersAt),preview,sign:formURL(j,r.id),signedAt:r.signedAt,questionsDraft:questions,
      canAsk:!!(u.admin&&j.phone==='__PRIVATE_OWNER_NUMBER__'&&j.confirmationMid&&!j.questions&&j.confirmationStatus!=='failed'),...reviewWindow(r,j,now),canRepair:!!u.admin,checklist:checks(j.inventory),
      locations:j.events?.map(e=>e.address?full(e.address+', '+e.location):e.location),external:c.writer?.status(r.id),done:!!one("SELECT id FROM work WHERE id=? AND json_extract(data,'$.done')=1",r.id),test:armed.has(r.id),id:r.id,active:r.until>now,mine:r.device===key,fix:fresh(r,now),eta:r.eta,notices:JSON.parse(r.notices)}
    })
-   return send(200,{jobs,day,driver:driver(u),pending:c.inbox?.bookings?.count()})
+   return send(200,{jobs,day,driver:driver(u),pending:(c.inbox?.bookings?.count()||0)+(c.inbox?.answerReviews?.().length||0)})
   }
   if(x.action==='book'){
    const j={}
@@ -165,6 +166,25 @@ export function moves(db,access,c={}){
   const r=one('SELECT * FROM trips WHERE id=?',x.id)
   if(!r)return send(404,{})
   const j=JSON.parse(r.details)
+  if(x.action==='flagAnswers'){
+   if(!u.admin||!u.name||x.approved!==true||!j.requestId||!j.questions?.mid||j.invoice!==x.invoice||r.day<day||!one("SELECT id FROM work WHERE id=? AND json_extract(data,'$.done')=0",r.id))return error('Check the booking first.')
+   const a={at:now,items:[],manualBy:u.name}
+   const saved=run("UPDATE trips SET notices=json_set(notices,'$.answers',json(?)) WHERE id=? AND json_extract(notices,'$.answers') IS NULL",JSON.stringify(a),r.id)
+   return saved.changes?send(200,{ok:true}):error('Already in Reviews or previously handled.')
+  }
+  if(x.action==='approveAnswers'){
+   const token=c.quoteToken?.()||c.replyToken?.()||c.WA_PILOT_TOKEN
+   if(!x.manual&&!token)return error('Check WhatsApp access.')
+   try{
+    const message=await approveAnswers(db,x,u,c.inbox?.windowTicket,async(to,body)=>{
+     const data=await (c.testPost||post)('https://graph.facebook.com/v27.0/__PRIVATE_PHONE_ID__/messages',token,{messaging_product:'whatsapp',recipient_type:'individual',to,type:'text',text:{body}})
+     const mid=data?.messages?.[0]?.id
+     if(mid)c.inbox.own(mid)
+     return mid
+    })
+    return send(200,{message})
+   }catch{return error('Check the latest answers, delivery and reply window in Reviews.')}
+  }
   if(x.action==='askMoveQuestions'){
    if(!u.admin||!u.name||x.approved!==true||j.phone!=='__PRIVATE_OWNER_NUMBER__'||j.day<day||!j.requestId||j.invoice!==x.invoice||!c.inbox?.windowTicket?.(j)||!one("SELECT id FROM work WHERE id=? AND json_extract(data,'$.done')=0",r.id))return error('Check the private chat and booking first.')
    const credential=c.quoteToken?.()||c.replyToken?.()||c.WA_PILOT_TOKEN
