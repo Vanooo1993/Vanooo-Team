@@ -250,8 +250,13 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <main><small id="release">Vanooo Team · v14</small><h1 id="title">Vanooo Team</h1><small id="updated">Connecting…</small><p id="error" role="alert"></p><div id="alert" role="status"></div>
 <p id="offline" hidden role="alert">Connection lost. Reconnect to check the latest status before trying again.</p>
 <article hidden id="login">
+<h2 id="moveLabel" hidden></h2><h2 id="loginHeading">Sign in once</h2><p id="signHint">Use a device you trust. If you installed the app, open it from the home screen first.</p><button hidden id="copyMove">Copy move link</button>
+
+<button class="primary" id="pair">Continue with WhatsApp</button><a hidden id="wa" rel="noreferrer">Open WhatsApp</a>
+<div hidden id="waHelp"><p>If WhatsApp does not open, copy this sign-in message and send it to the company WhatsApp from your authorised number. Never forward it to anyone else.</p><button id="copyPair">Copy sign-in message</button></div>
+<p>Tap Send from your authorised WhatsApp, then return here within 5 minutes. Only send the message you started here. No typing needed.</p>
 <section hidden id="phoneLink">
-<h2 id="moveLabel"></h2>
+<details id="optionalDevice"><summary>Use the Home Screen app instead</summary>
 <div id="routeSetup" hidden>
 <button class="primary" id="routeStart">Open in Vanooo Team</button>
 <div id="routeSteps" hidden>
@@ -270,12 +275,8 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <button class="primary" id="routeSend" disabled>Checking connection…</button>
 <p id="routeInfo" role="status"></p>
 <button hidden id="routeReset">Connect a different device</button>
-</section><h2 id="loginHeading">Sign in once</h2><p id="signHint">Use a device you trust. If you installed the app, open it from the home screen first.</p><button hidden id="copyMove">Copy move link</button>
-<p id="directQR" hidden><a href="/control/moves?review=qr">Show Google review QR without signing in</a></p>
-<button class="primary" id="pair">Continue with WhatsApp</button><a hidden id="wa" rel="noreferrer">Open WhatsApp</a>
-<div hidden id="waHelp"><p>If WhatsApp does not open, copy this sign-in message and send it to the company WhatsApp from your authorised number. Never forward it to anyone else.</p><button id="copyPair">Copy sign-in message</button></div>
-<p>Tap Send from your authorised WhatsApp, then return here within 5 minutes. Only send the message you started here. No typing needed.</p>
-<details><summary>Can’t use WhatsApp? Request AI Test access</summary><p>Ask __PRIVATE_LABEL_1__ to verify you privately. This opens only the test chat for 24 hours.</p><button id="testAccess">Request test access</button><p id="testCode" role="status"></p></details><small>This device stays signed in for a year, renewed with regular use. Sign out when you finish on a shared device.</small></article>
+</details></section>
+<details id="testOption"><summary>Can’t use WhatsApp? Request AI Test access</summary><p>Ask __PRIVATE_LABEL_1__ to verify you privately. This opens only the test chat for 24 hours.</p><button id="testAccess">Request test access</button><p id="testCode" role="status"></p></details><small>This device stays signed in for a year, renewed with regular use. Sign out when you finish on a shared device.</small></article>
 <div hidden id="dashboard"><article data-screen="test" id="lab" hidden>
 <div class="row"><h2>Try a customer enquiry</h2><button id="freshTest">New chat</button></div>
 <p>Vanooo pricing pilot · __PRIVATE_LABEL_1__ AI Knowledge Base</p>
@@ -506,10 +507,11 @@ if(moveTarget==='#review')location.replace('/control/moves?review=qr')
 if(moveTarget){
  const get=id=>document.getElementById(id)
  get('phoneLink').hidden=false
- get('directQR').hidden=false
+ get('testOption').hidden=true
+ get('moveLabel').hidden=false
  get('moveLabel').textContent=routeName
- get('loginHeading').textContent='Or open here in Safari'
- get('signHint').textContent='Sign in once in this browser. Team will take you straight to the selected move.'
+ get('loginHeading').textContent='Sign in once in Safari'
+ get('signHint').textContent='Use your staff WhatsApp on this trusted device. Return here after sending the message. Future calendar links open directly in this browser.'
  const setup=get('routeSetup'),send=get('routeSend'),code=get('routeCode'),info=get('routeInfo')
  const start=get('routeStart'),steps=get('routeSteps')
  let canNotify=false
@@ -542,24 +544,14 @@ if(moveTarget){
   finally{start.disabled=false}
  }
  get('routeJoin').onclick=()=>send.onclick()
- // Only queue on a visible, signed-out visit, once per page, never during a preview.
- let checked=false
- const check=async()=>{
-  if(checked||document.hidden||get('login').hidden||location.hash!==moveTarget)return
-  checked=true
+ // The Home Screen transfer is an explicit alternative, never the default.
+ get('optionalDevice').ontoggle=async()=>{
+  if(!get('optionalDevice').open)return
   try{
    const d=await call({action:'linked'})
    canNotify=d.notify;configure(d.linked)
-   if(d.linked&&!document.hidden&&!get('login').hidden&&location.hash===moveTarget)await send.onclick()
   }catch{configure(false)}
  }
- document.addEventListener('visibilitychange',async()=>{
-  if(!checked)return check()
-  if(!document.hidden&&!steps.hidden&&!setup.hidden){
-   try{if((await call({action:'linked'})).linked)configure(true)}catch{}
-  }
- })
- window.addEventListener('showCalendarLink',check)
  send.onclick=async()=>{
   const digits=code.value.replace(/\s/g,'')
   if(!setup.hidden&&!/^\d{8}$/.test(digits)){info.textContent='Enter the 8 digits from Calendar links in Team.';code.focus();return}
@@ -572,6 +564,7 @@ if(moveTarget){
   finally{send.disabled=get('routeJoin').disabled=false}
  }
  const copy=get('copyMove')
+ get('optionalDevice').append(copy)
  copy.hidden=false
  copy.onclick=async()=>{
   const url=location.origin+'/control/moves'+moveTarget
@@ -2369,7 +2362,7 @@ const views={test:'Private AI test',reviews:'Quotation reviews',chats:'Reply con
 let installEvent=null
 function view(){
  const key=data?.testOnly?'test':Object.hasOwn(views,location.hash.slice(1))?location.hash.slice(1):'reviews'
- $('title').textContent=data?views[key]:moveTarget?'Open in Team':'Team sign-in'
+ $('title').textContent=data?views[key]:moveTarget?'Vanooo Team':'Team sign-in'
  for(const el of document.querySelectorAll('[data-screen]'))el.hidden=el.dataset.screen!==key
  for(const b of document.querySelectorAll('[data-view]')){
  b.hidden=!!data?.testOnly&&b.dataset.view!=='test'
@@ -2456,13 +2449,28 @@ function render(){
  toggle(b,g);s.append(d,b);$('list').append(s)
  }
 }
+function openCalendarScreen(){
+ const match=moveTarget.match(/^#(sign|quote)-([a-f0-9-]{36}|[a-f0-9]{48})$/)
+ const suffix=match?'?'+(match[1]==='sign'?'form':'quote')+'='+match[2]:moveTarget
+ location.replace('/control/moves'+suffix)
+}
 async function request(path='status',body){
  if(busy){if(path!=='status')return new Promise(resolve=>setTimeout(()=>resolve(request(path,body)),120));return}
  busy=true
  try{
- const r=await fetch('/control/'+path,{method:'POST',body,headers:{'X-Vanooo':'control'},signal:AbortSignal.timeout(6500)})
+ const endpoint=moveTarget&&path==='status'?'move-session':path
+ const r=await fetch('/control/'+endpoint,{method:'POST',body,headers:{'X-Vanooo':'control'},signal:AbortSignal.timeout(6500)})
  const d=await r.json()
  if(r.ok||r.status===401)$('offline').hidden=true
+ if(moveTarget&&location.hash===moveTarget&&r.ok&&d.ready){
+  sessionStorage.removeItem('pair');sessionStorage.removeItem('testPair')
+  openCalendarScreen();return
+ }
+ if(moveTarget&&r.status===403&&endpoint==='move-session'){
+  $('error').textContent='This account cannot open moves. Sign out and use an authorised staff WhatsApp.'
+  $('login').hidden=true;$('logout').hidden=false
+  return
+ }
  if(r.status===401||d.code||path==='logout'){
  forgetTest()
  if(editing)endEditor()
@@ -2470,7 +2478,6 @@ async function request(path='status',body){
  showJobTool(null,true)
  data=null;view();$('query').value=$('stage').value='';$('events').textContent=$('team').textContent='';found=prev='';last=0;$('alert').textContent=$('error').textContent=$('q').value='';$('list').replaceChildren()
  $('dashboard').hidden=$('logout').hidden=true;$('login').hidden=false;$('updated').textContent='Individual staff access'
- if(moveTarget)window.dispatchEvent(new Event('showCalendarLink'))
  if(d.code){sessionStorage.removeItem('pair');sessionStorage.removeItem('testPair');sessionStorage.setItem(d.testOnly?'testPair':'pair',d.code)}
  if(!d.code&&!d.pending)sessionStorage.removeItem('testPair')
  const testCode=sessionStorage.getItem('testPair')
@@ -2499,7 +2506,7 @@ async function request(path='status',body){
  showJobTool(d.testOnly?null:d.jobRates||null,!!data&&data.actor!==d.actor)
  data=d;online=true;view()
  if(d.testOnly){$('updated').textContent=d.actor+' · Test access only';return}
- if(moveTarget&&location.hash===moveTarget){location.replace('/control/moves'+moveTarget);return}
+ if(moveTarget&&location.hash===moveTarget){openCalendarScreen();return}
  showReviews(d)
  showActivity(d)
  $('priceTool').hidden=!Array.isArray(d.pricing)

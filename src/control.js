@@ -151,6 +151,16 @@ export function controls(c,root=tmpdir()){
    excluded})
  }
  const chatTest=practice({...c,schedule:inbox.schedule},k=>tester(k)||review.access(k),queue)
+ const cookie=(res,v,age)=>res.setHeader("Set-Cookie","__Host-vp="+v+"; Max-Age="+age+"; Path=/; Secure; HttpOnly; SameSite=Strict")
+ function renew(res,token,key,now){
+  if(!get('SELECT k FROM trusted WHERE k=? AND refreshed<?',key,now-86400000))return
+  const ok=tx(()=>{
+   if(!run('UPDATE sessions SET until=? WHERE k=? AND approved=1 AND until>? AND EXISTS(SELECT 1 FROM bindings WHERE k=?)',now+trustedSeconds*1000,key,now,key).changes)return false
+   run('UPDATE trusted SET refreshed=? WHERE k=?',now,key)
+   return true
+  })
+  if(ok)cookie(res,token,trustedSeconds)
+ }
  async function handle(req,res,path,bot){
  const secure="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; img-src 'self' data:; media-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
  const send=(n,data,html=false)=>{res.writeHead(n,{'Content-Type':html?'text/html; charset=utf-8':'application/json','Content-Security-Policy':secure,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex'});res.end(html?data:JSON.stringify(data))}
@@ -163,7 +173,9 @@ export function controls(c,root=tmpdir()){
  if(path==='/control/moves'||path==='/control/track'){
   const tok=req.headers.cookie?.match(/(?:^|; *)__Host-vp=([a-f0-9]{64})(?:;|$)/)?.[1]||''
   liveBot=bot
-  return trips(req,res,path,hash(tok),send)
+  const sessionKey=hash(tok)
+  if(path==='/control/moves'&&tok&&req.method==='GET'&&review.access(sessionKey)?.name)renew(res,tok,sessionKey,Date.now())
+  return trips(req,res,path,sessionKey,send)
  }
  if(req.method==='GET'&&assets.has(path)){
   const {type,content}=assets.get(path)
@@ -172,7 +184,6 @@ export function controls(c,root=tmpdir()){
  }
  if(req.method==='GET'&&(path==='/control'||path==='/control/'))return send(200,page,true)
  if(req.method!=='POST'||req.headers.origin!==origin||req.headers['x-vanooo']!=='control')return send(403,{})
- const cookie=(v,age)=>res.setHeader("Set-Cookie","__Host-vp="+v+"; Max-Age="+age+"; Path=/; Secure; HttpOnly; SameSite=Strict")
  const token=req.headers.cookie?.match(/(?:^|; *)__Host-vp=([a-f0-9]{64})(?:;|$)/)?.[1]||''
  const key=hash(token)
  const now=Date.now()
@@ -190,12 +201,12 @@ export function controls(c,root=tmpdir()){
  const secret=randomBytes(32).toString('hex'),code=randomBytes(8).toString('hex').toUpperCase()
  run('INSERT INTO sessions VALUES (?,?,?,0)',hash(secret),hash((testOnly?'test:':'')+code),now+300000)
  run('INSERT INTO trusted VALUES(?,0)',hash(secret))
- cookie(secret,300)
+ cookie(res,secret,300)
  return send(200,{code,testOnly})
  }
  if(path==='/control/logout'){
  tx(()=>{for(const table of ['trusted','bindings','ownersessions','testonly','sessions'])run('DELETE FROM '+table+' WHERE k=?',key)})
- cookie('',0);return send(200,{})
+ cookie(res,'',0);return send(200,{})
  }
  if(!s?.approved)return send(401,{pending:!!s})
  if(path.startsWith('/control/test/'))return chatTest(req,path,key,send,bot,res)
@@ -203,18 +214,16 @@ export function controls(c,root=tmpdir()){
   const member=tester(key)
   if(!member)return send(401,{})
   if(path!=='/control/status')return send(403,{})
-  cookie(token,Math.ceil((s.until-now)/1000))
+  cookie(res,token,Math.ceil((s.until-now)/1000))
   return send(200,{testOnly:true,named:true,actor:member.name})
  }
  if(s.approved!==1)return send(403,{})
- if(path==='/control/status'&&get('SELECT k FROM trusted WHERE k=? AND refreshed<?',key,now-86400000)){
-  const ok=tx(()=>{
-   if(!run('UPDATE sessions SET until=? WHERE k=? AND approved=1 AND until>? AND EXISTS(SELECT 1 FROM bindings WHERE k=?)',now+trustedSeconds*1000,key,now,key).changes)return false
-   run('UPDATE trusted SET refreshed=? WHERE k=?',now,key)
-   return true
-  })
-  if(ok)cookie(token,trustedSeconds)
+ if(path==='/control/move-session'){
+  if(!review.access(key)?.name)return send(403,{})
+  renew(res,token,key,now)
+  return send(200,{ready:true})
  }
+ if(path==='/control/status')renew(res,token,key,now)
  if(path.startsWith('/control/calls/')){
   if(!review.access(key)?.admin||!inbox.calls)return send(403,{})
   if(path==='/control/calls/template'){
