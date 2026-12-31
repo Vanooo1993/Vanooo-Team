@@ -33,3 +33,9 @@ test('full panel script parses and all views use shared queue',()=>{
  new Function(html.split('<script>')[1].split('</script>')[0])
  for(const fragment of ['rows.filter(inboxAction)','!r.booking&&inboxAction(r)','visible.sort(inboxOrder)','Review WhatsApp actions'])assert.ok(html.includes(fragment))
 })
+test('Reviews starts with actionable work and keeps answered conversations accessible in All',()=>{
+ assert.ok(html.includes("customerFilter='Action'"))
+ const r={hold:true,handled:'Team replied',state:'Needs team'}
+ for(const filter of ['Action','Open','Unassigned','Follow-ups'])assert.equal(visible(r,filter),false)
+ assert.ok(visible(r,'All')&&!act(r))
+})
