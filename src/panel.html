@@ -991,7 +991,7 @@ $('loadClear').onclick=()=>{showJobTool(jobSetup,true,true);$('loadTool').open=t
 // One queue for Activity, the Reviews badge and the WhatsApp action filter.
 // A linked booking already has its own task. Keep exceptions visible.
 function inboxRank(r){
- if(r.closed)return 99
+ if(r.closed||r.handled)return 99
  if(r.flag==='Urgent')return 0
  if(r.state==='Check delivery'||r.flag==='Interrupted message · check WhatsApp')return 1
  if(r.hold)return 2
@@ -1007,6 +1007,7 @@ function inboxOrder(a,b){
 }
 function inboxVisible(r,filter){
  if(filter==='All')return true
+ if(r.handled)return false
  if(filter==='Action')return inboxAction(r)
  if(filter==='Follow-ups')return !r.closed&&!!r.reminder
  if(filter==='Unassigned')return !r.closed&&r.hold&&!r.assigned
@@ -1070,7 +1071,7 @@ function showActivity(d){
  note('small','Configured means setup is saved. The booking card shows the actual result of each confirmation and Google handoff.')
 }
 
-let customerSignature='',customerUrls=[],customerFilter='Open'
+let customerSignature='',customerUrls=[],customerFilter='Action'
 function clearCustomers(){
  for(const url of customerUrls)URL.revokeObjectURL(url)
  customerUrls=[];customerSignature=''
@@ -1221,7 +1222,7 @@ function showCustomers(info){
   const card=customerNode(root,'section','','estimateCard customerCard')
   customerNode(card,'small',clock(r.at)+' · '+(r.active?'Reply window open':'Replies held'))
   customerNode(card,'h3',(r.name?r.name+' · ':'')+'+'+r.phone)
-  customerNode(card,'strong',[r.state,r.flag!==r.state?r.flag:''].filter(Boolean).join(' · '),needed(r)?'held':'')
+  customerNode(card,'strong',r.handled?r.handled+(r.staffPause?' · AI paused':''):[r.state,r.flag!==r.state?r.flag:''].filter(Boolean).join(' · '),needed(r)?'held':'')
   const origin=info.admin&&campaignHint(r.history)
   if(origin)customerNode(card,'small','Source in recent message · '+origin)
   if(r.visual)loadCard(card,r.visual)

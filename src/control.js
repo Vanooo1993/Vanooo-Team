@@ -1,3 +1,4 @@
+import {pauseReason} from './review-attention.js'
 import {iphoneInbox} from './iphone.js'
 import {calendarBridge} from './calendar-bridge.js'
 import {answerReviews,recordAnswers,recoverAnswers} from './move-answers.js'
@@ -107,7 +108,7 @@ export function controls(c,root=tmpdir()){
  tx(()=>{
   if(!claim('out:'+m.id))return
   const k=isTester(m.to)?scope(m.to):track(m.to,'',Date.now())
-  if(k)change(k,true,'Shared WhatsApp · manual reply')
+  if(k)change(k,true,pauseReason(m,get('SELECT paused,reason,changed FROM gates WHERE k=?',k),Date.now()))
  })
  }
  }

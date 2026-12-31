@@ -1,3 +1,4 @@
+import {handledReason} from './review-attention.js'
 import {recordAnswers} from './move-answers.js'
 import {planningText} from './load-plan.js'
 import {thanks} from './compose.js'
@@ -468,7 +469,8 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    const request=r.bookings?.length?channel(r).desk.list()[0]:null
    const stalled=(r.working||r.pending||r.ackPending)&&clock()-r.at>210000
    const active=!stalled&&!r.ackPending&&!!allowed(r)
-   const staffPause=!!one('SELECT paused FROM gates WHERE k=?',r.key)?.paused
+   const gate=one('SELECT * FROM gates WHERE k=?',r.key)
+   const staffPause=!!gate?.paused
    const confirmed=r.bookings?.some(b=>b.plan&&one("SELECT id FROM trips WHERE json_extract(details,'$.requestId')=?",b.id))
    const expired=clock()-r.last>=23.8*hour&&!r.hold&&!r.closed&&!r.optOut&&!!permit(r.last/1000,r.phone)&&cfg.enabled&&cfg.changed<=r.last
    if(request)result.bookings.push({...request,customerId:r.id,customerRev:r.rev,recipient:r.phone,paused:!active,expired:!!expired})
@@ -501,6 +503,8 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
      receipts:kinds.map(k=>q.docs?.[k]?.status||'Not sent')}
     if(actor.admin)Object.assign(summary.quote,{warnings:q.p.warnings,prices:[q.p.standard.total,q.p.affordable.total],comparison:q.comparison,miles:q.p.journey.totalMiles,volume:q.p.volume})
    }
+   const handled=handledReason(r,gate,delivered(q))
+   if(handled&&!summary.reminder)summary.handled=handled
    result.rows.push(summary)
   }
   return result

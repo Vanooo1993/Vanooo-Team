@@ -382,6 +382,12 @@ test('The signed-in Team API saves the owner switch and respects staff takeover 
  assert.equal((await request('customer',member,{action:'hold',id:card.id,rev:card.rev,confirm:true})).status,200)
  await gate.inbox.customers.drain(card.id)
  assert.equal((await request('status',admin)).body.customer.rows[0].hold,true)
+ await new Promise(resolve=>setTimeout(resolve,25))
+ const outbound={from:phone,to:sender,id:'team-answer',timestamp:Date.now()/1000,type:'text',text:{body:'How can we help?'}}
+ gate.echo('smb_message_echoes',{message_echoes:[outbound]})
+ const answered=(await request('status',member)).body.customer.rows[0]
+ assert.equal(answered.handled,'Team replied')
+ assert.ok(answered.staffPause&&!answered.active)
  assert.equal((await request('customer',admin,{...on,on:false,version:status.body.customer.version})).status,200)
  assert.equal((await request('status',admin)).body.customer.enabled,false)
 })
@@ -1031,4 +1037,45 @@ test('Ambiguous bookings, stale windows, opt-outs and uncertain sends fail close
  assert.equal(answerReviews(f.db,ticket)[0].status,'unconfirmed')
  await assert.rejects(approveAnswers(f.db,x,u,ticket,fail))
  assert.equal(calls,1)
+})
+
+import {pauseReason,handledReason} from './src/review-attention.js'
+test('manual WhatsApp answers clear ordinary work without releasing AI or hiding later questions',async t=>{
+ const f=fixture(t)
+ await f.enable()
+ f.db.exec("ALTER TABLE gates ADD COLUMN reason TEXT; ALTER TABLE gates ADD COLUMN changed INTEGER")
+ f.db.prepare("INSERT INTO gates(k,paused,rev) VALUES(?,0,0)").run(sender)
+ const pause=(reason,at)=>f.db.prepare('UPDATE gates SET paused=1,reason=?,changed=? WHERE k=?').run(reason,at,sender)
+ const incoming=body=>f.desk.receive({from:sender,timestamp:(f.cfg.now+=2000)/1000,id:String(f.cfg.now),type:'text',text:{body}})
+ incoming('Hi there')
+ const at=f.cfg.now
+ pause('Shared WhatsApp · manual reply',at+1800)
+ assert.equal(f.row().handled,'Team replied')
+ incoming('Thanks')
+ assert.equal(f.row().handled,'Team replied')
+ incoming('Can you move my wardrobe?')
+ incoming('Thank you')
+ assert.ok(!f.row().handled&&f.row().hold)
+ const msg={type:'text',text:{body:'Yes'},timestamp:Math.floor(f.cfg.now/1000)}
+ pause(pauseReason(msg,null,f.cfg.now),f.cfg.now)
+ assert.equal(f.row().handled,'Team replied')
+ assert.ok(!f.row().active&&!f.row().closed&&f.row().staffPause)
+ incoming('How much will it cost?')
+ pause(pauseReason(msg,null,f.cfg.now),f.cfg.now)
+ assert.ok(!f.row().handled&&f.row().hold)
+ assert.equal(f.sent.length,0)
+})
+test('only substantive newer replies clear ordinary chat work, independent tasks stay visible',()=>{
+ const r={history:[{body:'Hi there',at:10000}],flag:'Unclear'}
+ const echo={type:'text',text:{body:'Hello'},timestamp:12}
+ const gate=m=>({paused:1,reason:pauseReason(m,null,15000),changed:15000})
+ for(const patch of [{timestamp:9},{timestamp:10},{timestamp:20},{timestamp:undefined},{type:'reaction'},{text:{body:' '}}])
+  assert.equal(handledReason(r,gate({...echo,...patch})), '')
+ const g=gate(echo)
+ assert.equal(handledReason(r,g),'Team replied')
+ assert.equal(pauseReason({...echo,timestamp:9},g,15000),g.reason)
+ for(const patch of [{flag:'Urgent'},{flag:'WhatsApp delivery failed'},{quote:{}},{optOut:true},{flag:'Check changes before booking'},{working:true}])
+  assert.equal(handledReason({...r,...patch},g),'')
+ assert.equal(handledReason({history:[{body:'Many thanks!'}]},null),'Acknowledged')
+ assert.equal(handledReason({history:[{body:'Thanks, what time?'}]},null),'')
 })
