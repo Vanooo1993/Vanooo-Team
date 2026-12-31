@@ -1079,3 +1079,18 @@ test('only substantive newer replies clear ordinary chat work, independent tasks
  assert.equal(handledReason({history:[{body:'Many thanks!'}]},null),'Acknowledged')
  assert.equal(handledReason({history:[{body:'Thanks, what time?'}]},null),'')
 })
+test('passive updates drop out without losing questions or treating a pause as an answer',()=>{
+ const g={changed:5000,paused:1,reason:'Staff · panel'}
+ const check=(...texts)=>handledReason({last:2000,flag:'Unclear',history:texts.map((body,i)=>({body,at:1000+i}))},g)
+ const update='Still waiting for dates. I’ll let you know when I hear.'
+ assert.equal(check(update),'Waiting for customer')
+ assert.equal(check(update,'Can you confirm the total?'),'')
+ assert.equal(check('Please reserve the van',update),'')
+ assert.equal(check('Hello','Monday إن شاء الله'),'Acknowledged')
+ assert.equal(check('Hello','Monday انشالله'),'Acknowledged')
+ assert.equal(check('Monday'),'')
+ assert.equal(check('Monday انشالله','Can you collect at 9?'),'')
+ const pitch='I can help your business with Facebook ads'
+ assert.equal(check(pitch,'?','We can provide customer leads.'),'Sales offer')
+ assert.equal(check(pitch,'I need a removal quote'),'')
+})
