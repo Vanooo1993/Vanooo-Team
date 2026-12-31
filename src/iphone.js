@@ -1,3 +1,4 @@
+import {callerLabel,titleNumber} from './call-label.js'
 import {randomBytes,createHash,timingSafeEqual} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import {callBytes} from './call-desk.js'
@@ -60,6 +61,10 @@ export function iphoneInbox(store,blob,desk,connected,clock=Date.now){
    if(audio.length<250||!['audio/mp4','audio/wav','audio/mpeg'].includes(audioFormat(audio)))return reply(400,'Select Share Audio on one M4A, WAV or MP3 recording.')
    s=read()
    if(!connected()||!matches(token,s.upload))return reply(403,'Shortcut disconnected.')
+   const header=req.headers['x-recording-number']
+   const supplied=callerLabel(header)
+   if(header&&!supplied&&header!=='0')return reply(400,'Check the caller number, or enter 0 for unknown. Nothing uploaded.')
+   const displayNumber=supplied||(!header&&audioFormat(audio)==='audio/mp4'?titleNumber(audio):'')
    const id=sha(audio)
    if(s.done.some(v=>v.id===id))return reply(200,'Already saved. Check Phone enquiries in Reviews.')
    if(s.queue.some(v=>v.id===id))return reply(200,'Already queued. Check Phone enquiries in Reviews.')
@@ -67,7 +72,7 @@ export function iphoneInbox(store,blob,desk,connected,clock=Date.now){
    if(s.queue.length>=4||s.done.filter(v=>clock()-v.at<3600000).length>=15)return reply(429,'Inbox busy. Keep the recording and try again later.')
    const at=clock()
    blob(id).save({data:audio.toString('base64')})
-   s.queue.push({id,at,ext:{'audio/mp4':'m4a','audio/wav':'wav','audio/mpeg':'mp3'}[audioFormat(audio)]})
+   s.queue.push({id,at,displayNumber,fromTitle:!!displayNumber&&!supplied,ext:{'audio/mp4':'m4a','audio/wav':'wav','audio/mpeg':'mp3'}[audioFormat(audio)]})
    store.save(s)
    return reply(202,'Queued for Google Drive and AI. Check Reviews → Phone enquiries in a few minutes.')
   }
@@ -84,14 +89,14 @@ export function iphoneInbox(store,blob,desk,connected,clock=Date.now){
    }
    store.save(s)
    if(!job)return send(200,{})
-   return send(200,{...job,data:blob(job.id).load().data})
+   return send(200,{id:job.id,ext:job.ext,at:job.at,data:blob(job.id).load().data})
   }
   if(path!=='/control/iphone/saved'||!job||job.id!==req.headers['x-file-hash'])return reply(409,'No matching job.')
   const current=()=>connected()&&matches(token,read().worker)
   const audio=Buffer.from(blob(job.id).load().data,'base64')
   if(sha(audio)!==job.id)return reply(409,'Retry upload.')
   try{
-   const result=await desk.ingest({audio,at:job.at,sourceId:'iphone-'+job.id,caller:null,permitted:true},current)
+   const result=await desk.ingest({audio,at:job.at,sourceId:'iphone-'+job.id,caller:null,displayNumber:job.displayNumber,fromTitle:job.fromTitle,permitted:true},current)
    s=read()
    if(!current()||s.queue[0]?.id!==job.id)return reply(409,'Already processed.')
    s.queue.shift()

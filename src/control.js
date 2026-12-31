@@ -304,6 +304,12 @@ export function controls(c,root=tmpdir()){
     return send(200,{ready:!!checked})
    }catch{return send(503,{})}
   }
+  const label=path.match(/^\/control\/calls\/label\/([a-f0-9-]{36})$/)
+  if(label){
+   if(req.method!=='POST'||req.headers['x-confirm']!=='yes')return send(400,{})
+   const ok=inbox.calls.label(label[1],req.headers['x-previous']||'',req.headers['x-caller'])
+   return send(ok?200:409,{})
+  }
   const sms=path.match(/^\/control\/calls\/(reserve-sms|finish-sms)\/([a-f0-9-]{36})$/)
   if(sms){
    const ok=sms[1]==='reserve-sms'?inbox.calls.reserveSms(sms[2]):inbox.calls.finishSms(sms[2])
