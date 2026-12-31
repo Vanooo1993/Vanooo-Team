@@ -1,3 +1,4 @@
+import {callerLabel} from './call-label.js'
 import {readFileSync} from 'node:fs'
 import {createHash,randomUUID,randomBytes,timingSafeEqual} from 'node:crypto'
 import {callOpener} from './customer-intent.js'
@@ -45,18 +46,32 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,speech=tran
    return true
   })
  }
+ function label(id,expected,input){
+  const value=callerLabel(input)
+  if(!value&&input!=='')return false
+  return change(rows=>{
+   const r=rows.find(x=>x.id===id)
+   if(!r||r.phone||r.stage==='Closed'||(r.label||'')!==expected)return false
+   r.label=value
+   r.labelOrigin=value?'Owner':''
+   return true
+  })
+ }
  const list=()=>{
   const rows=read()
   return rows.filter(r=>r.stage!=='Closed').map(row=>{
   const {id,at,phone,stage,facts,missing,draft,code,received,channel,delivery}=row
-  return {automatic:!!row.automatic,smsEligible:smsEligible(rows,row),smsReserved:!!row.smsAt&&!row.smsDone,
+  const iphone=row.ref===hash('iphone-'+row.fingerprint)
+  return {source:iphone?'iPhone':row.automatic?'Groundwire':'Manual import',
+  recording:iphone?'Vanooo_iPhone_'+new Date(at).toISOString().slice(0,19).replace(/[-:]/g,'').replace('T','_')+'_'+row.fingerprint.slice(0,20):undefined,
+  label:row.label||'',labelOrigin:row.labelOrigin,automatic:!!row.automatic,smsEligible:smsEligible(rows,row),smsReserved:!!row.smsAt&&!row.smsDone,
   id,at,phone,channel,delivery,stage:stage==='Analysing'&&clock()-received>240000?'Check recording':stage,facts,missing,draft,
   code:clock()-at<day&&stage==='Check details'?code:undefined
   }
  })
  }
  const busy=new Set()
- async function ingest({audio,caller,at,permitted,sourceId},current){
+ async function ingest({audio,caller,at,permitted,sourceId,displayNumber,fromTitle},current){
   if(!current()||permitted!==true)throw Error('permission')
   const phone=caller===null&&sourceId?'':number(String(caller||''))
   if((!phone&&!(caller===null&&sourceId))||phone&&excluded(phone)||!Number.isSafeInteger(at)||at>clock()+60000||at<=clock()-7*day)throw Error('details')
@@ -73,7 +88,8 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,speech=tran
    }
    if(rows.length>=150||rows.filter(r=>clock()-r.received<3600000).length>=20)throw Error('busy')
    const held=!!phone&&(blocked(phone)||rows.some(r=>r.phone===phone&&r.stage!=='Closed'))
-   rows.unshift({id,at,phone,received:clock(),fingerprint,ref,automatic:!!sourceId,stage:held?'Check existing conversation':'Analysing'})
+   const label=!phone&&sourceId==='iphone-'+fingerprint?callerLabel(displayNumber):''
+   rows.unshift({id,at,phone,label,labelOrigin:label?(fromTitle?'Recording title · check number':'Shortcut'):'',received:clock(),fingerprint,ref,automatic:!!sourceId,stage:held?'Check existing conversation':'Analysing'})
    return {id,held}
   })
   if(result.duplicate||result.held)return result
@@ -158,7 +174,7 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,speech=tran
   store.save({rows})
   return {day:r.day,facts:r.facts,draft:r.draft}
  }
- return {ingest,list,close,match,receipt,reserveSms,finishSms}
+ return {ingest,list,label,close,match,receipt,reserveSms,finishSms}
 }
 
 export async function callBytes(req){

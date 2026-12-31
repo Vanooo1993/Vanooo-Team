@@ -1530,10 +1530,31 @@ function showCalls(info){
  $('callSource').textContent=info.unavailable?'Call review unavailable.':(info.ready?(info.completed?(Date.now()-info.completed>900000?'Drive scan overdue. Last completed ':'Drive scan completed ')+clock(info.completed)+'.':info.last?'Drive connected. Waiting for a completed scan.':'Waiting for the first Drive check.'):'Automatic recording input is not connected.')+(info.unmatched?' '+info.unmatched+' recent recordings need a number or a file check.':'')+' With an approved template, Team can start a new chat if the caller explicitly asks for WhatsApp follow-up. Otherwise ask them to send a word such as “Hi” from the same number during the call or within one hour of its start. With Drive and customer replies enabled, Team waits up to 30 minutes for the recording. Check unmatched calls here.'
  for(const r of rows){
   const card=customerNode(list,'section','','estimateCard')
-  customerNode(card,'small',clock(r.at)+' · '+r.stage)
-  customerNode(card,'h3',r.phone?'+'+r.phone:'Caller number unavailable')
+  customerNode(card,'small',(r.source||'Phone')+' · '+(r.recording?'Uploaded ':'')+clock(r.at)+' · '+r.stage)
+  customerNode(card,'h3',r.phone||r.label?'+'+(r.phone||r.label):'Identify caller · '+clock(r.at))
+  if(r.recording){
+   const title=customerNode(card,'small',r.recording)
+   title.style.overflowWrap='anywhere'
+   customerButton(card,'Copy recording name',()=>navigator.clipboard.writeText(r.recording))
+  }
   if(r.channel)customerNode(card,'small','Requested channel · '+r.channel)
-  if(!r.phone)customerNode(card,'small','Verify the caller in the original call log. No number was inferred from the recording.')
+  if(!r.phone){
+   customerNode(card,'small',(r.labelOrigin||'Check Phone → Recents')+' · Display only. No automatic messages.')
+   const edit=customerNode(card,'details')
+   customerNode(edit,'summary',r.label?'Edit caller number':'Add caller number')
+   const field=customerNode(edit,'input')
+   field.type='tel';field.maxLength=40;field.placeholder='UK number or +country code'
+   field.setAttribute('aria-label','Caller number for '+clock(r.at))
+   field.value=r.label?'+'+r.label:''
+   customerButton(edit,'Save caller number',async()=>{
+    const value=field.value.trim()
+    if(!/^\+?[\d ()-]{8,39}$/.test(value))throw Error('Enter a complete phone number.')
+    const res=await fetch('/control/calls/label/'+r.id,{method:'POST',headers:{'X-Vanooo':'control','X-Confirm':'yes','X-Previous':r.label||'','X-Caller':value}})
+    if(!res.ok)throw Error('Check the number and refresh Reviews before retrying.')
+    await request()
+   })
+   customerButton(edit,'Cancel',()=>{field.value=r.label?'+'+r.label:'';edit.open=false})
+  }
   if(r.delivery)customerNode(card,'strong',r.delivery)
   if(r.draft&&r.stage==='Check details'){
    customerNode(card,'p',r.draft,'customerMessage')

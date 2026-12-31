@@ -251,12 +251,14 @@ test('Private iPhone shortcut → encrypted queue → verified Drive file → re
  assert.equal((await call('upload',key,Buffer.alloc(512))).code,400)
  assert.equal((await call('upload',key,testAudio,{origin:'https://example.invalid'})).code,403)
  const audio=Buffer.concat([Buffer.from('0000ftypM4A '),Buffer.alloc(1000)])
- assert.equal((await call('upload',key,audio)).code,202)
+ assert.equal((await call('upload',key,audio,{'x-recording-number':'unknown'})).code,400)
+ assert.equal((await call('upload',key,audio,{'x-recording-number':'07700900123'})).code,202)
  assert.equal((await call('upload',key,audio)).code,200)
  assert.equal(api.status().pending,1)
  assert.equal(a.count(),0)
  const job=(await call('next',worker)).value
  assert.equal(job.ext,'m4a')
+ assert.equal(job.displayNumber,undefined)
  assert.equal((await call('saved',worker)).code,409)
  let written,fail=true,acks=0
  const folder={getFilesByName:name=>{
@@ -289,6 +291,9 @@ test('Private iPhone shortcut → encrypted queue → verified Drive file → re
  assert.equal(api.status().pending,0)
  assert.equal((await call('upload',key,audio)).code,200)
  assert.equal(a.desk.list()[0].phone,'')
+ assert.equal(a.desk.list()[0].source,'iPhone')
+ assert.equal(a.desk.list()[0].label,'447700900123')
+ assert.equal(a.desk.list()[0].recording,written.name.slice(0,-4))
  assert.equal(a.desk.list()[0].code,undefined)
  assert.match(a.desk.list()[0].draft,/one sofa/)
  assert.ok(!JSON.stringify(config.load()).includes(key))
@@ -305,4 +310,38 @@ test('Private iPhone shortcut → encrypted queue → verified Drive file → re
  assert.equal((await call('upload',key)).code,403)
  active=false
  assert.equal((await call('next',worker)).code,403)
+})
+
+import {callerLabel,titleNumber} from './src/call-label.js'
+test('Manual caller labels survive refresh without granting messaging or changing verified callers',async()=>{
+ const a=setup()
+ const {id}=await a.add({caller:null})
+ assert.equal(a.desk.label(id,'','unknown'),false)
+ assert.ok(a.desk.label(id,'','01603 000 000'))
+ assert.equal(a.desk.list()[0].label,'441603000000')
+ assert.equal(a.desk.label(id,'','07700900123'),false)
+ assert.ok(a.desk.label(id,'441603000000','07700900123'))
+ const row=a.desk.list()[0]
+ assert.equal(row.phone,'')
+ assert.equal(row.smsEligible,false)
+ assert.equal(row.code,undefined)
+ assert.equal(a.desk.match(row.label,'hi',now),undefined)
+ assert.equal((await a.add({caller:null})).duplicate,true)
+ a.desk.close(id)
+ assert.equal(a.desk.label(id,row.label,'07700900222'),false)
+ const b=setup()
+ assert.equal(b.desk.label((await b.add()).id,'','07700900222'),false)
+})
+test('iPhone title extraction accepts a single numeric title only, never arbitrary audio bytes',()=>{
+ const atom=(tag,body)=>{
+  const header=Buffer.alloc(8);header.writeUInt32BE(body.length+8);header.write(tag,4,'latin1')
+  return Buffer.concat([header,body])
+ }
+ const file=(...names)=>['ilst','meta','udta','moov'].reduce((buf,k)=>atom(k,k==='meta'?Buffer.concat([Buffer.alloc(4),buf]):buf),
+  Buffer.concat(names.map(n=>atom('©nam',atom('data',Buffer.concat([Buffer.from([0,0,0,1,0,0,0,0]),Buffer.from(n)]))))))
+ assert.equal(titleNumber(file('Call Recording +44 7700 900123')),'447700900123')
+ assert.equal(titleNumber(file('07700900123','07700900456')),'')
+ assert.equal(titleNumber(atom('mdat',Buffer.from('07700900123'))),'')
+ assert.equal(titleNumber(file('07700900123').subarray(0,40)),'')
+ assert.equal(callerLabel('20261230_123456'),'')
 })
