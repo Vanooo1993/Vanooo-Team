@@ -43,7 +43,7 @@ export const publicWorker=readFileSync(new URL('./sw.js',import.meta.url),'utf8'
 const workerTag='W/"'+hash(publicWorker)+'"'
 const zippedPage=gzipSync(page),zippedWorker=gzipSync(publicWorker)
 function sendPublic(req,res,headers,plain,zipped){
- const gzip=/(?:^|,)\s*gzip\s*(?:,|$)/i.test(req.headers['accept-encoding']||'')
+ const gzip=/(?:^|,)\s*gzip\s*(?:,|$)/i.test(req.headers?.['accept-encoding']||'')
  res.writeHead(200,{...headers,Vary:'Accept-Encoding',...(gzip?{'Content-Encoding':'gzip'}:{})})
  res.end(gzip?zipped:plain)
 }
@@ -253,7 +253,7 @@ export function controls(c,root=tmpdir()){
   const {type,content}=assets.get(path)
   if(path==='/control/sw.js'){
    res.setHeader('ETag',workerTag)
-   if(req.headers['if-none-match']===workerTag){
+   if(req.headers?.['if-none-match']===workerTag){
     res.writeHead(304,{'Cache-Control':'no-cache',Vary:'Accept-Encoding'})
     return res.end()
    }
