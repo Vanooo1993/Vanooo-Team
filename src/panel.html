@@ -324,7 +324,7 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 </div>
 <small id="testMediaStatus" role="status"></small>
 <div id="writer"><textarea id="testText" dir="auto" maxlength="1800" rows="2" aria-label="Test message" placeholder="Message or caption…"></textarea><button class="primary" id="tryTest">Send</button></div>
-<small>Record up to 2 minutes or attach audio up to 5 MB. Send up to 6 photos or a 2-minute video. AI checks video frames without sound. Only send samples you have permission to use.</small>
+<small>Record up to 2 minutes or attach audio up to 5 MB. Send up to 6 photos or a 2-minute video. AI checks video frames and listens to the soundtrack. Only send samples you have permission to use.</small>
 </article>
 <article id="review" data-screen="reviews">
 <div id="bookingRequests" role="status" aria-live="polite"></div>
@@ -1166,7 +1166,7 @@ function loadCard(parent,plan,copy=true){
    $('priceTool').scrollIntoView({block:'start'})
   }
  }
- customerNode(details,'small','Photos and sampled video frames are estimates. Confirm what is moving before quoting.')
+ customerNode(details,'small','Estimates use photos, video samples and available speech. Confirm what is moving before quoting.')
 }
 function customerReview(card,r){
  const q=r.quote
@@ -2656,6 +2656,97 @@ function mediaReady(el,event,start){
   try{start()}catch{fail()}
  })
 }
+// Read only the audio chunks of ordinary iPhone MOV/MP4 files. This avoids
+// copying a large video into the audio decoder. Nothing here is uploaded.
+async function audioTrack(file){
+ const read=async(a,b)=>new DataView(await file.slice(a,b).arrayBuffer())
+ const name=(v,i)=>String.fromCharCode(...new Uint8Array(v.buffer,i+4,4))
+ const u=(v,i)=>v.getUint32(i)
+ let moov
+ for(let i=0,count=0;i+8<=file.size&&count++<512;){
+  const h=await read(i,i+16),size=u(h,0)===1?Number(h.getBigUint64(8)):u(h,0)
+  if(size<8||i+size>file.size)throw Error('container')
+  if(name(h,0)==='moov'&&size<8000000){moov=await read(i,i+size);break}
+  i+=size
+ }
+ if(!moov)throw Error('container')
+ const v=moov
+ const boxes=(base,tag)=>{
+  const hits=[],end=base+u(v,base)
+  for(let p=base+8;p+8<=end;){
+   const size=u(v,p)
+   if(size<8||p+size>end)throw Error('box')
+   if(name(v,p)===tag)hits.push(p)
+   p+=size
+  }
+  return hits
+ }
+ const child=(base,tag)=>{
+  const pos=boxes(base,tag)[0]
+  if(!pos)throw Error('track')
+  return pos
+ }
+ const tracks=boxes(0,'trak')
+ if(!tracks.length||boxes(0,'mvex').length)throw Error('fragmented')
+ const track=tracks.find(t=>name(v,child(child(t,'mdia'),'hdlr')+12)==='soun')
+ if(!track)return null
+ const table=child(child(child(track,'mdia'),'minf'),'stbl')
+ const offsets=boxes(table,'stco')[0]||child(table,'co64'),wide=name(v,offsets)==='co64'
+ const stsc=child(table,'stsc'),stsz=child(table,'stsz')
+ const n=u(v,offsets+12),runs=u(v,stsc+12),fixed=u(v,stsz+12),count=u(v,stsz+16)
+ if(!n||n>12000||!runs||runs>n||count>6000000||(!fixed&&count>500000))throw Error('samples')
+ for(const t of tracks)if(t!==track)v.setUint32(t+4,0x66726565)
+ const head=new Uint8Array([0,0,0,20,102,116,121,112,77,52,65,32,0,0,0,0,105,115,111,109])
+ const mdat=new Uint8Array([0,0,0,0,109,100,97,116]),chunks=[]
+ let sample=0,run=0,total=0
+ for(let i=0;i<n;i++){
+  if(run+1<runs&&u(v,stsc+16+12*(run+1))===i+1)run++
+  const amount=u(v,stsc+20+12*run),pos=offsets+16+i*(wide?8:4)
+  if(!amount||sample+amount>count)throw Error('sample count')
+  const start=wide?Number(v.getBigUint64(pos)):u(v,pos)
+  let length=fixed*amount
+  if(!fixed)for(let j=0;j<amount;j++)length+=u(v,stsz+20+4*(sample+j))
+  sample+=amount
+  if(start+length>file.size||total+length>32000000)throw Error('chunk')
+  const offset=head.length+v.byteLength+8+total
+  if(wide)v.setBigUint64(pos,BigInt(offset));else v.setUint32(pos,offset)
+  chunks.push(file.slice(start,start+length))
+  total+=length
+ }
+ if(sample!==count||!total)throw Error('length')
+ new DataView(mdat.buffer).setUint32(0,total+8)
+ return new Blob([head,v.buffer,mdat,...chunks],{type:'audio/mp4'})
+}
+async function videoSpeech(file){
+ try{
+  const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext
+  if(!Offline)throw Error()
+  let audio
+  try{
+   const track=await audioTrack(file)
+   if(!track)return null
+   audio=await new Offline(1,1,16000).decodeAudioData(await track.arrayBuffer())
+  }catch{
+   if(file.size>64000000)throw Error()
+   audio=await new Offline(1,1,16000).decodeAudioData(await file.arrayBuffer())
+  }
+  if(audio.sampleRate!==16000||!audio.length||audio.duration>121)throw Error()
+  const pcm=new Int16Array(Math.min(audio.length,1920000))
+  const channels=Array.from({length:audio.numberOfChannels},(_,i)=>audio.getChannelData(i))
+  let audible=0
+  for(let i=0;i<pcm.length;i++){
+   let sum=0
+   for(const channel of channels)sum+=channel[i]
+   pcm[i]=Math.max(-32768,Math.min(32767,Math.round(sum*32767/channels.length)))
+   if(Math.abs(pcm[i])>40)audible++
+  }
+  if(audible<160)return null
+  const bytes=new Uint8Array(pcm.buffer)
+  let encoded=''
+  for(let i=0;i<bytes.length;i+=12288)encoded+=btoa(String.fromCharCode(...bytes.subarray(i,i+12288)))
+  return encoded
+ }catch{return 'unreadable'}
+}
 async function prepareTestMedia(item,caption){
  const {kind,files,urls}=item,parts=[]
  if(kind==='voice'){
@@ -2698,7 +2789,8 @@ async function prepareTestMedia(item,caption){
   canvas.width=canvas.height=1
  }
  if(parts.reduce((sum,s)=>sum+s.length,0)>6666668)throw Error('size')
- return JSON.stringify({kind,caption,parts})
+ const speech=kind==='video'?await videoSpeech(files[0]):undefined
+ return JSON.stringify({kind,caption,parts,speech})
 }
 function forgetTest(){
  clearMedia()
@@ -2744,9 +2836,9 @@ async function runTest(action){
     return
    }
    if(epoch!==testEpoch||item!==testMedia||!online)return
-   info.textContent=item.kind==='voice'?'Transcribing and preparing a reply…':'Checking visible items and quantities…'
+   info.textContent=item.kind==='voice'?'Transcribing and preparing a reply…':item.kind==='video'?'Listening and checking items…':'Checking visible items and quantities…'
   }
-  const response=await fetch('/control/test/'+(item?'media':action),{method:'POST',headers:{'X-Vanooo':'control'},body:payload,signal:AbortSignal.timeout(item?165000:115000)})
+  const response=await fetch('/control/test/'+(item?'media':action),{method:'POST',headers:{'X-Vanooo':'control'},body:payload,signal:AbortSignal.timeout(item?185000:115000)})
   const d=await response.json()
   if(epoch!==testEpoch)return
   if(response.status===401||response.status===403){forgetTest();request();return}

@@ -1,3 +1,4 @@
+import {walkthrough} from './walkthrough.js'
 import {transcribe} from './voice.js'
 import {estimate,documents} from './engine.js'
 import {complete} from './pricing.js'
@@ -65,7 +66,7 @@ export async function frames(bytes,core=process.env.TEAM_CORE,wasm=process.env.T
    timer=setTimeout(()=>reject(Error()),25000)
    worker.once('error',reject)
    worker.once('exit',()=>reject(Error()))
-   worker.once('message',list=>list.length>=2?resolve(list):reject(Error()))
+   worker.once('message',result=>result.frames?.length>=2?resolve(result):reject(Error()))
   })
  }finally{clearTimeout(timer);await worker.terminate();decoding=false}
 }
@@ -82,8 +83,10 @@ async function queuedFrames(bytes,current){
  decodeQueue=task.catch(()=>{})
  try{return await task}finally{waiting--}
 }
-export async function inspectLoad(media,c,previous,current=()=>true){
+export async function inspectLoad(media,c,previous,current=()=>true,notes=''){
  if(!media.length||media.length>6||media.filter(m=>m.type==='video').length>2)throw Error('Split media')
+ const narration=[]
+ let unclear=false
  const images=[],seen=new Set(previous?.digests||[])
  let bytesRead=0,photos=previous?.photos||0,clips=previous?.clips||0
  for(const item of media){
@@ -96,7 +99,13 @@ export async function inspectLoad(media,c,previous,current=()=>true){
   if(seen.has(digest))continue
   seen.add(digest)
   if(clip){
-   const samples=await queuedFrames(bytes,current)
+   const {frames:samples,speech,unreadable}=await (c.practiceDecode||queuedFrames)(bytes,current)
+   if(!current())throw Error('Chat changed')
+   const audio=await walkthrough(c,speech,unreadable)
+   if(!current())throw Error('Chat changed')
+   if(audio.hold)return {kind:audio.hold}
+   if(audio.text)narration.push({video:clips+1,firstFrame:images.length+1,lastFrame:images.length+samples.length,text:audio.text})
+   if(audio.unclear)unclear=true
    for(const frame of samples)images.push({type:'input_image',image_url:'data:image/jpeg;base64,'+Buffer.from(frame).toString('base64')})
    clips++
   }else{
@@ -108,7 +117,7 @@ export async function inspectLoad(media,c,previous,current=()=>true){
  }
  if(!images.length&&previous)return previous
  if(!current())throw Error('Chat changed')
- const plan=await identify(images,previous,c)
+ const plan=await identify(images,previous,c,{notes,narration,unclear})
  if(plan.kind!=='inventory')return {kind:plan.kind}
  return {...plan,digests:[...seen].slice(-24),photos,clips}
 }

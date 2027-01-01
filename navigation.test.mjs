@@ -226,7 +226,16 @@ test('AI Test previews, cancels and sends media only to the private endpoint',as
  assert.equal(sent.length,1)
  select('testPhotos');$('testText').value='Living room'
  await $('tryTest').onclick()
- select('testVideo');await $('tryTest').onclick()
+ ctx.btoa=btoa
+ ctx.window.OfflineAudioContext=class{
+  async decodeAudioData(){return {length:16000,sampleRate:16000,duration:1,numberOfChannels:1,getChannelData:()=>new Float32Array(16000).fill(.5)}}
+ }
+ $('testVideo').onchange({target:{files:[new Blob([Buffer.alloc(128)])]}})
+ await $('tryTest').onclick()
+ const pcm=Buffer.from(sent[2][1].speech,'base64')
+ assert.equal(pcm.length,32000)
+ assert.equal(pcm.readInt16LE(0),16384)
+ assert.equal(sent[1][1].speech,undefined)
  assert.deepEqual(sent.map(([url,p])=>[url,p.kind,p.parts.length,p.caption]),[
   ['/control/test/media','voice',1,''],['/control/test/media','photos',1,'Living room'],['/control/test/media','video',6,'']
  ])
