@@ -77,7 +77,7 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
   if(s.status==='failed')state='failed-'+failure(0,s.errors?.[0])
   else if(['accepted','sent','delivered','read'].indexOf(s.status)>['accepted','sent','delivered','read'].indexOf(state)&&!state.startsWith('failed'))state=s.status
  }
- for(const s of v.statuses||[])if(s.recipient_id!==owner)gate?.inbox?.customers?.receipt(s.recipient_id,s.id,s.status)
+ for(const s of v.statuses||[])if(s.recipient_id!==owner)gate?.inbox?.customers?.receipt(s.recipient_id,s.id,s.status,s.errors?.[0]?.code)
  for(const m of v.messages||[]){
  if(m.from!==owner&&!gate?.role(m.from)&&!gate?.isTester?.(m.from)){
   if(!v.group_id&&!m.group_id&&(!m.to||m.to==='__PRIVATE_BUSINESS_NUMBER__')&&!m.from_me&&m.from!==phone&&m.from!=='__PRIVATE_BUSINESS_NUMBER__')gate?.inbox?.customers?.receive(m)
@@ -202,3 +202,4 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
  }
  return {receive,staffDiagnostic:diagnostics.view,reserveTest:()=>{if(limited())return false;recent.push(clock());return true},ready:enabled,status:()=>state,details:()=>({answer,commands:receipt,selfSeen,sharedSeen,limit:limited()?'reached':'ok'}),drain:()=>Promise.all([...queues.values(),confirmations])}
 }
+
