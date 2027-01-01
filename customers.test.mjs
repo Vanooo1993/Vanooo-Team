@@ -1212,3 +1212,70 @@ test('A negative template check always wins over the owner-selected invitation',
  await send({managerTemplate,preview})
  assert.equal(f.sent.length,0)
 })
+
+import {practice as mediaPractice} from './src/practice.js'
+function practiceMedia(extra={}){
+ let member=true,quota=true,contexts=[],visuals=[]
+ const chat=mediaPractice({
+  practiceSpeech:async(_,buf,type)=>{assert.equal(type,'audio/wav');return 'Can you move this sofa?'},
+  practiceAI:async ctx=>{contexts.push(ctx);return {record:{},reply:'Please share the collection postcode.'}},
+  visualRequest:async(_,params)=>{
+   visuals.push(params.input[0].content)
+   return {text:JSON.stringify(observation([visible('3-seater sofa')]))}
+  },...extra},key=>member&&{op:key}, {update:()=>assert.fail('No staff quote publication')})
+ const call=async(action,body='',key='staff')=>{
+  const req=AudioStream.from([body])
+  req.headers={}
+  return chat(req,'/control/test/'+action,key,(status,result)=>({status,...result}),{reserveTest:()=>quota})
+ }
+ return {contexts,visuals,call,revoke:()=>member=false,stop:()=>quota=false}
+}
+const sampleVoice=Buffer.concat([Buffer.from('RIFF0000WAVE'),Buffer.alloc(450)]).toString('base64')
+const samplePhoto=Buffer.concat([Buffer.from('ffd8ff','hex'),Buffer.alloc(240),Buffer.from('ffd9','hex')]).toString('base64')
+const sampleMedia=(kind,parts,caption='')=>JSON.stringify({kind,caption,parts})
+test('AI Test turns voice into a test message, includes captions and keeps the recording out of history',async()=>{
+ const {contexts,call}=practiceMedia()
+ const r=await call('media',sampleMedia('voice',[sampleVoice],'From Norwich'))
+ assert.equal(r.status,200)
+ assert.equal(contexts[0].incoming.body,'From Norwich\nCan you move this sofa?')
+ assert.equal(r.messages[0].media,'voice')
+ assert.match(r.messages[0].sent,/postcode/)
+ assert.ok(!JSON.stringify(r).includes(sampleVoice))
+ assert.deepEqual((await call('history','','other')).messages,[])
+ assert.deepEqual((await call('clear')).messages,[])
+})
+test('AI Test estimates photos and video as one inventory, including visual context for later voice messages',async()=>{
+ const {contexts,visuals,call}=practiceMedia()
+ const photos=await call('media',sampleMedia('photos',[samplePhoto,samplePhoto],'Kitchen'))
+ assert.equal(photos.status,200)
+ assert.equal(photos.messages[0].plan.photos,2)
+ assert.equal(photos.messages[0].plan.vehicle,'Transit')
+ assert.match(photos.messages[0].body,/Kitchen/)
+ const clip=await call('media',sampleMedia('video',Array(6).fill(samplePhoto)))
+ assert.equal(clip.messages[1].plan.clips,1)
+ assert.equal(clip.messages[1].plan.items[0].count,1)
+ assert.equal(visuals[1].length,7)
+ assert.ok(!JSON.stringify(clip).includes(samplePhoto))
+ await call('media',sampleMedia('voice',[sampleVoice]))
+ assert.match(contexts[0].visibleItems,/sofa/)
+ await call('clear')
+ await call('send','Something else')
+ assert.equal(contexts[1].visibleItems,undefined)
+})
+test('AI Test rejects unsupported media, excess items, external URLs and unauthorised or over-quota uploads',async()=>{
+ const {call,stop,revoke,visuals}=practiceMedia()
+ for(const [kind,parts] of [['voice',[samplePhoto]],['video',[samplePhoto]],['photos',Array(7).fill(samplePhoto)],['photos',['https://example.invalid']],['voice',[]],['raw',[sampleVoice]]]){
+  assert.equal((await call('media',sampleMedia(kind,parts))).status,400)
+ }
+ const media=sampleMedia('photos',[samplePhoto])
+ stop()
+ assert.equal((await call('media',media)).status,429)
+ revoke()
+ assert.equal((await call('media',media)).status,403)
+ assert.deepEqual(visuals,[])
+})
+test('AI Test never publishes results after losing access during transcription',async()=>{
+ const f=practiceMedia({practiceSpeech:async()=>{f.revoke();return 'Private sample'}})
+ assert.equal((await f.call('media',sampleMedia('voice',[sampleVoice]))).status,401)
+ assert.equal(f.contexts.length,0)
+})
