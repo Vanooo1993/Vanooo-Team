@@ -8,6 +8,7 @@ import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {randomUUID} from 'node:crypto'
 import {Readable} from 'node:stream'
+import {gunzipSync} from 'node:zlib'
 
 test('Syrian international numbers normalise consistently without changing UK or other international handling',()=>{
  for(const value of ['+963 900 000 111','00963 900 000 111','963900000111','+963 (900) 000-111'])assert.equal(number(value),'963900000111')
@@ -40,6 +41,27 @@ test('Owner-approved Syrian staff sign-in grants normal staff access without Wha
   return pair.cookie
  }
  const admin=await link(owner),staff=await link(other) // Same display name is not the owner identity.
+ // Browser startup files must be identical with and without a signed-in cookie.
+ for(const path of ['/control/','/control/sw.js']){
+  const load=async(headers={})=>{
+   const result={headers:{}}
+   await gate.handle({method:'GET',headers},{
+    setHeader(k,v){result.headers[k]=v},
+    writeHead(status,values){result.status=status;Object.assign(result.headers,values)},
+    end(body){result.body=body}
+   },path,bot)
+   return result
+  }
+  const plain=await load(),compressed=await load({cookie:staff,'accept-encoding':'gzip, deflate, br'})
+  assert.equal(plain.status,200)
+  assert.equal(compressed.headers['Content-Encoding'],'gzip')
+  assert.ok(gunzipSync(compressed.body).equals(Buffer.from(plain.body)))
+  assert.ok(!plain.body.includes(staff))
+  if(path.endsWith('sw.js')){
+   assert.ok(plain.headers.ETag)
+   assert.equal((await load({'if-none-match':plain.headers.ETag})).status,304)
+  }
+ }
  // A previously signed-in owner using the standard WhatsApp link is recognised
  // by their authenticated number, without granting the separate restart right.
  const ordinaryOwner=await link(owner,false)

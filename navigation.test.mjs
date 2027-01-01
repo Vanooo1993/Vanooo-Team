@@ -269,7 +269,7 @@ function networkFixture(page,responses,actor='Staff'){
   }}
  const part=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)))
  vm.runInNewContext(page==='panel'
-  ?part('function offline()', 'window.addEventListener')+part('const canRetryRead=',"$('q').oninput")
+  ?part('function offline(', 'window.addEventListener')+part('const canRetryRead=',"$('q').oninput")
   :part('const canRetryRead=','function button(')+part('let retryList',"if(guest){$('back')"),ctx)
  return {ctx,$,calls,timers}
 }
@@ -385,4 +385,54 @@ test('Saved originals open on demand and stop when the chat attachment is closed
   if(tag!=='img')assert.ok(player.paused)
   assert.equal(content.children.length,0)
  }
+})
+import {publicWorker} from './src/control.js'
+
+function startup(fetch,timeout=setTimeout){
+ const events={},origin='https://team.example'
+ const self={location:{origin},addEventListener:(name,fn)=>events[name]=fn}
+ vm.runInNewContext(publicWorker,{self,fetch,URL,Response,AbortController,setTimeout:timeout,clearTimeout})
+ return (request={},preloadResponse)=>{
+  let result
+  events.fetch({request:{method:'GET',mode:'navigate',url:origin+'/control/#test',...request},
+   preloadResponse,respondWith(promise){result=promise}})
+  return result
+ }
+}
+test('failed Team navigation opens the public shell and resumes each staff session through live status',async()=>{
+ const broken=async()=>{throw TypeError('Tunnel closed')}
+ const interrupted=()=>new Response(new ReadableStream({start(c){c.error(Error('Interrupted body'))}}))
+ const failures=[startup(broken),startup(interrupted),startup(()=>new Response('',{status:503})),
+  startup(()=>new Promise(()=>{}),fn=>setTimeout(fn,1))]
+ for(const [i,open] of failures.entries()){
+  const response=await open()
+  assert.equal(response.headers.get('cache-control'),'no-store')
+  assert.match(response.headers.get('content-security-policy'),/frame-ancestors 'none'/)
+  const html=await response.text()
+  assert.match(html,/<title>Vanooo Team<\/title>/)
+  assert.doesNotMatch(html,/No actions are queued|Synthetic staff/)
+  assert.ok(html.includes(read('panel.html').split('const canRetryRead=')[1].split("$('q').oninput")[0]))
+  const actor='Synthetic staff '+i
+  const {ctx,$,timers}=networkFixture('panel',[0,0,200],actor)
+  ctx.location.hash='#test'
+  await ctx.request()
+  await timers.get(1)()
+  assert.equal($('dashboard').hidden,true)
+  assert.match($('offline').textContent,/could not reach/)
+  await ctx.request()
+  assert.equal(ctx.location.hash,'#test')
+  assert.equal($('dashboard').hidden,false)
+  assert.ok($('updated').textContent.startsWith(actor))
+ }
+})
+test('startup prefers live navigation, preserves refusals and never intercepts data, files or actions',async()=>{
+ let calls=0
+ const open=startup(async()=>{calls++;return new Response('Denied',{status:403})})
+ const live=await open({},Promise.resolve(new Response('Live')))
+ assert.equal(await live.text(),'Live')
+ for(const request of [{method:'POST'},{mode:'cors'},{url:'https://elsewhere.example/control/'},
+  {url:'https://team.example/control/moves'},{url:'https://team.example/control/status'}])assert.equal(open(request),undefined)
+ assert.equal(calls,0)
+ assert.equal((await open()).status,403)
+ assert.equal(calls,1)
 })

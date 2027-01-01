@@ -21,6 +21,7 @@ import {reviews} from './review.js'
 import {commandService,number,trustedSeconds} from './commands.js'
 import {DatabaseSync} from 'node:sqlite'
 import {createHash,randomBytes,randomInt} from 'node:crypto'
+import {gzipSync} from 'node:zlib'
 import {mkdirSync,readFileSync,statSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -34,9 +35,21 @@ const page=readFileSync(new URL('./panel.html',import.meta.url),'utf8')
  .replace('</html>',()=>readFileSync(new URL('./calendar-ui.html',import.meta.url),'utf8')+'</html>')
  .replace('/*quote-discount*/null',()=>affordableTotal.toString())
  .replace('/*team-stock*/{}',()=>JSON.stringify(catalogue).replaceAll('<','\\u003c'))
+const secure="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; font-src 'self' blob: data:; connect-src 'self' blob:; worker-src 'self'; manifest-src 'self'; frame-src blob: https://drive.google.com/file/d/; img-src 'self' data: blob:; media-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+const publicHeaders={'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':secure,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex'}
+// Only the static, signed-out GET template is bundled. Never use a request or session response here.
+export const publicWorker=readFileSync(new URL('./sw.js',import.meta.url),'utf8')
+ .replace('/*public-team-page*/null',()=>JSON.stringify({page,headers:publicHeaders}))
+const workerTag='W/"'+hash(publicWorker)+'"'
+const zippedPage=gzipSync(page),zippedWorker=gzipSync(publicWorker)
+function sendPublic(req,res,headers,plain,zipped){
+ const gzip=/(?:^|,)\s*gzip\s*(?:,|$)/i.test(req.headers['accept-encoding']||'')
+ res.writeHead(200,{...headers,Vary:'Accept-Encoding',...(gzip?{'Content-Encoding':'gzip'}:{})})
+ res.end(gzip?zipped:plain)
+}
 const assets=new Map(['app.webmanifest','sw.js','icon-180.png','icon-192.png','icon-512.png','icon-540.png'].map(file=>['/control/'+file,{
  type:file.endsWith('.png')?'image/png':file==='sw.js'?'text/javascript; charset=utf-8':'application/manifest+json',
- content:readFileSync(new URL('./'+file,import.meta.url))
+ content:file==='sw.js'?publicWorker:readFileSync(new URL('./'+file,import.meta.url))
 }]))
 for(const [name,path] of [['pdf',process.env.TEAM_PDF_VIEW],['pdf.worker',process.env.TEAM_PDF_WORKER]]){
  if(path)assets.set('/control/'+name+'.mjs',{type:'text/javascript; charset=utf-8',content:readFileSync(path)})
@@ -210,8 +223,13 @@ export function controls(c,root=tmpdir()){
   if(ok)cookie(res,token,trustedSeconds)
  }
  async function handle(req,res,path,bot){
- const secure="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; font-src 'self' blob: data:; connect-src 'self' blob:; worker-src 'self'; manifest-src 'self'; frame-src blob: https://drive.google.com/file/d/; img-src 'self' data: blob:; media-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
- const send=(n,data,html=false,teamFrame=false)=>{res.writeHead(n,{'Content-Type':html?'text/html; charset=utf-8':'application/json','Content-Security-Policy':teamFrame===true?secure.replace("frame-ancestors 'none'","frame-ancestors 'self'"):secure,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex'});res.end(html?data:JSON.stringify(data))}
+ const send=(n,data,html=false,teamFrame=false)=>{
+  const headers={...publicHeaders}
+  if(!html)headers['Content-Type']='application/json'
+  if(teamFrame===true)headers['Content-Security-Policy']=secure.replace("frame-ancestors 'none'","frame-ancestors 'self'")
+  res.writeHead(n,headers)
+  res.end(html?data:JSON.stringify(data))
+ }
  if((req.method==='GET'||req.method==='HEAD')&&/^\/control\/test\/original\/[a-f0-9-]{36}$/.test(path)){
   const tok=req.headers.cookie?.match(/(?:^|; *)__Host-vp=([a-f0-9]{64})(?:;|$)/)?.[1]
   if(!tok)return send(401,{})
@@ -233,10 +251,18 @@ export function controls(c,root=tmpdir()){
  }
  if(req.method==='GET'&&assets.has(path)){
   const {type,content}=assets.get(path)
+  if(path==='/control/sw.js'){
+   res.setHeader('ETag',workerTag)
+   if(req.headers['if-none-match']===workerTag){
+    res.writeHead(304,{'Cache-Control':'no-cache',Vary:'Accept-Encoding'})
+    return res.end()
+   }
+   return sendPublic(req,res,{'Content-Type':type,'X-Content-Type-Options':'nosniff','Cache-Control':'no-cache','Cross-Origin-Resource-Policy':'same-origin'},content,zippedWorker)
+  }
   res.writeHead(200,{'Content-Type':type,'X-Content-Type-Options':'nosniff','Cache-Control':'no-cache','Cross-Origin-Resource-Policy':'same-origin'})
   return res.end(content)
  }
- if(req.method==='GET'&&(path==='/control'||path==='/control/'))return send(200,page,true)
+ if(req.method==='GET'&&(path==='/control'||path==='/control/'))return sendPublic(req,res,publicHeaders,page,zippedPage)
  if(req.method!=='POST'||req.headers.origin!==origin||req.headers['x-vanooo']!=='control')return send(403,{})
  const token=req.headers.cookie?.match(/(?:^|; *)__Host-vp=([a-f0-9]{64})(?:;|$)/)?.[1]||''
  const key=hash(token)
