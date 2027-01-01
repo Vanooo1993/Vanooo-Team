@@ -401,3 +401,52 @@ test('Playback sync links only recent recording IDs and checks audio without re-
  vm.runInNewContext(readFileSync('./src/playback.gs','utf8')+'\nsyncTeamPlayback();syncTeamPlayback()',ctx)
  assert.deepEqual(sent,[['i',digest],['g','groundwire']])
 })
+
+import {briefCall} from './src/call-intake.js'
+const modelFixture=(data={})=>({callModel:async()=>({text:JSON.stringify({...facts,summary:'Caller wants a sofa moved on 21 May.',reply:'Could you confirm the date?',needsReply:true,...data})})})
+test('Private brief covers quotes and existing customers without making promises or copying secrets',async()=>{
+ const call=await briefCall(modelFixture(),speech,now)
+ assert.match(call.summary,/sofa/)
+ assert.match(call.draft,/one sofa/)
+ const existing=await briefCall(modelFixture({kind:'existing'}),'Please check my move date',now)
+ assert.match(existing.draft,/confirm the date/)
+ for(const variant of [{kind:'declined'},{kind:'sensitive'},{unclear:true},{differentNumber:true},{kind:'other',needsReply:false},{kind:'existing',reply:'Pay £250'}]){
+  assert.equal((await briefCall(modelFixture(variant),speech,now)).draft,'')
+ }
+ assert.equal((await briefCall(modelFixture(),speech+' Do not contact me.',now)).draft,'')
+})
+function reviewFixture(){
+ let state={},sent=0
+ const desk=callDesk({reviewOnly:true,c:modelFixture(),store:{load:()=>structuredClone(state),save:v=>state=structuredClone(v)},clock:()=>now,tx:f=>f(),excluded:()=>false,blocked:()=>true,allow:()=>true,speech:async()=>speech,transport:async()=>sent++})
+ return {desk,sent:()=>sent,reset:()=>{Object.assign(state.rows[0],{summary:'',draft:'',stage:'Needs review',reason:'',note:'Private'})}}
+}
+test('Existing threads are summarised privately and edited approvals never contact a caller',async()=>{
+ const {desk,sent}=reviewFixture()
+ const {id}=await desk.ingest({audio:testAudio,caller:'07700900123',at:now,sourceId:'a'.repeat(25),permitted:true},()=>true)
+ assert.match(desk.list()[0].summary,/sofa/)
+ const input={draft:'Could you confirm your date?',revision:0,confirm:true}
+ assert.equal(desk.approveDraft(id,{...input,confirm:false}),false)
+ assert.equal(desk.approveDraft(id,input),true)
+ assert.equal(desk.approveDraft(id,input),false)
+ const row=desk.list()[0]
+ assert.equal(row.approved,true)
+ assert.equal(row.draft,input.draft)
+ assert.equal(row.code,undefined)
+ assert.equal(desk.match(row.phone,'Hi',now),undefined)
+ assert.equal(sent(),0)
+ assert.equal(desk.reviewCall(id,{revision:1,note:'',outcome:'Test call'}),true)
+ assert.equal(desk.approveDraft(id,{...input,revision:2}),false)
+})
+test('Backfill checks original bytes and eligibility, keeps notes and never replays a completed brief',async()=>{
+ const {desk,reset,sent}=reviewFixture(),file='a'.repeat(25)
+ await desk.ingest({audio:testAudio,caller:null,at:now,sourceId:file,permitted:true},()=>true)
+ reset()
+ assert.deepEqual(desk.pendingAudio(),[file])
+ assert.equal(await desk.reanalyse(file,Buffer.alloc(999),()=>true),false)
+ assert.equal(await desk.reanalyse(file,testAudio,()=>false),false)
+ assert.equal(await desk.reanalyse(file,testAudio,()=>true),true)
+ assert.equal(await desk.reanalyse(file,testAudio,()=>true),false)
+ assert.equal(desk.list()[0].note,'Private')
+ assert.deepEqual(desk.pendingAudio(),[])
+ assert.equal(sent(),0)
+})

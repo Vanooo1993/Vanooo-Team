@@ -1471,7 +1471,7 @@ $('checkCallTemplate').onclick=async()=>{
   const result=await fetch('/control/calls/template',{method:'POST',headers:{'X-Vanooo':'control'}})
   if(!result.ok)throw Error()
   const {ready}=await result.json()
-  if(gen===callGeneration)status.textContent=ready?'Approved utility message verified. Team can start eligible chats.':'The approved utility message is unavailable. Ask callers to send Hi.'
+  if(gen===callGeneration)status.textContent=ready?'Utility message verified. Phone replies still require your review.':'The approved utility message is unavailable. Ask callers to send Hi.'
  }catch{if(gen===callGeneration)status.textContent='Unable to verify the template with Meta. Ask callers to send Hi.'}
  finally{btn.disabled=false}
 }
@@ -1518,6 +1518,10 @@ function callReview(card,r){
   'Analysing':'Processing this recording. No action needed yet.'
  }
  customerNode(card,'strong',r.outcome||r.stage)
+ if(r.summary){
+  customerNode(card,'h3','AI call summary')
+  customerNode(card,'p',r.summary,'customerMessage')
+ }
  customerNode(card,'p',r.reason||reason[r.stage]||'No quotation draft was prepared. Listen for a move request, check Chats, then mark the call for follow-up or finish the review.')
  const actions=customerNode(card,'div','','quoteActions')
  const link=(title,href)=>{
@@ -1597,6 +1601,7 @@ function showCalls(info){
  $('callSource').textContent=info.unavailable?'Call review unavailable.':(info.ready?(info.completed?(Date.now()-info.completed>900000?'Drive scan overdue. Last checked ':'Drive checked ')+clock(info.completed)+'.':'Waiting for Drive scan.'):'Automatic input disconnected.')+(info.unmatched?' '+info.unmatched+' files need checking in Drive.':'')
  if(sig===callSig)return
  callSig=sig
+ const edits=new Map(Array.from(list.querySelectorAll('textarea[data-call-draft]'),e=>[e.dataset.callDraft,e.value]))
  list.replaceChildren()
  if(!count&&!info.unavailable)customerNode(list,'p','No calls waiting for review.')
  const history=document.createElement('details')
@@ -1627,25 +1632,35 @@ function showCalls(info){
    customerButton(edit,'Cancel',()=>{field.value=r.label?'+'+r.label:'';edit.open=false})
   }
   if(r.delivery)customerNode(card,'strong',r.delivery)
-  if(r.draft&&r.stage==='Check details'){
-   customerNode(card,'p',r.draft,'customerMessage')
-   customerNode(card,'small','Check the wording and the customer’s permission before using a draft. If already contacted, close this entry.')
-   const actions=customerNode(card,'div','','quoteActions')
-   const copy=(title,value)=>customerButton(actions,title,async button=>{
-    await navigator.clipboard.writeText(value)
-    button.textContent='Copied'
-   })
-   if(r.phone&&!r.delivery)copy('Copy follow-up',r.draft)
-   const smsAction=(label,action)=>customerButton(actions,label,async button=>{
-    button.disabled=true
-    const res=await fetch('/control/calls/'+action+'/'+r.id,{method:'POST',headers:{'X-Vanooo':'control'}})
-    if(!res.ok)throw Error('The call changed. Do not send. Refresh Reviews.')
+  if(r.draft&&r.stage==='Check details'&&!r.delivery){
+   customerNode(card,'h3',r.approved?'Approved WhatsApp reply':'Suggested WhatsApp reply')
+   const draft=customerNode(card,'textarea')
+   draft.value=edits.get(r.id+'-'+r.revision)??r.draft
+   draft.dataset.callDraft=r.id+'-'+r.revision
+   draft.maxLength=1100;draft.rows=8;draft.style.width='100%'
+   draft.setAttribute('aria-label','WhatsApp draft for '+clock(r.at))
+   customerNode(card,'small','Approval saves this wording privately. Check the right customer and their permission in WhatsApp before sending. No automatic message.')
+   const buttons=customerNode(card,'div','','quoteActions')
+   const approve=customerButton(buttons,'Approve reply',async()=>{
+    const text=draft.value.trim()
+    if(!text||text.length>1100)throw Error('Check the reply length.')
+    if(!confirm('Approve this exact reply? It will be saved for you to send in WhatsApp.'))return
+    const res=await fetch('/control/calls/approve/'+r.id,{method:'POST',headers:{'X-Vanooo':'control','Content-Type':'application/json'},body:JSON.stringify({draft:text,revision:r.revision,confirm:true})})
+    if(!res.ok)throw Error('Refresh Reviews and check this call again.')
     await request()
-   })
-   if(r.smsEligible)smsAction('Reserve SMS follow-up','reserve-sms')
-   if(r.smsReserved)smsAction('Mark SMS submitted','finish-sms')
-   if(r.automatic&&r.code&&!r.delivery&&Date.now()-r.at<3600000)copy('Copy WhatsApp invitation','Thank you for calling Vanooo Removals. To continue your quotation, please send us a quick hello from this number at https://wa.me/__PRIVATE_BUSINESS_NUMBER__?text=Hi')
-   else if(r.code&&!r.delivery)copy('Copy WhatsApp invitation','Thank you for calling Vanooo Removals. To continue your quotation on WhatsApp, open https://wa.me/__PRIVATE_BUSINESS_NUMBER__?text=MOVE%20'+r.code+' and send the prepared message today.')
+   },'primary')
+   const copy=customerButton(buttons,'Copy approved reply',async b=>{
+    if(!r.approved||draft.value!==r.draft)return
+    await navigator.clipboard.writeText(r.draft)
+    b.textContent='Copied · paste in WhatsApp'
+   },'primary')
+   const open=customerButton(buttons,r.phone?'Open reply in WhatsApp':'Choose chat in WhatsApp',()=>{
+    if(!r.approved||draft.value!==r.draft)return
+    location.href='whatsapp://send?'+(r.phone?'phone='+encodeURIComponent(r.phone)+'&':'')+'text='+encodeURIComponent(r.draft)
+   },'primary')
+   const sync=()=>{open.hidden=copy.hidden=!r.approved||draft.value!==r.draft;approve.hidden=!copy.hidden}
+   draft.oninput=sync;sync()
+   customerNode(card,'small',r.phone?'Check the number in WhatsApp and tap Send. If the app does not open, copy the approved reply.':'Choose the correct chat yourself. A recording label is never used as the recipient.')
   }
   const remove=customerNode(card,'details')
   customerNode(remove,'summary','More options')
