@@ -530,3 +530,49 @@ test('Calendar and sheet removal refuses ambiguous matches and resumes safely af
  assert.equal(remove().calendar,'review')
  assert.equal(live.length,2)
 })
+
+import {calendar as calendarFeed,calendarJobs} from './src/sync.js'
+test('Calendar-only stops pair by van, day and identity without replacing Team actions',()=>{
+ const day='2030-01-01',ref=randomUUID()
+ const stop=(title,h,van='Transit',key='')=>[van,day+'T'+h+':00',day+'T'+h+':45',title,'Road',key,false]
+ const entries=[stop('Example Delivery 1',11),stop('Example Collection','09'),stop('Example Delivery',12,'Luton'),stop('Team move',13,'Transit',ref)]
+ const rows=calendarJobs(entries,day,[{requestId:ref}])
+ assert.deepEqual(rows.map(x=>[x.van,x.stops.length]),[['Transit',2],['Luton',1]])
+ assert.equal(rows[0].stops[0].when,'09:00–09:45')
+ assert.equal(calendarJobs([...entries,stop('Example Collection',10)],day,[]).length,5)
+ assert.equal(calendarJobs(entries,'2030-01-02',[]).length,0)
+ assert.equal(calendarJobs(entries,day,[{id:ref}]).length,2)
+})
+test('Scheduled script sends minimal signed booking snapshots separately from busy times',async t=>{
+ const db=new DatabaseSync(':memory:')
+ t.after(()=>db.close())
+ const feed=calendarFeed(db,{APP_SECRET:'synthetic'})
+ const day='2030-01-01',ref=randomUUID()
+ const event=(title,visibility='DEFAULT',free=false)=>({
+  getTitle:()=>title,getLocation:()=>'Sample lane',getDescription:()=>'hidden notes /control/moves#inventory-'+ref,
+  getStartTime:()=>day+'T09:00',getEndTime:()=>day+'T11:00',getVisibility:()=>visibility,
+  getTransparency:()=>free?'FREE':'BUSY',isAllDayEvent:()=>false,isRecurringEvent:()=>false
+ })
+ let options
+ vm.runInNewContext(feed.script()+';syncVanooo()',{
+  CalendarApp:{Visibility:{PRIVATE:'PRIVATE',CONFIDENTIAL:'SECRET'},EventTransparency:{TRANSPARENT:'FREE'},
+   getCalendarById:()=>({getEvents:()=>[event('Manual booking','DEFAULT',true),event('Private call','PRIVATE'),event('Returning Home'),event('Cancelled delivery')]})},
+  Utilities:{formatDate:d=>typeof d==='string'?d:d.toISOString().slice(0,16),
+   computeHmacSha256Signature:(raw,k)=>[...createHmac('sha256',k).update(raw).digest()]},
+  UrlFetchApp:{fetch:(_,opt)=>{options=opt}}
+ })
+ const {headers,payload}=options
+ assert.doesNotMatch(payload,/hidden notes|Private call|Returning Home|Cancelled delivery/)
+ const post=(body,key)=>feed.receive({method:'POST',headers:{'x-team-signature':key},setEncoding(){},async *[Symbol.asyncIterator](){yield body}},s=>s)
+ assert.equal(await post(payload,'bad'),403)
+ assert.equal(feed.upcoming(day,[]),null)
+ assert.equal(await post(payload,headers['X-Team-Signature']),200)
+ assert.equal(feed.view().busy.length,6)
+ assert.equal(feed.view().entries,undefined)
+ assert.equal(feed.upcoming(day,[]).items.length,2)
+ const key=createHmac('sha256','synthetic').update('busy-only-v21').digest('hex')
+ const replacement=JSON.stringify({...JSON.parse(payload),at:Date.now()+100,entries:[]})
+ assert.equal(await post(replacement,createHmac('sha256',key).update(replacement).digest('hex')),200)
+ await post(payload,headers['X-Team-Signature'])
+ assert.equal(feed.upcoming(day,[]).items.length,0)
+})
