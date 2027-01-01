@@ -241,3 +241,75 @@ test('AI Test previews, cancels and sends media only to the private endpoint',as
  ])
  assert.equal(released.length,4)
 })
+
+function networkFixture(page,responses,actor='Staff'){
+ const html=read(page+'.html'),nodes={},timers=new Map(),calls=[]
+ const $=id=>nodes[id]??={hidden:false,textContent:'',removeAttribute(){},replaceChildren(){this.cleared=true}}
+ const ctx={$,busy:false,online:true,data:{actor},moveTarget:'',guest:false,serial:0,
+  showReviews(){},showActivity(){},priceSignature:'',approvingPair:false,showTestQuotes(){},
+  working:false,waitingForDraft:null,clock:()=>'',toggle(){},last:0,render(){},
+  location:{hash:'',pathname:'/control/moves'},sessionStorage:{removeItem(){}},
+  showJobTool(){},view(){},halt(){},links:new Map(),removalStatus(){},checkAlerts(){},draw(){},restoreY:null,
+  window:{dispatchEvent(){}},Event,CustomEvent,AbortSignal,note(){},
+  setTimeout(fn){timers.set(1,fn);return 1},clearTimeout(id){timers.delete(id)},
+  async fetch(url,options){
+   calls.push(url)
+   const status=responses.shift()
+   if(!status)throw Error('Network change')
+   if(status==='timeout')throw new DOMException('Timed out','TimeoutError')
+   if(status==='truncated')return {status:200,ok:true,json:async()=>{throw SyntaxError()}}
+   return {status,ok:status===200,json:async()=>({actor,named:true,staff:[actor],all:{paused:false},events:[],jobs:[]})}
+  }}
+ const part=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)))
+ vm.runInNewContext(page==='panel'
+  ?part('function offline()', 'window.addEventListener')+part('const canRetryRead=',"$('q').oninput")
+  :part('const canRetryRead=','function button(')+part('let retryList',"if(guest){$('back')"),ctx)
+ return {ctx,$,calls,timers}
+}
+test('a network change retries status without closing the dashboard or replaying writes',async()=>{
+ const {ctx,$,calls,timers}=networkFixture('panel',[0,200,0])
+ $('contactLines').value='draft'
+ await ctx.request()
+ assert.equal($('dashboard').hidden,false)
+ await timers.get(1)()
+ assert.equal($('offline').hidden,true)
+ assert.equal($('contactLines').value,'draft')
+ await ctx.request('logout')
+ assert.equal(timers.size,0)
+ assert.deepEqual(calls,['/control/status','/control/status','/control/logout'])
+})
+test('persistent outages hide the panel and access refusals skip retry',async()=>{
+ for(const responses of [[502,0],[403]]){
+  const {ctx,$,timers}=networkFixture('panel',responses)
+  await ctx.request()
+  if(timers.size)await timers.get(1)()
+  assert.equal($('dashboard').hidden,true)
+  assert.equal(timers.size,0)
+ }
+})
+test('Moves retains jobs across a transient gateway error and clears on denied access',async()=>{
+ const {ctx,$,timers}=networkFixture('moves',[503,200,401])
+ await ctx.refresh()
+ assert.ok(!$('jobs').cleared)
+ await timers.get(1)()
+ assert.equal($('connection').textContent,'')
+ assert.ok(!$('jobs').cleared)
+ await ctx.refresh()
+ assert.equal($('jobs').cleared,true)
+ assert.equal(timers.size,0)
+})
+
+test('four independent staff sessions recover from interrupted reads',async()=>{
+ await Promise.all(['timeout','truncated',0,503].map(async(failure,i)=>{
+  const actor='Synthetic staff '+i
+  const {ctx,$,timers}=networkFixture('panel',[200,failure,200],actor)
+  await ctx.request()
+  assert.ok($('updated').textContent.startsWith(actor))
+  await ctx.request()
+  assert.match($('updated').textContent,/Reconnecting/)
+  await timers.get(1)()
+  assert.equal($('offline').hidden,true)
+  assert.ok($('updated').textContent.startsWith(actor))
+  assert.equal(timers.size,0)
+ }))
+})
