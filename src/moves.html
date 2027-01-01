@@ -232,6 +232,11 @@ function draw(d){
  $('guide').hidden=review||!!focus
  $('guideText').textContent=driver?'Today’s jobs, directions, signatures and arrival updates. Keep this page open while sharing GPS.':upcoming?'Open a checklist or quotation, collect a signature or check a booking. For today’s route and GPS, use Driver.':'Manage bookings, customers and availability. Find scheduled jobs in Upcoming moves.'
  $('vanPicker').hidden=!!focus||review||section==='moves'
+ if(upcoming&&!review&&!focus){
+  const feed=d.calendarMoves
+  add(root,'small',!feed?'Google Calendar bookings have not synced yet.':(!feed.fresh||feed.incomplete?'Calendar may be incomplete · ':'')+'Google Calendar · Updated '+new Date(feed.at).toLocaleString('en-GB',{timeZone:'Europe/London',dateStyle:'medium',timeStyle:'short'})+' UK · Next 185 days')
+  d.jobs=[...d.jobs.filter(j=>!j.calendarOnly),...(feed?.items||[])].sort((a,b)=>(a.day+a.start).localeCompare(b.day+b.start))
+ }
  if(!$('vanPicker').hidden){
   d.jobs=chooseVan(d,section)
   for(const r of d.removals||[]){
@@ -255,8 +260,19 @@ function draw(d){
   button(root,'Jobs & payments',()=>{location.hash='payments'})
   button(root,'Customer files',()=>{location.hash='customers'})
  }
- if(!d.jobs.length)add(root,'p',driver?'No jobs assigned for today.':'No moves scheduled. Add confirmed bookings in Moves.')
+ if(!d.jobs.length)add(root,'p',driver?'No jobs assigned for today.':'No upcoming moves to show for this van.')
  for(const j of d.jobs){
+ if(j.calendarOnly){
+  const card=add(root,'article')
+  add(card,'small','Google Calendar · '+j.day)
+  for(const stop of j.stops){
+   const line=add(card,'p')
+   add(line,'strong',stop.when+' · '+stop.title)
+   if(stop.place)add(card,'p',stop.place)
+  }
+  link(card,'Open day in Google Calendar','https://calendar.google.com/calendar/r/day/'+j.day.replaceAll('-','/'))
+  continue
+ }
  if(j.done){const done=add(root,'article');add(done,'p',j.name+' · Completed');if(j.signedAt)link(done,'View signed form',j.sign);button(done,'Google review QR',()=>{jobView('review')});window.jobRemoval(done,j.id);continue}
  const c=add(root,'article'),act=(action,other={})=>api({action,id:j.id,...other})
  add(c,'strong',j.day+' · '+j.start+'–'+j.end+' · '+j.name)
@@ -396,7 +412,7 @@ async function refresh(){
  const i=++serial
  listPending=true
  try{
- const d=await api(guest?{token:secret}:{action:'list'})
+ const d=await api(guest?{token:secret}:{action:'list',upcoming:location.hash==='#upcoming'})
  if(i!==serial)return
  $('connection').textContent=''
  if(guest){

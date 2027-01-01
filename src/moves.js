@@ -141,7 +141,7 @@ export function moves(db,access,c={}){
      canAsk:!!(u.admin&&j.phone==='__PRIVATE_OWNER_NUMBER__'&&j.confirmationMid&&!j.questions&&j.confirmationStatus!=='failed'),...reviewWindow(r,j,now),canRepair:!!u.admin,checklist:checks(j.inventory),
      locations:j.events?.map(e=>e.address?full(e.address+', '+e.location):e.location),external:c.writer?.status(r.id),done:!!one("SELECT id FROM work WHERE id=? AND json_extract(data,'$.done')=1",r.id),test:armed.has(r.id),id:r.id,active:r.until>now,mine:r.device===key,fix:fresh(r,now),eta:r.eta,notices:JSON.parse(r.notices)}
    })
-   return send(200,{jobs,day,removals:c.writer?.removals?.()||[],driver:driver(u),pending:(c.inbox?.bookings?.count()||0)+(c.inbox?.answerReviews?.().length||0)})
+   return send(200,{jobs,day,calendarMoves:x.upcoming===true?c.sync?.upcoming?.(day,jobs):undefined,removals:c.writer?.removals?.()||[],driver:driver(u),pending:(c.inbox?.bookings?.count()||0)+(c.inbox?.answerReviews?.().length||0)})
   }
   if(x.action==='book'){
    const j={}
