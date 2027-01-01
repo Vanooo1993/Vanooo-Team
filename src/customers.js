@@ -371,11 +371,13 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
   const raw=m.type==='text'&&typeof m.text?.body==='string'?m.text.body.trim():''
   const kind=raw?'text':m.type
   if(!raw&&!['audio','image','video','document','location','contacts','interactive','button'].includes(kind))return
+  let approved
   const ref=hash(m.id),key=scope(phone)
   const id=tx(()=>{
    if(!claim('customer-in:'+ref))return
    const rows=read()
    let row=rows.find(r=>r.key===key)
+   approved=c.callDesk?.greeting?.(phone,raw,stamp,!!permit(stamp/1000,phone)&&(row?row.last<=stamp&&!row.ackPending&&!row.pending&&!row.working&&!row.hold&&!row.closed&&!row.optOut:rows.length<500))
    const keyword=callOpener(raw)&&!row&&rows.length<500&&!booked({phone})&&permit(stamp/1000,phone)&&c.callActive?.(phone,stamp)
    const invitation=/^MOVE [A-F0-9]{12}$/i.test(raw)
    const enquiry=(keyword||invitation)&&!row&&rows.length<500&&permit(stamp/1000,phone)&&c.callDesk?.match(phone,raw,stamp)
@@ -389,7 +391,7 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    let tag=enquiry||keyword?'Enquiry':raw?triage(raw,!!row?.phoneEnquiry||!!row?.visual||!!row?.record||!!row?.quote||row?.pending||!!row?.working):
     attention.includes(captionTag)||captionTag==='Non-customer'?captionTag:attachment?'Enquiry':'Attachment for review'
    if(tag==='Acknowledgement'&&(row?.pending||row?.working)&&row.history.some(h=>h.media))tag='Enquiry'
-   if(!row&&tag==='Acknowledgement')return
+   if(!row&&tag==='Acknowledgement'&&!approved)return
    if(!row){
     if(rows.length>=500&&!attention.includes(tag))return
     row={phone,key,id:randomUUID(),rev:0,history:[],bookings:[],at:clock()}
@@ -413,7 +415,12 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    row.history=[...row.history,{body,ref,at:stamp,replyTo:typeof m.context?.id==='string'?m.context.id.slice(0,512):undefined}].slice(-14)
    if(attachment&&tag==='Enquiry')row.history.at(-1).media={type:kind,id:m[kind].id}
    if(row.ackPending){row.ackPending=false;row.hold=true;change(key,true,'Team requested')}
-   if(row.waitCall){
+   if(approved){
+    delete row.waitCall
+    row.pending=false
+    row.flag=''
+    row.phoneEnquiry={facts:approved.facts,day:dayAt(stamp/1000)}
+   }else if(row.waitCall){
     row.pending=false
     row.flag='Waiting for the call recording'
    }else if(attention.includes(tag)){
@@ -451,8 +458,20 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
     for(const h of row.history){h.pending=false;delete h.media}
    }
    write(rows)
-   return row.pending&&allowed(row)?row.id:null
+   return (approved||row.pending)&&allowed(row)?row.id:null
   })
+  if(approved){
+   const r=id&&find(id)
+   const done=mid=>c.callDesk.remember(approved.id,'reply',mid)
+   if(!r||r.latest!==ref){done();return}
+   return channel(r).message(approved.draft).then(mid=>{
+    done(mid)
+    update(id,x=>{
+     const h=x.history.find(y=>y.ref===ref)
+     if(h)Object.assign(h,{sent:approved.draft,mid,status:'accepted'})
+    })
+   },()=>done()).catch(()=>{})
+  }
   if(!id)return
   clearTimeout(timers.get(id))
   timers.set(id,setTimeout(()=>{timers.delete(id);drain(id).catch(()=>{})},1800).unref())
@@ -659,6 +678,21 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
   return ticket&&[ticket,r.latest,r.rev]
  }
  const waiting=r=>r.waitCall&&r.waitCall===r.latest&&r.history.length===1&&!!allowed(r)&&!booked(r)
+ function logCallReply(phone,text,mid){
+  const r=read().find(x=>x.phone===phone)
+  if(!r)return
+  update(r.id,row=>{
+   if(row.waitCall===row.latest){delete row.waitCall;row.flag=''}
+   row.history=[...row.history,{ref:hash(mid),body:'[Phone follow-up]',at:clock(),sent:text,mid,status:'accepted'}].slice(-14)
+  })
+ }
+ function callRoute(phone){
+  const r=read().find(x=>x.phone===phone)
+  if(!r)return 'first'
+  if(r.hold||r.closed||r.optOut||r.pending||r.working||attention.includes(r.flag)||r.ackPending)return
+  if(allowed(r))return 'text-'+hash(r.latest+'-'+r.rev)
+  if(clock()-r.last>=24*hour)return 'first'
+ }
  const hasConversation=phone=>read().some(r=>r.phone===phone&&!waiting(r))||booked({phone})
  async function resumeCalls(){
   for(const item of read().filter(r=>r.waitCall)){
@@ -688,5 +722,5 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    if(start)await drain(item.id)
   }
  }
- return {list,mode,handle,action,receive,drain,receipt,windowTicket,hasConversation,resumeCalls,contactStopped:n=>read().some(r=>r.phone===n&&(r.optOut||r.hold||r.closed)),hasThread:n=>read().some(r=>r.phone===n)}
+ return {callRoute,logCallReply,list,mode,handle,action,receive,drain,receipt,windowTicket,hasConversation,resumeCalls,contactStopped:n=>read().some(r=>r.phone===n&&(r.optOut||r.hold||r.closed)),hasThread:n=>read().some(r=>r.phone===n)}
 }

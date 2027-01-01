@@ -5,7 +5,7 @@ import {callOpener} from './customer-intent.js'
 import {number} from './commands.js'
 import {audioFormat,transcribe} from './voice.js'
 import {post} from './meta.js'
-import {briefCall,extractCall,verifiedTemplate} from './call-intake.js'
+import {briefCall,extractCall,verifiedTemplate,templateName} from './call-intake.js'
 
 const day=86400000
 const hash=b=>createHash('sha256').update(b).digest('hex')
@@ -14,7 +14,7 @@ const types=['audio/mp4','audio/mpeg','audio/wav','audio/webm','audio/ogg']
 
 // The contact is supplied by the call source. A transcript cannot set a
 // recipient or open a WhatsApp service window. No call is a payment receipt.
-export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,reviewOnly=false,stopped=()=>false,speech=transcribe,extract=reviewOnly?briefCall:extractCall,smsActive=()=>false,allow=()=>false,own=()=>{},template=verifiedTemplate,transport=post}){
+export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,reviewOnly=false,conversation=()=>null,logReply=()=>{},allowSend=()=>false,stopped=()=>false,speech=transcribe,extract=reviewOnly?briefCall:extractCall,smsActive=()=>false,allow=()=>false,own=()=>{},template=verifiedTemplate,transport=post}){
  const read=()=> (store.load().rows||[]).filter(r=>clock()-r.at<7*day)
  const change=fn=>tx(()=>{
   const rows=read(),value=fn(rows)
@@ -51,7 +51,8 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,reviewOnly=
   if(!value&&input!=='')return false
   return change(rows=>{
    const r=rows.find(x=>x.id===id)
-   if(!r||r.phone||r.stage==='Closed'||(r.label||'')!==expected)return false
+   if(!r||r.phone||r.delivery||r.stage==='Closed'||(r.label||'')!==expected)return false
+   r.revision=(r.revision||0)+1
    r.label=value
    r.labelOrigin=value?'Owner':''
    return true
@@ -72,6 +73,102 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,reviewOnly=
   })
  }
  const paused=r=>!!(reviewOnly&&r.phone&&stopped(r.phone))
+ const recipient=r=>r.phone||r.label
+ const waiting=r=>r.waitUntil>clock()&&r.stage==='Check details'&&!['Handled','Test call'].includes(r.outcome)
+ function route(r){
+  const to=recipient(r)
+  if(!reviewOnly||!r.draft||r.stage!=='Check details'||r.delivery||!to||excluded(to)||stopped(to)||!allowSend(to,r.at)||
+   ['Handled','Test call'].includes(r.outcome)||busy.has(r.id)||!/^\d{8,15}$/.test(to))return
+  return conversation(to)
+ }
+ function remember(id,type,mid,failed=false){
+  return change(rows=>{
+   const r=rows.find(x=>x.id===id)
+   if(!r||r.stage==='Closed'||r.sending!==type)return
+   delete r.sending
+   if(!mid){
+    delete r.waitUntil
+    r.delivery=failed?'WhatsApp rejected the '+type+'. Check Chats.':'Delivery unknown · check Chats before any further contact.'
+    return
+   }
+   r.mid=hash(mid)
+   r.messageType=type
+   delete r.receipt
+   if(type==='reply'){
+    r.stage='Continued on WhatsApp'
+    r.outcome='Handled'
+    delete r.waitUntil
+   }
+   r.delivery=(type==='reply'?'Reply':'Invitation')+' accepted by WhatsApp · awaiting delivery'
+  })
+ }
+ async function dispatch(id,to,type,token,payload){
+  let mid,failed=false
+  try{
+   const res=await transport('https://graph.facebook.com/v27.0/__PRIVATE_PHONE_ID__/messages',token,{messaging_product:'whatsapp',recipient_type:'individual',to,...payload})
+   mid=res?.messages?.[0]?.id
+   if(mid)own(mid)
+  }catch(e){failed=/^http-4\d\d-code-/.test(e.message)}
+  remember(id,type,mid,failed)
+  return mid
+ }
+ async function approveSend(id,input,current){
+  if(!reviewOnly||input?.confirm!==true||input.consent!==true||typeof input.draft!=='string'||!input.draft.trim()||input.draft.length>1100)return false
+  const check=rows=>{
+   const r=rows.find(x=>x.id===id)
+   if(!current()||!r||!input.route||route(r)!==input.route||recipient(r)!==input.recipient||(r.revision||0)!==input.revision||
+    rows.some(x=>x.id!==id&&recipient(x)===input.recipient&&(waiting(x)||x.sending)))return
+   return r
+  }
+  if(!check(read()))return false
+  let verified
+  if(input.route==='first'&&input.invite===true)try{verified=await template(c)}catch{}
+  const direct=input.route.startsWith('text-')
+  const token=direct?(c.quoteToken?.()||c.replyToken?.()||c.WA_PILOT_TOKEN):verified?.token
+  if(direct&&!token)return false
+  const type=direct?'reply':'invitation'
+  const saved=change(rows=>{
+   const r=check(rows)
+   if(!r)return false
+   r.draft=input.draft.trim()
+   r.approved=clock()
+   r.revision=input.revision+1
+   delete r.code
+   if(!direct)r.waitUntil=Math.min(r.at+7*day,clock()+day)
+   if(!token){r.delivery='Nothing sent · waiting for a WhatsApp greeting';return true}
+   r.sending=type
+   r.delivery='Submitting '+type+' · check Chats before any further contact'
+   return true
+  })
+  if(!saved)return false
+  if(token){
+   const mid=await dispatch(id,input.recipient,type,token,direct?
+   {type:'text',text:{body:input.draft.trim(),preview_url:false}}:
+   {type:'template',template:{name:templateName,language:{code:verified.language}}})
+   if(mid&&direct)logReply(input.recipient,input.draft.trim(),mid)
+  }
+  return true
+ }
+ // Called inside the verified inbound transaction after deduplication.
+ // A new question, opt-out or a pause invalidates the queued wording.
+ function greeting(phone,body,stamp,allowed){
+  if(!reviewOnly)return
+  const rows=read(),hits=rows.filter(r=>recipient(r)===phone&&waiting(r))
+  if(!hits.length)return
+  const r=hits[0]
+  if(stamp<Math.floor(r.approved/1000)*1000)return
+  const ok=hits.length===1&&allowed&&!excluded(phone)&&!stopped(phone)&&allowSend(phone,r.at)&&
+   /^(hi|hello|hey|hi there|yes|move|good morning|good afternoon|good evening|مرحبا|👋)[.!\s]*$/iu.test(body.trim())
+  for(const x of hits){
+   delete x.waitUntil
+   delete x.sending
+   x.revision++
+   x.delivery=ok?'Submitting approved reply · check Chats before any further contact':'Approval cancelled · check the latest WhatsApp message'
+  }
+  if(ok)r.sending='reply'
+  store.save({rows})
+  if(ok)return {id:r.id,draft:r.draft,facts:r.facts||{}}
+ }
  function approveDraft(id,input){
   if(!reviewOnly||typeof input?.draft!=='string'||!input.draft.trim()||input.draft.length>1100||input.confirm!==true)return false
   return change(rows=>{
@@ -111,7 +208,11 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,reviewOnly=
    !['','Follow up','Handled','Test call'].includes(input.outcome))return false
   return change(rows=>{
    const row=rows.find(r=>r.id===id)
-   if(!row||row.stage==='Closed'||(row.revision||0)!==input.revision||busy.has(id))return false
+   if(!row||row.sending||row.stage==='Closed'||(row.revision||0)!==input.revision||busy.has(id))return false
+   if(['Handled','Test call'].includes(input.outcome)&&row.waitUntil){
+    delete row.waitUntil
+    row.delivery='Queued reply cancelled'
+   }
    row.note=input.note.trim()
    row.outcome=input.outcome
    row.revision=(row.revision||0)+1
@@ -125,7 +226,7 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,reviewOnly=
   const iphone=row.ref===hash('iphone-'+row.fingerprint)
   return {source:iphone?'iPhone':row.automatic?'Groundwire':'Manual import',
   recording:iphone?'Vanooo_iPhone_'+new Date(at).toISOString().slice(0,19).replace(/[-:]/g,'').replace('T','_')+'_'+row.fingerprint.slice(0,20):undefined,
-  summary:row.summary,approved:!!row.approved,driveId:row.driveId,reason:paused(row)?'Contact paused. Check Chats before taking action.':row.reason,note:row.note,outcome:row.outcome,revision:row.revision||0,
+  sendRoute:route(row),waitUntil:row.waitUntil,summary:row.summary,approved:!!row.approved,driveId:row.driveId,reason:paused(row)?'Contact paused. Check Chats before taking action.':row.reason,note:row.note,outcome:row.outcome,revision:row.revision||0,
   label:row.label||'',labelOrigin:row.labelOrigin,automatic:!!row.automatic,smsEligible:smsEligible(rows,row),smsReserved:!!row.smsAt&&!row.smsDone,
   id,at,phone,channel,delivery,stage:stage==='Analysing'&&clock()-received>240000?'Check recording':stage,facts,missing,draft:paused(row)?'':draft,
   code:!reviewOnly&&clock()-at<day&&stage==='Check details'?code:undefined
@@ -190,7 +291,7 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,reviewOnly=
   let mid
   try{
    const res=await transport('https://graph.facebook.com/v27.0/__PRIVATE_PHONE_ID__/messages',verified.token,
-    {messaging_product:'whatsapp',to:target.to,type:'template',template:{name:'vanooo_quote_after_call',language:{code:verified.language}}})
+    {messaging_product:'whatsapp',to:target.to,type:'template',template:{name:templateName,language:{code:verified.language}}})
    mid=res.messages?.[0]?.id
    if(mid)own(mid)
   }catch{}
@@ -203,9 +304,16 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,reviewOnly=
  }
  function receipt(to,mid,status){
   if(typeof mid!=='string'||!mid||!['failed','delivered','read'].includes(status))return
-  if(!read().some(r=>r.phone===to&&r.mid===hash(mid)))return
+  if(!read().some(r=>recipient(r)===to&&r.mid===hash(mid)))return
   change(rows=>{
-   const r=rows.find(x=>x.phone===to&&x.mid===hash(mid))
+   const r=rows.find(x=>recipient(x)===to&&x.mid===hash(mid))
+   if(r?.messageType){
+    if(r.stage==='Closed'||r.sending||r.messageType==='invitation'&&!r.waitUntil||r.receipt==='read'||r.receipt==='failed'||r.receipt==='delivered'&&status!=='read')return
+    r.receipt=status
+    r.delivery='WhatsApp '+r.messageType+' '+status
+    if(status==='failed'){delete r.waitUntil;r.stage='Check details';r.outcome='Follow up'}
+    return
+   }
    if(!r||r.stage!=='Check details'||r.receipt==='read'||r.receipt==='delivered'&&status!=='read')return
    r.receipt=status
    r.delivery=status==='failed'?'Invitation failed · check recipient and SMS permission':'Invitation '+status+' on WhatsApp'
@@ -214,7 +322,8 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,reviewOnly=
  function close(id){
   return change(rows=>{
    const row=rows.find(r=>r.id===id)
-   if(!row)return false
+   if(!row||row.sending)return false
+   delete row.waitUntil
    row.stage='Closed'
    delete row.summary;delete row.facts;delete row.draft;delete row.missing
    return true
@@ -238,7 +347,7 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,reviewOnly=
   store.save({rows})
   return {day:r.day,facts:r.facts,draft:r.draft}
  }
- return {ingest,list,approveDraft,pendingAudio,reanalyse,label,linkDrive,reviewCall,close,match,receipt,reserveSms,finishSms}
+ return {ingest,list,approveSend,greeting,remember,approveDraft,pendingAudio,reanalyse,label,linkDrive,reviewCall,close,match,receipt,reserveSms,finishSms}
 }
 
 export async function callBytes(req){

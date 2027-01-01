@@ -306,7 +306,7 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <details id="iphoneInbox" hidden>
 <summary>Send to Vanooo AI · iPhone</summary>
 <p id="iphoneState"></p>
-<small>In Notes open the call recording, then choose Share Audio → Send to Vanooo AI. Only share permitted business recordings up to 24 MB. Team saves audio to the connected Drive folder and prepares a private review. No messages are sent.</small>
+<small>In Notes open the call recording, then choose Share Audio → Send to Vanooo AI. Only share permitted business recordings up to 24 MB. Team saves audio to the connected Drive folder and prepares a private review. Replies require owner approval.</small>
 <div class="quoteActions">
 <button id="iphoneKey" type="button">Create shortcut key</button>
 <button id="iphoneStop" type="button">Disable uploads</button>
@@ -1575,7 +1575,7 @@ function callReview(card,r){
   customerButton(choices,'Mark handled',()=>save('Handled'))
   customerButton(choices,'Test call',()=>save('Test call'))
  }
- customerNode(card,'small','Private review only. No message is sent. Entries stay available for seven days from the call.')
+ customerNode(card,'small','Notes and review decisions stay private. Entries remain available for seven days.')
 }
 function showCalls(info){
  const ip=info?.iphone
@@ -1612,10 +1612,17 @@ function showCalls(info){
   customerNode(card,'small',(r.source||'Phone')+' · '+(r.recording?'Uploaded ':'')+clock(r.at))
   customerNode(card,'h3',r.phone||r.label?'+'+(r.phone||r.label):'Identify caller · '+clock(r.at))
   callReview(card,r)
+  if(r.delivery)customerNode(card,'strong',r.delivery)
+  if(r.delivery&&r.approved&&r.draft)customerNode(card,'p',r.draft,'customerMessage')
+  if(r.waitUntil&&!finished){
+   if(r.waitUntil>Date.now()){
+    customerNode(card,'small','Waiting for Hi until '+clock(r.waitUntil)+'. Mark handled to cancel the queued reply.')
+   }else customerNode(card,'small','Approval expired. No reply will be sent.')
+  }
   if(finished||r.stage==='Analysing')continue
   if(r.channel)customerNode(card,'small','Requested channel · '+r.channel)
-  if(!r.phone){
-   customerNode(card,'small',(r.labelOrigin||'Check Phone → Recents')+' · Display only. No automatic messages.')
+  if(!r.phone&&!r.delivery){
+   customerNode(card,'small',(r.labelOrigin||'Check Phone → Recents')+' · Verify this number against Recents before approval.')
    const edit=customerNode(card,'details')
    customerNode(edit,'summary',r.label?'Edit caller number':'Add caller number')
    const field=customerNode(edit,'input')
@@ -1631,7 +1638,6 @@ function showCalls(info){
    })
    customerButton(edit,'Cancel',()=>{field.value=r.label?'+'+r.label:'';edit.open=false})
   }
-  if(r.delivery)customerNode(card,'strong',r.delivery)
   if(r.draft&&r.stage==='Check details'&&!r.delivery){
    customerNode(card,'h3',r.approved?'Approved WhatsApp reply':'Suggested WhatsApp reply')
    const draft=customerNode(card,'textarea')
@@ -1639,28 +1645,44 @@ function showCalls(info){
    draft.dataset.callDraft=r.id+'-'+r.revision
    draft.maxLength=1100;draft.rows=8;draft.style.width='100%'
    draft.setAttribute('aria-label','WhatsApp draft for '+clock(r.at))
-   customerNode(card,'small','Approval saves this wording privately. Check the right customer and their permission in WhatsApp before sending. No automatic message.')
-   const buttons=customerNode(card,'div','','quoteActions')
-   const approve=customerButton(buttons,'Approve reply',async()=>{
-    const text=draft.value.trim()
-    if(!text||text.length>1100)throw Error('Check the reply length.')
-    if(!confirm('Approve this exact reply? It will be saved for you to send in WhatsApp.'))return
-    const res=await fetch('/control/calls/approve/'+r.id,{method:'POST',headers:{'X-Vanooo':'control','Content-Type':'application/json'},body:JSON.stringify({draft:text,revision:r.revision,confirm:true})})
-    if(!res.ok)throw Error('Refresh Reviews and check this call again.')
-    await request()
-   },'primary')
-   const copy=customerButton(buttons,'Copy approved reply',async b=>{
-    if(!r.approved||draft.value!==r.draft)return
-    await navigator.clipboard.writeText(r.draft)
-    b.textContent='Copied · paste in WhatsApp'
-   },'primary')
-   const open=customerButton(buttons,r.phone?'Open reply in WhatsApp':'Choose chat in WhatsApp',()=>{
-    if(!r.approved||draft.value!==r.draft)return
-    location.href='whatsapp://send?'+(r.phone?'phone='+encodeURIComponent(r.phone)+'&':'')+'text='+encodeURIComponent(r.draft)
-   },'primary')
-   const sync=()=>{open.hidden=copy.hidden=!r.approved||draft.value!==r.draft;approve.hidden=!copy.hidden}
-   draft.oninput=sync;sync()
-   customerNode(card,'small',r.phone?'Check the number in WhatsApp and tap Send. If the app does not open, copy the approved reply.':'Choose the correct chat yourself. A recording label is never used as the recipient.')
+   const recipient=r.phone||r.label
+   const first=r.sendRoute==='first'
+   if(!r.sendRoute){
+    customerNode(card,'small',recipient?'Sending unavailable. Check customer replies, paused chats and the latest activity.':'Verify and save a caller number first.')
+   }else{
+    const inviteText='Thank you for calling Vanooo Removals about your quotation. Please reply to this message so we can check your move details.'
+    const tick=title=>{
+     const label=customerNode(card,'label')
+     const field=customerNode(label,'input')
+     field.type='checkbox';field.style.cssText='width:20px;min-height:20px;height:20px;vertical-align:middle;margin-right:8px'
+     label.append(document.createTextNode(title))
+     return field
+    }
+    let invite
+    if(first){
+     customerNode(card,'p','No open WhatsApp window. Approval queues the reply for up to 24 hours. It sends automatically when this customer says Hi. A different request cancels it.')
+     invite=tick('Also send this invitation now if Meta verifies it for this quotation')
+     customerNode(card,'small',inviteText)
+    }else customerNode(card,'small','Approval immediately sends the exact text above from our company WhatsApp.')
+    const consent=tick('I verified +'+recipient+' and the customer agreed to WhatsApp follow-up.')
+    const submit=customerButton(card,first?'Approve & queue reply':'Approve & send to +'+recipient,async()=>{
+     const text=draft.value.trim()
+     if(!consent.checked||!text||text.length>1100)throw Error('Check the number, permission and reply.')
+     const body={draft:text,revision:r.revision,confirm:true,recipient,consent:true,route:r.sendRoute,invite:!!invite?.checked}
+     draft.readOnly=true
+     try{
+      const res=await fetch('/control/calls/send/'+r.id,{method:'POST',headers:{'X-Vanooo':'control','Content-Type':'application/json'},body:JSON.stringify(body)})
+      await request()
+      if(!res.ok)throw Error()
+     }catch{throw Error('Refresh Reviews and check delivery and Chats before retrying.')}
+     finally{draft.readOnly=false;consent.checked=false;submit.disabled=true}
+    },'primary')
+    submit.disabled=true
+    consent.onchange=()=>{submit.disabled=!consent.checked}
+    const reset=()=>{consent.checked=false;submit.disabled=true}
+    draft.oninput=reset
+    if(invite)invite.onchange=()=>{reset();submit.textContent=invite.checked?'Approve & request invitation':'Approve & queue reply'}
+   }
   }
   const remove=customerNode(card,'details')
   customerNode(remove,'summary','More options')
