@@ -15,7 +15,7 @@ self.addEventListener('push',event=>{
  if(!/^[0-9a-f]{64}$/.test(ref))return
  event.waitUntil(self.registration.showNotification('Vanooo Team',{
   body:'Tap to open your calendar link in Team.',tag:'team-calendar',
-  icon:'/control/icon-192.png',data:{ref}
+  icon:'/control/icon-192.png?v=78',data:{ref}
  }))
 })
 self.addEventListener('notificationclick',event=>{

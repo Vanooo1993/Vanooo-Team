@@ -18,7 +18,7 @@ const qr=html.match(/<img alt="Google review QR code" src="data:image\/png;base6
 const qrPage='<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Review Vanooo</title><main style="margin:8vh auto;text-align:center;color:#301078;font:17px system-ui"><h1>Review Vanooo</h1><p>Scan with your camera to leave a Google review.</p>'+qr+' style="width:min(85vw,360px)"><p>Thank you for moving with us!</p><a href="/control/moves#upcoming">← Upcoming moves</a></main>'
 const extras=readFileSync(new URL('./booking.html',import.meta.url),'utf8')+readFileSync(new URL('./hub.html',import.meta.url),'utf8')+readFileSync(new URL('./ops.html',import.meta.url),'utf8')
 const navigation=readFileSync(new URL('./document-view.html',import.meta.url),'utf8')+readFileSync(new URL('./moves-nav.html',import.meta.url),'utf8')+deviceUI
-const teamPage=html.replace('<b>VANOOO &nbsp; / &nbsp; Move day</b>','<button type="button" id="brandMenu" aria-label="More Team options" aria-haspopup="dialog"><img alt="" src="/control/icon-180.png">Vanooo Team</button>').replace('</main>',()=>'</main>'+navigation)
+const teamPage=html.replace('<b>VANOOO &nbsp; / &nbsp; Move day</b>','<button type="button" id="brandMenu" aria-label="More Team options" aria-haspopup="dialog"><img alt="" src="/control/icon-180.png?v=78">Vanooo Team</button>').replace('</main>',()=>'</main>'+navigation)
  .replace('<details id="create">',()=>extras+'<details id="create">')
 // Inspect the same staff template used on authenticated GET requests.
 export function staffPageReady(){
