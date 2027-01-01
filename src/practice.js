@@ -4,6 +4,7 @@ import {openings} from './availability.js'
 import {estimate,documents} from './engine.js'
 import {analyse} from './ai.js'
 import {context,compose} from './compose.js'
+import {replyLanguage,localiseReply,needsLocalisation} from './reply-language.js'
 
 import {audioFormat,transcribe} from './voice.js'
 import {identify,describeLoad,mediaQuestion,visualSummary} from './visual-load.js'
@@ -154,11 +155,14 @@ export function practice(c,authorised,queue,dir){
     const label=photo?(n===1?'1 photo':n+' photos'):'Video · '+n+' views · '+
      (audio.hold?'Team review needed':audio.text?'Heard “'+audio.text+'”':audio.unclear?'Audio unclear':'No sound detected')
     const ok=plan.kind==='inventory'
+    const language=replyLanguage([body,audio.text].filter(Boolean).join(' '),ctx.history,'',saved.replyLanguage)
     if(ok)visual={...plan,photos:(visual?.photos||0)+(photo?n:0),clips:(visual?.clips||0)+(photo?0:1)}
     const turn={...ctx.incoming,body:[label,body].filter(Boolean).join('\n'),media:media.kind,originals:media.originals,
      kind:ok?'reply':'review',plan:ok?visualSummary(visual):undefined,
      sent:ok?mediaQuestion(visual):audio.hold?'This needs team review. No automatic reply.':'Could you send a clearer view of the items or a short list with quantities?'}
-    archive.append(key,user,saved,turn,{job:saved.job,record:saved.record,visual,awaitingItems:true})
+    turn.sent=await (c.practiceTranslate||localiseReply)(c,turn.sent,language)
+    if(!current())return send(401,{})
+    archive.append(key,user,saved,turn,{job:saved.job,record:saved.record,visual,awaitingItems:true,replyLanguage:language})
     previews.delete(saved.id)
     return send(200,history())
    }
@@ -166,6 +170,9 @@ export function practice(c,authorised,queue,dir){
    const output=await (c.practiceAI||analyse)(ctx,c,true)
    if(!current())return send(401,{})
    const result=output.silent?{text:'',record:ctx.previous}:openings(c.schedule,ctx,compose(output,ctx))
+   const language=replyLanguage(body,ctx.history,output.replyLanguage,saved.replyLanguage)
+   if(result.text&&(result.text!==output.reply?.trim()||needsLocalisation(result.text,language)))result.text=await (c.practiceTranslate||localiseReply)(c,result.text,language)
+   if(!current())return send(401,{})
    const kind=output.silent?'silent':result.review?'review':'reply'
    const turn={...ctx.incoming,sent:result.text,media:media?.kind}
    const job=saved.job||randomUUID()
@@ -189,7 +196,7 @@ export function practice(c,authorised,queue,dir){
      return send(507,{error:'storage'})
     }
    }
-   const id=archive.append(key,user,saved,{...turn,kind},{job,visual,record:result.record})
+   const id=archive.append(key,user,saved,{...turn,kind},{job,visual,record:result.record,replyLanguage:language})
    if(pair)previews.set(id,{pair,until:Date.now()+1800000})
    else previews.delete(id)
    return send(200,history())
@@ -197,3 +204,4 @@ export function practice(c,authorised,queue,dir){
   finally{busy.delete(key)}
  }
 }
+

@@ -1,4 +1,5 @@
 import {staffDelivery} from './test-delivery.js'
+import {replyLanguage,localiseReply,needsLocalisation} from './reply-language.js'
 import {thanks} from './compose.js'
 import {openings} from './availability.js'
 import {inspectLoad,voiceNote} from './reception.js'
@@ -151,7 +152,9 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
    text='Please send a clear view of the items or a short list with quantities for the team to check.'
    answer='review'
   }
-  updated={...saved,history:[...ctx.history,{...ctx.incoming,sent:text}].slice(-18)}
+  const language=replyLanguage(body,ctx.history,'',saved.replyLanguage)
+  text=await (c.practiceTranslate||localiseReply)(c,text,language)
+  updated={...saved,replyLanguage:language,history:[...ctx.history,{...ctx.incoming,sent:text}].slice(-18)}
  }else{
  if(image)body+=' '+await voiceNote(image,c)
  const ctx=context(saved,body,Number(m.timestamp))
@@ -162,7 +165,8 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
   return {silent:true}
  })
  if(response.silent){answer='silent';state='held';mark('silent');return}
- const ar=/[ء-ي]/.test(body)
+ const language=replyLanguage(body,ctx.history,response.replyLanguage,saved.replyLanguage)
+ const ar=language==='ar'
  const notice=booking&&(booking.paid?
    (ar?'سيراجع الفريق الدفعة قبل تأكيد الحجز.':'The team will check the payment before confirming your booking.'):
    booking.tier?thanks(ar):
@@ -170,17 +174,20 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
  const result=booking?{record:ctx.previous,text:notice,review:true}:openings(gate?.inbox?.schedule,ctx,compose(response,ctx))
  answer=result.review?'review':'model'
  text=result.text
- updated={record:result.record,review:result.review,history:[...ctx.history,{...ctx.incoming,sent:text}].slice(-18)}
+ if(text&&(text!==response.reply?.trim()||needsLocalisation(text,language)))text=await (c.practiceTranslate||localiseReply)(c,text,language)
+ updated={record:result.record,review:result.review,replyLanguage:language,history:[...ctx.history,{...ctx.incoming,sent:text}].slice(-18)}
  if(saved.visual)updated.visual=saved.visual
  if(image&&saved.job)updated.job=saved.job
  if(to===owner&&!image&&gate?.inbox&&allowed())try{updated.job=booking?saved.job:gate.inbox.pair(response,result,saved,to)}catch{answer='quote-review'}
  }
  }catch(err){
  answer='fallback'
- text=handoff(/[ء-ي]/.test(body))
+ const language=replyLanguage(body,saved?.history,'',saved?.replyLanguage)
+ text=handoff(language==='ar')
  if(/next week/i.test(body)&&/availab|free for/i.test(body)){
  try{text=openings(gate?.inbox?.schedule,context(saved,body,Number(m.timestamp)),{record:{},text}).text}catch{}
  }
+ text=await (c.practiceTranslate||localiseReply)(c,text,language)
  }
  }
  }

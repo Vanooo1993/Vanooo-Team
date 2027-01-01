@@ -1526,3 +1526,34 @@ test('Team originals are encrypted, seekable, session-bound during upload and re
  db.close()
 })
 
+
+test('Arabic customer language is carried through the fixed quotation summary and neutral YES confirmation',async t=>{
+ const senderAr='963900000111'
+ const languages=[]
+ const f=fixture(t,{ai:async()=>({...structuredClone(answer),replyLanguage:'ar',reply:'شكراً للتفاصيل.'}),
+  translate:async(c,text,language)=>{
+   languages.push(language)
+   if(text.includes('Please check'))return 'راجع تفاصيل النقلة 2032-04-13، من NR1 1AA إلى CB1 2AB، 1 كنبة. أرسل YES للتأكيد.'
+   return text
+  }})
+ await f.enable()
+ await f.inbound('بدي نقل كنبة NR1 1AA إلى CB1 2AB',senderAr)
+ assert.equal(f.row(senderAr).state,'Confirming details')
+ assert.match(f.sent[0].text.body,/راجع تفاصيل النقلة/)
+ await f.inbound('YES',senderAr)
+ assert.match(f.sent[1].text.body,/شكراً/)
+ assert.equal(f.row(senderAr).state,'Price review')
+ assert.deepEqual(languages,['ar','ar'])
+})
+
+test('Language follows customer text and not the phone prefix; neutral confirmations inherit the model language',async t=>{
+ const french='447700900111'
+ const languages=[]
+ const f=fixture(t,{ai:async()=>({...structuredClone(answer),replyLanguage:'fr',reply:'Merci pour les détails.'}),
+  translate:async(c,text,language)=>{languages.push(language);return 'Veuillez confirmer les détails.'}})
+ await f.enable()
+ await f.inbound('Bonjour, je souhaite déménager. Furniture quote NR1 1AA à CB1 2AB ?',french)
+ await f.inbound('YES',french)
+ assert.deepEqual(languages,['fr','fr'])
+ assert.equal(f.row(french).state,'Price review')
+})
