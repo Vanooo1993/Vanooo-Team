@@ -1472,7 +1472,7 @@ $('checkCallTemplate').onclick=async()=>{
   if(!result.ok)throw Error()
   const {ready}=await result.json()
   if(gen===callGeneration)status.textContent=ready?'Utility message verified. Phone replies still require your review.':'The approved utility message is unavailable. Ask callers to send Hi.'
- }catch{if(gen===callGeneration)status.textContent='Unable to verify the template with Meta. Ask callers to send Hi.'}
+ }catch{if(gen===callGeneration)status.textContent='Template lookup unavailable. You can authorise the named invitation in Phone enquiries. Check its delivery status afterwards.'}
  finally{btn.disabled=false}
 }
 let iphoneExpiry
@@ -1661,14 +1661,15 @@ function showCalls(info){
     let invite
     if(first){
      customerNode(card,'p','No open WhatsApp window. Approval queues the reply for up to 24 hours. It sends automatically when this customer says Hi. A different request cancels it.')
-     invite=tick('Also send this invitation now if Meta verifies it for this quotation')
+     invite=tick('Send the English vanooo_quote_after_call invitation for this quotation, including if template lookup is unavailable.')
+     customerNode(card,'small','Meta controls the current template wording and may charge for the invitation. Last checked in WhatsApp Manager')
      customerNode(card,'small',inviteText)
     }else customerNode(card,'small','Approval immediately sends the exact text above from our company WhatsApp.')
     const consent=tick('I verified +'+recipient+' and the customer agreed to WhatsApp follow-up.')
     const submit=customerButton(card,first?'Approve & queue reply':'Approve & send to +'+recipient,async()=>{
      const text=draft.value.trim()
      if(!consent.checked||!text||text.length>1100)throw Error('Check the number, permission and reply.')
-     const body={draft:text,revision:r.revision,confirm:true,recipient,consent:true,route:r.sendRoute,invite:!!invite?.checked}
+     const body={draft:text,revision:r.revision,confirm:true,recipient,consent:true,route:r.sendRoute,invite:!!invite?.checked,managerTemplate:invite?.checked?'vanooo_quote_after_call':'',preview:invite?.checked?inviteText:''}
      draft.readOnly=true
      try{
       const res=await fetch('/control/calls/send/'+r.id,{method:'POST',headers:{'X-Vanooo':'control','Content-Type':'application/json'},body:JSON.stringify(body)})
@@ -1681,7 +1682,7 @@ function showCalls(info){
     consent.onchange=()=>{submit.disabled=!consent.checked}
     const reset=()=>{consent.checked=false;submit.disabled=true}
     draft.oninput=reset
-    if(invite)invite.onchange=()=>{reset();submit.textContent=invite.checked?'Approve & request invitation':'Approve & queue reply'}
+    if(invite)invite.onchange=()=>{reset();submit.textContent=invite.checked?'Approve & send invitation':'Approve & queue reply'}
    }
   }
   const remove=customerNode(card,'details')

@@ -1110,7 +1110,7 @@ async function approvedCall(t,opts={}){
   logReply:(...a)=>f.desk.logCallReply(...a),allowSend:()=>!paused,conversation:n=>f.desk.callRoute(n),stopped:n=>f.desk.contactStopped(n),
   store:{load:()=>structuredClone(data),save:x=>data=structuredClone(x)},speech:async()=>'A call',
   extract:async()=>({stage:'Check details',draft:'Draft',facts:{inventory:'one sofa'}}),
-  template:async()=>opts.verified?{token:'test',language:'en'}:undefined,transport})
+  template:async()=>{if(opts.lookupError)throw Error('Unavailable');return opts.verified?{token:'test',language:'en'}:undefined},transport})
  if(opts.open)await f.inbound('Hello')
  const audio=Buffer.concat([Buffer.from('RIFF0000WAVE'),Buffer.alloc(500)])
  const {id}=await calls.ingest({audio,caller:opts.unknown?null:sender,at:f.cfg.now,sourceId:'source',permitted:true},()=>true)
@@ -1192,5 +1192,23 @@ test('Approval expires when the conversation changes before submission',async t=
  const original=input()
  f.msg('Hi again')
  assert.equal(await send(original),false)
+ assert.equal(f.sent.length,0)
+})
+import {templateName as managerTemplate,templateText as preview} from './src/call-intake.js'
+test('Missing management access permits only the explicitly selected fixed invitation and never the draft',async t=>{
+ const {send,f}=await approvedCall(t,{lookupError:true})
+ assert.equal(await send({managerTemplate,preview}),true)
+ assert.equal(f.sent.length,1)
+ assert.deepEqual(f.sent[0].template,{name:managerTemplate,language:{code:'en'}})
+ assert.equal(f.sent[0].text,undefined)
+})
+test('An outdated preview cannot authorise a template without a successful lookup',async t=>{
+ const {send,f}=await approvedCall(t,{lookupError:true})
+ await send({managerTemplate,preview:'Different'})
+ assert.equal(f.sent.length,0)
+})
+test('A negative template check always wins over the owner-selected invitation',async t=>{
+ const {send,f}=await approvedCall(t)
+ await send({managerTemplate,preview})
  assert.equal(f.sent.length,0)
 })
