@@ -299,6 +299,8 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <details id="callsBox" hidden>
 <summary id="callsSummary">Phone enquiries</summary>
 <p id="callSource"></p>
+<div id="callsList"></div>
+<details><summary>Recording settings &amp; WhatsApp setup</summary>
 <button id="checkCallTemplate" type="button">Check WhatsApp template</button>
 <p id="callTemplateStatus" role="status"></p>
 <details id="iphoneInbox" hidden>
@@ -314,7 +316,6 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <textarea aria-label="Private iPhone setup" id="iphonePrivate" readonly hidden></textarea>
 <button type="button" hidden id="iphoneHide">Clear private setup</button>
 </details>
-<div id="callsList"></div>
 <details id="connectCalls">
 <summary>Connect a Drive folder</summary>
 <form id="linkCalls" autocomplete="off">
@@ -328,7 +329,7 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 </form>
 <p id="callSetupInfo" role="status"></p>
 </details>
-<button type="button" id="disconnectCalls" hidden>Disconnect recording input</button>
+<button type="button" id="disconnectCalls" hidden>Disconnect recording input</button></details>
 <details>
 <summary>Import a Groundwire call</summary>
 <form id="callUpload" autocomplete="off">
@@ -1504,6 +1505,74 @@ for(const [id,action,prompt] of [
   await request()
  }catch{$('iphoneInfo').textContent='Check the Drive connection and owner access.'}
 }
+function callPending(r){
+ return !['Handled','Test call'].includes(r.outcome)&&(r.outcome==='Follow up'||!['Continued on WhatsApp','Analysing'].includes(r.stage))
+}
+function callReview(card,r){
+ const finished=['Handled','Test call'].includes(r.outcome)
+ const reason={
+  'Check details':'Check the move details and missing information below before using the draft.',
+  'Check existing conversation':'Check Chats for a previous enquiry or a pause before taking any action.',
+  'Check recording':'The audio analysis did not finish. Listen for the move details and note what needs following up.',
+  'Continued on WhatsApp':'The caller continued on WhatsApp. Check Chats for the latest reply.',
+  'Analysing':'Processing this recording. No action needed yet.'
+ }
+ customerNode(card,'strong',r.outcome||r.stage)
+ customerNode(card,'p',r.reason||reason[r.stage]||'No quotation draft was prepared. Listen for a move request, check Chats, then mark the call for follow-up or finish the review.')
+ const actions=customerNode(card,'div','','quoteActions')
+ const link=(title,href)=>{
+  const a=customerNode(actions,'a',title)
+  a.href=href;a.target='_blank';a.rel='noopener noreferrer'
+  a.style.cssText='padding:12px 6px;font-weight:700;color:inherit;text-decoration:underline'
+ }
+ const player=customerNode(card,'div')
+ if(r.driveId){
+  const url='https://drive.google.com/file/d/'+encodeURIComponent(r.driveId)
+  customerButton(actions,'Listen to recording',b=>{
+   if(player.firstChild){player.replaceChildren();b.textContent='Listen to recording';return}
+   const frame=customerNode(player,'iframe')
+   frame.title='Private call recording'
+   frame.style.cssText='width:100%;height:180px;border:0;border-radius:12px'
+   frame.referrerPolicy='no-referrer'
+   frame.src=url+'/preview'
+   b.textContent='Close player'
+   customerNode(player,'small','If playback is unavailable, open in Drive with your business Google account.')
+  },'primary')
+  link('Open in Drive',url+'/view')
+ }else if(r.recording||r.automatic){
+  const time=new Date(r.at+10800000).toISOString().slice(0,19).replace('T','_').replace(/:/g,'-')
+  link('Find recording in Drive','https://drive.google.com/drive/search?q='+encodeURIComponent(r.recording||time))
+  customerNode(card,'small','Use the business Google account. Open the matching audio file in Drive to play it.')
+ }else customerNode(card,'small','Manual import. Listen using your original file. Team does not keep a copy.')
+ if(r.phone||r.label)customerButton(actions,'Check Chats',()=>{
+  found='';$('q').value=r.phone||r.label;$('filter').value=''
+  location.hash='chats';view();render();window.scrollTo(0,0)
+ })
+ if(r.stage==='Analysing')return
+ const labels={pickup:'Collection',dropoff:'Delivery',date:'Move date',inventory:'Items',collectionAccess:'Collection access',deliveryAccess:'Delivery access',extras:'Services'}
+ for(const [k,v] of Object.entries(labels))if(r.facts?.[k])customerNode(card,'p',v+' – '+r.facts[k])
+ if(r.missing?.length)customerNode(card,'p','Still needed – '+r.missing.map(k=>labels[k]||k).join(', '))
+ const edit=customerNode(card,'details')
+ customerNode(edit,'summary',r.note?'Private note · '+r.note:'Add private note or next step')
+ const note=customerNode(edit,'textarea')
+ note.maxLength=600;note.value=r.note||'';note.placeholder='What did the caller need? Avoid payment details.'
+ note.setAttribute('aria-label','Private call note')
+ const save=async outcome=>{
+  const body={revision:r.revision||0,note:note.value,outcome}
+  const res=await fetch('/control/calls/review/'+r.id,{method:'POST',headers:{'X-Vanooo':'control','Content-Type':'application/json'},body:JSON.stringify(body)})
+  if(!res.ok)throw Error('Could not save. Check the recording and refresh Reviews.')
+  await request()
+ }
+ customerButton(edit,'Save note',()=>save(r.outcome||''))
+ const choices=customerNode(card,'div','','quoteActions')
+ if(finished)customerButton(choices,'Reopen review',()=>save('Follow up'))
+ else{
+  if(r.outcome!=='Follow up')customerButton(choices,'Needs follow-up',()=>save('Follow up'))
+  customerButton(choices,'Mark handled',()=>save('Handled'))
+  customerButton(choices,'Test call',()=>save('Test call'))
+ }
+ customerNode(card,'small','Private review only. No message is sent. Entries stay available for seven days from the call.')
+}
 function showCalls(info){
  const ip=info?.iphone
  $('iphoneInbox').hidden=!info?.ready||!ip
@@ -1521,22 +1590,24 @@ function showCalls(info){
  $('connectCalls').hidden=!!info?.ready
  $('disconnectCalls').hidden=!info?.ready
  if(!info){callGeneration++;$('callTemplateStatus').textContent='';callSig='';box.open=false;list.replaceChildren();$('callUpload').reset();$('callFeedback').textContent='';$('callSource').textContent='';$('callsSummary').textContent='Phone enquiries';return}
- const sig=JSON.stringify([info,!!info.completed&&Date.now()-info.completed>900000])
+ const sig=JSON.stringify([info.rows||[],!!info.unavailable])
+ const rows=info.rows||[]
+ const count=rows.filter(callPending).length
+ $('callsSummary').textContent='Phone enquiries · '+count+' to review'
+ $('callSource').textContent=info.unavailable?'Call review unavailable.':(info.ready?(info.completed?(Date.now()-info.completed>900000?'Drive scan overdue. Last checked ':'Drive checked ')+clock(info.completed)+'.':'Waiting for Drive scan.'):'Automatic input disconnected.')+(info.unmatched?' '+info.unmatched+' files need checking in Drive.':'')
  if(sig===callSig)return
  callSig=sig
  list.replaceChildren()
- const rows=info.rows||[]
- $('callsSummary').textContent='Phone enquiries · '+rows.length
- $('callSource').textContent=info.unavailable?'Call review unavailable.':(info.ready?(info.completed?(Date.now()-info.completed>900000?'Drive scan overdue. Last completed ':'Drive scan completed ')+clock(info.completed)+'.':info.last?'Drive connected. Waiting for a completed scan.':'Waiting for the first Drive check.'):'Automatic recording input is not connected.')+(info.unmatched?' '+info.unmatched+' recent recordings need a number or a file check.':'')+' With an approved template, Team can start a new chat if the caller explicitly asks for WhatsApp follow-up. Otherwise ask them to send a word such as “Hi” from the same number during the call or within one hour of its start. With Drive and customer replies enabled, Team waits up to 30 minutes for the recording. Check unmatched calls here.'
+ if(!count&&!info.unavailable)customerNode(list,'p','No calls waiting for review.')
+ const history=document.createElement('details')
+ customerNode(history,'summary','Handled & test calls · '+rows.filter(r=>['Handled','Test call'].includes(r.outcome)).length)
  for(const r of rows){
-  const card=customerNode(list,'section','','estimateCard')
-  customerNode(card,'small',(r.source||'Phone')+' · '+(r.recording?'Uploaded ':'')+clock(r.at)+' · '+r.stage)
+  const finished=['Handled','Test call'].includes(r.outcome)
+  const card=customerNode(finished?history:list,'section','','estimateCard')
+  customerNode(card,'small',(r.source||'Phone')+' · '+(r.recording?'Uploaded ':'')+clock(r.at))
   customerNode(card,'h3',r.phone||r.label?'+'+(r.phone||r.label):'Identify caller · '+clock(r.at))
-  if(r.recording){
-   const title=customerNode(card,'small',r.recording)
-   title.style.overflowWrap='anywhere'
-   customerButton(card,'Copy recording name',()=>navigator.clipboard.writeText(r.recording))
-  }
+  callReview(card,r)
+  if(finished||r.stage==='Analysing')continue
   if(r.channel)customerNode(card,'small','Requested channel · '+r.channel)
   if(!r.phone){
    customerNode(card,'small',(r.labelOrigin||'Check Phone → Recents')+' · Display only. No automatic messages.')
@@ -1575,14 +1646,17 @@ function showCalls(info){
    if(r.smsReserved)smsAction('Mark SMS submitted','finish-sms')
    if(r.automatic&&r.code&&!r.delivery&&Date.now()-r.at<3600000)copy('Copy WhatsApp invitation','Thank you for calling Vanooo Removals. To continue your quotation, please send us a quick hello from this number at https://wa.me/__PRIVATE_BUSINESS_NUMBER__?text=Hi')
    else if(r.code&&!r.delivery)copy('Copy WhatsApp invitation','Thank you for calling Vanooo Removals. To continue your quotation on WhatsApp, open https://wa.me/__PRIVATE_BUSINESS_NUMBER__?text=MOVE%20'+r.code+' and send the prepared message today.')
-  }else if(r.stage!=='Analysing')customerNode(card,'small','Review the original call and existing messages before taking action.')
-  customerButton(card,'Close entry',async()=>{
+  }
+  const remove=customerNode(card,'details')
+  customerNode(remove,'summary','More options')
+  customerButton(remove,'Close entry',async()=>{
    if(!confirm('Close this entry and remove its draft from Reviews?'))return
    const res=await fetch('/control/calls/close/'+r.id,{method:'POST',headers:{'X-Vanooo':'control'}})
    if(!res.ok)throw Error('Refresh Reviews.')
    await request()
   })
  }
+ if(history.children.length>1)list.append(history)
 }
 $('callUpload').onsubmit=async e=>{
  e.preventDefault()
@@ -1607,7 +1681,7 @@ function showReviews(d){
  showCustomers(d.customer)
  const requests=d.bookings?[...d.bookings,...(d.customer?.bookings||[])]:null
  showBookings(requests,d.bookingNotices,d.moveAnswers)
- const pending=(d.moveAnswers?.length||0)+(d.calls?.rows||[]).filter(r=>r.stage!=='Continued on WhatsApp').length+d.reviews.filter(r=>r.state==='Review requested').length+(requests?.length||0)+(d.customer?.rows||[]).filter(r=>!r.booking&&inboxAction(r)).length
+ const pending=(d.moveAnswers?.length||0)+(d.calls?.rows||[]).filter(callPending).length+d.reviews.filter(r=>r.state==='Review requested').length+(requests?.length||0)+(d.customer?.rows||[]).filter(r=>!r.booking&&inboxAction(r)).length
  $('badge').hidden=!pending;$('badge').textContent=pending
  $('relink').hidden=d.named;$('tools').hidden=!d.named
  const sig=JSON.stringify([d.named,d.quoteReady,d.reviews])

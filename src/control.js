@@ -207,7 +207,7 @@ export function controls(c,root=tmpdir()){
   if(ok)cookie(res,token,trustedSeconds)
  }
  async function handle(req,res,path,bot){
- const secure="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; font-src 'self' blob: data:; connect-src 'self' blob:; worker-src 'self'; manifest-src 'self'; frame-src blob:; img-src 'self' data:; media-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+ const secure="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; font-src 'self' blob: data:; connect-src 'self' blob:; worker-src 'self'; manifest-src 'self'; frame-src blob: https://drive.google.com/file/d/; img-src 'self' data:; media-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
  const send=(n,data,html=false,teamFrame=false)=>{res.writeHead(n,{'Content-Type':html?'text/html; charset=utf-8':'application/json','Content-Security-Policy':teamFrame===true?secure.replace("frame-ancestors 'none'","frame-ancestors 'self'"):secure,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex'});res.end(html?data:JSON.stringify(data))}
  if(path.startsWith('/control/iphone/')&&inbox.iphone)return inbox.iphone.receive(req,send,path)
  if(path.startsWith('/control/incoming-recording')&&inbox.recorder)return inbox.recorder.receive(req,(status,data)=>{
@@ -303,6 +303,16 @@ export function controls(c,root=tmpdir()){
     const checked=await verifiedTemplate(c)
     return send(200,{ready:!!checked})
    }catch{return send(503,{})}
+  }
+  const decision=path.match(/^\/control\/calls\/review\/([a-f0-9-]{36})$/)
+  if(decision){
+   let input=''
+   req.setEncoding('utf8')
+   for await(const chunk of req){input+=chunk;if(input.length>5000)return send(400,{})}
+   let body
+   try{body=JSON.parse(input)}catch{return send(400,{})}
+   if(!review.access(key)?.admin)return send(403,{})
+   return send(inbox.calls.reviewCall(decision[1],body)?200:409,{})
   }
   const label=path.match(/^\/control\/calls\/label\/([a-f0-9-]{36})$/)
   if(label){

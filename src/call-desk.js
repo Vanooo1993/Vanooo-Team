@@ -22,7 +22,7 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,speech=tran
   return value
  })
  function smsEligible(rows,r){
-  return !!(r?.automatic&&r.stage==='Check details'&&r.channel==='SMS'&&r.draft&&r.code&&!r.delivery&&
+  return !!(r?.automatic&&!['Handled','Test call'].includes(r.outcome)&&r.stage==='Check details'&&r.channel==='SMS'&&r.draft&&r.code&&!r.delivery&&
    /^447(?:[1-5]|[7-9])\d{8}$/.test(r.phone)&&r.at<=clock()&&clock()-r.at<3600000&&
    !excluded(r.phone)&&!blocked(r.phone)&&smsActive(r.phone,r.at)&&
    !rows.some(other=>other.id!==r.id&&other.phone===r.phone&&clock()-other.at<day))
@@ -57,6 +57,32 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,speech=tran
    return true
   })
  }
+ // Review notes are owner-only and never flow into a customer reply.
+ function linkDrive(file,digest){
+  if(typeof file!=='string'||!/^[-\w]{20,100}$/.test(file)||typeof digest!=='string'||!/^([a-f0-9]{64}|groundwire)$/.test(digest))return false
+  const ref=hash(digest==='groundwire'?file:'iphone-'+digest)
+  const matches=r=>r.automatic&&r.ref===ref&&r.stage!=='Closed'&&(digest==='groundwire'?r.ref!==hash('iphone-'+r.fingerprint):r.fingerprint===digest)
+  if(!read().some(matches))return false
+  return change(rows=>{
+   const hits=rows.filter(matches)
+   if(hits.length!==1||rows.some(r=>r!==hits[0]&&r.driveId===file))return false
+   if(hits[0].driveId)return hits[0].driveId===file
+   hits[0].driveId=file
+   return true
+  })
+ }
+ function reviewCall(id,input){
+  if(!input||typeof input.note!=='string'||input.note.length>600||
+   !['','Follow up','Handled','Test call'].includes(input.outcome))return false
+  return change(rows=>{
+   const row=rows.find(r=>r.id===id)
+   if(!row||row.stage==='Closed'||(row.revision||0)!==input.revision||busy.has(id))return false
+   row.note=input.note.trim()
+   row.outcome=input.outcome
+   row.revision=(row.revision||0)+1
+   return true
+  })
+ }
  const list=()=>{
   const rows=read()
   return rows.filter(r=>r.stage!=='Closed').map(row=>{
@@ -64,6 +90,7 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,speech=tran
   const iphone=row.ref===hash('iphone-'+row.fingerprint)
   return {source:iphone?'iPhone':row.automatic?'Groundwire':'Manual import',
   recording:iphone?'Vanooo_iPhone_'+new Date(at).toISOString().slice(0,19).replace(/[-:]/g,'').replace('T','_')+'_'+row.fingerprint.slice(0,20):undefined,
+  driveId:row.driveId,reason:row.reason,note:row.note,outcome:row.outcome,revision:row.revision||0,
   label:row.label||'',labelOrigin:row.labelOrigin,automatic:!!row.automatic,smsEligible:smsEligible(rows,row),smsReserved:!!row.smsAt&&!row.smsDone,
   id,at,phone,channel,delivery,stage:stage==='Analysing'&&clock()-received>240000?'Check recording':stage,facts,missing,draft,
   code:clock()-at<day&&stage==='Check details'?code:undefined
@@ -89,7 +116,8 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,speech=tran
    if(rows.length>=150||rows.filter(r=>clock()-r.received<3600000).length>=20)throw Error('busy')
    const held=!!phone&&(blocked(phone)||rows.some(r=>r.phone===phone&&r.stage!=='Closed'))
    const label=!phone&&sourceId==='iphone-'+fingerprint?callerLabel(displayNumber):''
-   rows.unshift({id,at,phone,label,labelOrigin:label?(fromTitle?'Recording title · check number':'Shortcut'):'',received:clock(),fingerprint,ref,automatic:!!sourceId,stage:held?'Check existing conversation':'Analysing'})
+   const driveId=sourceId&&/^[-A-Za-z0-9_]{20,100}$/.test(sourceId)&&!sourceId.startsWith('iphone-')?sourceId:undefined
+   rows.unshift({id,at,phone,label,driveId,labelOrigin:label?(fromTitle?'Recording title · check number':'Shortcut'):'',received:clock(),fingerprint,ref,automatic:!!sourceId,stage:held?'Check existing conversation':'Analysing'})
    return {id,held}
   })
   if(result.duplicate||result.held)return result
@@ -116,7 +144,7 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,speech=tran
   try{verified=await template(c)}catch{}
   const target=change(rows=>{
    const r=rows.find(x=>x.id===id)
-   if(!r?.phone||r.delivery||!r.code||r.channel!=='WhatsApp'||r.stage!=='Check details'||!current()||
+   if(!r?.phone||['Handled','Test call'].includes(r.outcome)||r.delivery||!r.code||r.channel!=='WhatsApp'||r.stage!=='Check details'||!current()||
     excluded(r.phone)||blocked(r.phone)||!allow(r.phone,r.at)||clock()-r.at>3600000||
     rows.some(x=>x.phone===r.phone&&x.id!==id&&clock()-x.at<day))return
    if(!verified){r.delivery='Waiting for approved WhatsApp template · nothing sent';return}
@@ -167,14 +195,14 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,speech=tran
   if(matches.length!==1)return
   const r=matches[0]
   if(keyword&&(!r.automatic||r.smsAt||!r.code||(!r.mid&&stamp-r.at>3600000)||clock()-stamp>1800000))return
-  if(!r.draft||(!keyword&&r.code!==token)||r.stage!=='Check details'||stamp<r.at||clock()-r.at>=day)return
+  if(['Handled','Test call'].includes(r.outcome)||!r.draft||(!keyword&&r.code!==token)||r.stage!=='Check details'||stamp<r.at||clock()-r.at>=day)return
   delete r.code
   r.stage='Continued on WhatsApp'
   delete r.delivery
   store.save({rows})
   return {day:r.day,facts:r.facts,draft:r.draft}
  }
- return {ingest,list,label,close,match,receipt,reserveSms,finishSms}
+ return {ingest,list,label,linkDrive,reviewCall,close,match,receipt,reserveSms,finishSms}
 }
 
 export async function callBytes(req){
@@ -223,6 +251,10 @@ export function callReceiver(c,desk,config,tx,clock=Date.now){
   })
   const authorized=()=>equal(config.load().key,incoming)
   if(!authorized())return send(403,{})
+  if(path==='/control/incoming-recording/link'){
+   const linked=desk.linkDrive(headers['x-drive-file'],headers['x-file-hash'])
+   return send(linked?200:404,{linked})
+  }
   if(path==='/control/incoming-recording/ping')return tx(()=>{
    const state=config.load()
    if(!equal(state.key,incoming))return send(403,{})
