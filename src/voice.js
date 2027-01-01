@@ -7,7 +7,7 @@ export function audioFormat(buf,declared=''){
  if(buf.length>=4&&buf.readUInt32BE(0)===0x1a45dfa3)return 'audio/webm'
  return declared.toLowerCase().split(';')[0].trim().replace(/^video\//,'audio/').replace(/^audio\/(x-)?m4a$/,'audio/mp4')
 }
-export async function transcribe(key,buf,type,call=fetch){
+export async function transcribe(key,buf,type,call=fetch,walkthrough=false){
  const formats={'audio/mpeg':'mp3','audio/mp4':'m4a','audio/ogg':'ogg','audio/webm':'webm','audio/wav':'wav'}
  const format=audioFormat(buf,type)
  if(!formats[format]||buf.length<250)throw Error('empty')
@@ -15,7 +15,7 @@ export async function transcribe(key,buf,type,call=fetch){
   const form=new FormData()
   form.append('file',new Blob([buf],{type:format}),'note.'+formats[format])
   form.append('model',model)
-  form.append('prompt','Vanooo Removals quotation edits in English or Arabic. Standard and Affordable, removals, packing, dismantling, reassembly. Preserve exact prices in pounds, numbers, postcodes and dates. Transcribe only speech.')
+  form.append('prompt',walkthrough?'English or Arabic removals walkthrough. Transcribe speech only. Preserve quantities, exclusions, negations and corrections. Return empty text if there is no speech.':'Vanooo Removals quotation edits in English or Arabic. Standard and Affordable, removals, packing, dismantling, reassembly. Preserve exact prices in pounds, numbers, postcodes and dates. Transcribe only speech.')
   let res
   try{res=await call('https://api.openai.com/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+key},body:form,signal:AbortSignal.timeout(40000)})}catch{throw Error('connection')}
   const d=await res.json().catch(()=>({}))

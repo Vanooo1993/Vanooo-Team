@@ -138,7 +138,10 @@ export function pilot(c,ai=analyse,send=post,dir=tmpdir(),gate){
  try{
  if(saved.visual&&(Date.now()-saved.visual.at>2*3600000||/\b(?:new|different|separate|another) (?:move|job|enquiry|quote|quotation)\b/i.test(body)))delete saved.visual
  if(image&&m.type!=='audio'){
-  const plan=await (c.inspectLoad||inspectLoad)([{type:m.type,id:image}],c,saved.visual,allowed)
+  const voice=saved.history?.at(-1)?.body
+  const notes=[voice?.startsWith('Unconfirmed audio ')?voice:'',body].join('\n')
+  const plan=await (c.inspectLoad||inspectLoad)([{type:m.type,id:image}],c,saved.visual,allowed,notes)
+  if(plan.kind==='declined'){answer='silent';state='held';mark('silent');return}
   const ctx=context(saved,body,Number(m.timestamp))
   if(plan.kind==='inventory'){
    text=mediaQuestion(plan)

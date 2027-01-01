@@ -253,7 +253,8 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
     hold(row,'Check attachment with customer');return
    }
    let plan
-   try{plan=await vision(visuals.map(m=>m.media),c,row.visual,ch.current)}
+   const priorVoice=row.history.filter(m=>!m.pending&&clock()-m.at<15*60000&&m.body?.includes('Unconfirmed voice note.')).slice(-2).map(m=>m.body)
+   try{plan=await vision(visuals.map(m=>m.media),c,row.visual,ch.current,[...priorVoice,body].join('\n'))}
    catch{
     if(!ch.current())return
     if(!row.record&&!row.visual&&!row.history.some(m=>m.sent)&&!/\b(?:move|quote|furniture|removal|sofa|boxes)\b/i.test(body)){
@@ -265,6 +266,7 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
     return reply(row,text,ch)
    }
    if(!ch.current())return
+   if(plan.kind==='declined'){hold(row,'Opted out');return}
    if(plan.kind==='unrelated'){hold(row,'Non-customer');return}
    if(plan.kind==='sensitive'||plan.kind==='conflict'){hold(row,'Check visual details with customer');return}
    if(plan.kind!=='inventory'||!plan.items?.length){

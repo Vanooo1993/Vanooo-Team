@@ -1279,3 +1279,54 @@ test('AI Test never publishes results after losing access during transcription',
  assert.equal((await f.call('media',sampleMedia('voice',[sampleVoice]))).status,401)
  assert.equal(f.contexts.length,0)
 })
+
+const audibleClip=Buffer.alloc(32000,8)
+const spokenVideo=speech=>JSON.stringify({kind:'video',parts:[samplePhoto,samplePhoto],caption:'Living room',speech})
+test('AI Test sends the caption, adjacent voice note and spoken inventory with the right frames',async()=>{
+ const {call,visuals}=practiceMedia({practiceSpeech:async(_,wav)=>wav.length<500?'Leave the table':'Take the sofa and two boxes upstairs'})
+ await call('media',sampleMedia('voice',[sampleVoice]))
+ const r=await call('media',spokenVideo(audibleClip.toString('base64')))
+ const input=JSON.parse(visuals[0][0].text)
+ assert.match(input.notes,/Leave the table\nLiving room/)
+ assert.deepEqual(input.narration,[{video:1,firstFrame:1,lastFrame:2,text:'Take the sofa and two boxes upstairs'}])
+ assert.match(r.messages[1].body,/two boxes/)
+ assert.doesNotMatch(JSON.stringify(r),new RegExp(audibleClip.toString('base64').slice(0,60)))
+})
+test('Silent videos stay visual, failed speech asks for clarification and sensitive audio stops analysis',async()=>{
+ let calls=0
+ const {call,visuals}=practiceMedia({practiceSpeech:async()=>{if(++calls===1)throw Error();return 'My bank payment details'}})
+ for(const bad of ['ABC','AA==',123,{},''])assert.equal((await call('media',spokenVideo(bad))).status,400)
+ await call('media',spokenVideo(Buffer.alloc(32000).toString('base64')))
+ assert.equal(calls,0)
+ const audio=audibleClip.toString('base64')
+ assert.match((await call('media',spokenVideo(audio))).messages.at(-1).sent,/voice note/)
+ assert.equal((await call('media',spokenVideo(audio))).messages.at(-1).kind,'review')
+ assert.equal(visuals.length,2)
+ const f=practiceMedia({practiceSpeech:async()=>{f.revoke();return 'Take one sofa'}})
+ assert.equal((await f.call('media',spokenVideo(audio))).status,401)
+ assert.equal(f.visuals.length,0)
+})
+test('WhatsApp combines photos, captions, voice and video speech into one provisional inventory',async t=>{
+ const seen=[]
+ t.mock.method(globalThis,'fetch',async url=>{
+  const id=String(url).split('/').at(-1).split('?')[0]
+  if(String(url).startsWith('https://graph.facebook.com/'))return Response.json({url:'https://lookaside.fbsbx.com/'+id,mime_type:id==='10'?'image/jpeg':'video/mp4',file_size:id==='10'?3:2})
+  return new Response(id==='10'?Buffer.from('ffd8ff','hex'):id)
+ })
+ const c={WA_PILOT_TOKEN:'mock',practiceDecode:async()=>({speech:audibleClip,frames:[Buffer.from('a'),Buffer.from('b')]}),
+  practiceSpeech:async(_,wav,type)=>{seen.push([type,wav.toString('ascii',0,4),wav.readUInt32LE(24)]);return 'Take the sofa and two boxes off camera'},
+  visualRequest:async(_,p)=>{seen.push(JSON.parse(p.input[0].content[0].text));return {text:JSON.stringify(observation([visible('3-seater sofa'),visible('Moving box',2)]))}}}
+ const f=fixture(t,{vision:inspectLoad,c,transcribe:async()=> 'Leave the table here'})
+ await f.enable()
+ f.msg('',sender,mediaInput('audio','13'))
+ f.msg('',sender,mediaInput('image','10','Living room'))
+ await f.inbound('',sender,mediaInput('video','12'))
+ assert.deepEqual(seen[0],['audio/wav','RIFF',16000])
+ assert.match(seen[1].notes,/Living room/)
+ assert.match(seen[1].notes,/Leave the table/)
+ assert.deepEqual(seen[1].narration,[{video:1,firstFrame:2,lastFrame:3,text:'Take the sofa and two boxes off camera'}])
+ assert.equal(f.sent.length,1)
+ assert.match(f.sent[0].text.body,/1 × 3-seater sofa.*2 × Moving box.*confirm/)
+ assert.doesNotMatch(JSON.stringify(f.row()),/off camera/)
+ assert.equal(f.row().quote,undefined)
+})
