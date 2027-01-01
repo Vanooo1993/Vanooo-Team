@@ -185,3 +185,50 @@ test('Driver and upcoming switches separate van routes without changing the sour
  assert.ok(html.includes("if(!$('vanPicker').hidden){\n  d.jobs=chooseVan"))
  assert.ok(html.includes("r.state!=='Removal complete'&&r.van===$('vanPicker').dataset.current"))
 })
+
+import vm from 'node:vm'
+test('AI Test previews, cancels and sends media only to the private endpoint',async()=>{
+ const panel=read('panel.html'),nodes={},sent=[],tracks=[],released=[]
+ class Element extends EventTarget{
+  constructor(){super();this.value='';this.classList={toggle(){}};this.duration=60;this.videoWidth=this.naturalWidth=640;this.videoHeight=this.naturalHeight=480}
+  set src(v){if(v)this.dispatchEvent(new Event('load'))}
+  set currentTime(t){this.dispatchEvent(new Event('seeked'))}
+  load(){this.dispatchEvent(new Event('loadedmetadata'))}
+  append(){} replaceChildren(){} querySelectorAll(){return []}
+  removeAttribute(){} getContext(){return {drawImage(){}}}
+  toDataURL(){return 'data:image/jpeg;base64,AA=='}
+ }
+ class Recorder{
+  start(){this.state='recording'}
+  stop(){this.state='inactive';this.ondataavailable({data:new Blob([Buffer.alloc(512)])});this.onstop()}
+ }
+ const $=id=>nodes[id]??=new Element()
+ const ctx={$,Blob,Image:Element,MediaRecorder:Recorder,window:{MediaRecorder:Recorder,addEventListener(){}},
+  FileReader:class{readAsDataURL(){this.result='data:audio/mp4;base64,AQ==';this.onload()}},
+  document:{addEventListener(){},createElement:()=>new Element()},
+  URL:{createObjectURL:()=> 'blob:local',revokeObjectURL:u=>released.push(u)},
+  navigator:{mediaDevices:{getUserMedia:async()=>({getTracks:()=>[{stop:()=>tracks.push(1)}]})}},
+  online:true,data:{named:true},AbortSignal,showTestQuotes(){},setTimeout:()=>0,clearTimeout,setInterval:()=>0,clearInterval,
+  fetch:async(url,options)=>{sent.push([url,JSON.parse(options.body)]);return {ok:true,json:async()=>({messages:[]})}}}
+ vm.runInNewContext(panel.slice(panel.indexOf("let testUser="),panel.indexOf("$('testAccess').onclick")),ctx)
+ await $('testRecord').onclick()
+ assert.equal($('tryTest').disabled,true)
+ $('testCancelMic').onclick()
+ assert.equal($('testAttachment').hidden,true)
+ await $('testRecord').onclick()
+ await $('testRecord').onclick()
+ assert.equal(tracks.length,2)
+ assert.equal($('testAttachment').hidden,false)
+ assert.equal(sent.length,0)
+ await $('tryTest').onclick()
+ const select=id=>$(id).onchange({target:{files:[{size:128}]}})
+ select('testPhotos');$('testRemove').onclick()
+ assert.equal(sent.length,1)
+ select('testPhotos');$('testText').value='Living room'
+ await $('tryTest').onclick()
+ select('testVideo');await $('tryTest').onclick()
+ assert.deepEqual(sent.map(([url,p])=>[url,p.kind,p.parts.length,p.caption]),[
+  ['/control/test/media','voice',1,''],['/control/test/media','photos',1,'Living room'],['/control/test/media','video',6,'']
+ ])
+ assert.equal(released.length,4)
+})

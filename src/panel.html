@@ -112,6 +112,21 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 #testLog>div{border-radius:16px;padding:12px 15px;max-width:90%;width:fit-content;margin-bottom:10px;overflow-wrap:anywhere;white-space:pre-wrap}
 #testLog b{display:block;font-size:12px;margin-bottom:4px}
 .myTest{background:#391885;color:white;margin-left:auto}.aiTest{background:#f2eefb;color:#25193e}.aiTest b{color:#5929a7}
+#testTools,#testFiles{display:flex;gap:6px;align-items:center}
+#testFiles{flex:3;min-width:0}
+#testTools{margin:10px 0}
+#testTools button,#testRemove{min-width:0;flex:1;padding:9px 3px;color:#452192;background:#f2edff;border:1px solid #e3d9ff;border-radius:13px;font-size:14px}
+#testTools #testRecord{color:white;background:var(--purple);border-color:var(--purple)}
+#testRecord:before{content:'';width:9px;height:9px;border-radius:50%;background:currentColor;margin-right:5px}
+#testTools #testRecord.held{background:#a31f3f;border-color:#a31f3f}
+#testRecord.held:before{border-radius:1px}
+#testTools button:disabled{opacity:.55}
+#testAttachment{background:#f8f6fc;border-radius:14px;padding:10px;margin:10px 0}
+#testRemove{flex:none;padding:6px 12px}
+#testPreview{display:flex;gap:6px;overflow-x:auto;margin-top:7px}
+#testPreview img{height:94px;max-width:100%;border-radius:10px;object-fit:contain}
+#testPreview audio,#testPreview video{width:100%;max-height:230px}
+#testMediaStatus:not(:empty){display:block;color:var(--purple);margin:8px 0}
 #writer{display:flex;align-items:end;gap:8px}#writer textarea{border-radius:14px;min-width:0;flex:1;font:16px/1.4 system-ui;padding:10px;margin:0}
 #starters button{min-height:40px;padding:9px 12px;margin:3px 5px 3px 0;font-size:14px;border-radius:18px;background:#f5f2ff;color:#452192;text-align:start}
 #testCode,#staffCode{white-space:pre-line;overflow-wrap:anywhere}#staffOption label,#staffApproval label{display:block;margin:10px 0}#staffOption input,#staffApproval input:not([type=checkbox]){display:block;width:100%;margin-top:5px}#staffApproval input[type=checkbox]{width:20px;height:20px;min-height:0;vertical-align:middle}#staffApproval{border:1px solid var(--line);border-radius:12px;padding:12px;margin:12px 0}#tabs [hidden],[hidden]{display:none!important}
@@ -291,7 +306,25 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <div id="testLog" role="log" aria-label="Test conversation"></div>
 <div id="starters"><button>Can you move a sofa in Norwich?</button><button>What is included in Standard?</button><button dir="rtl">هل تقدمون خدمة التغليف؟</button></div>
 <div id="testQuote"></div><p id="testInfo" role="status"></p>
-<div id="writer"><textarea id="testText" dir="auto" maxlength="1800" rows="2" aria-label="Test message" placeholder="Write as a customer…"></textarea><button class="primary" id="tryTest">Send</button></div>
+<div id="testTools">
+<button type="button" id="testRecord">Record</button>
+<button type="button" id="testCancelMic" hidden>Cancel</button>
+<div id="testFiles">
+<button type="button" id="pickVoice">Audio</button>
+<button type="button" id="pickPhotos">Photos</button>
+<button type="button" id="pickVideo">Video</button>
+</div>
+</div>
+<input hidden type="file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.webm" id="testVoice">
+<input hidden type="file" accept="image/*" multiple id="testPhotos">
+<input hidden type="file" accept="video/*,.mov,.mp4" id="testVideo">
+<div id="testAttachment" hidden>
+<div class="row"><b id="testAttachedName"></b><button type="button" id="testRemove">Remove</button></div>
+<div id="testPreview"></div>
+</div>
+<small id="testMediaStatus" role="status"></small>
+<div id="writer"><textarea id="testText" dir="auto" maxlength="1800" rows="2" aria-label="Test message" placeholder="Message or caption…"></textarea><button class="primary" id="tryTest">Send</button></div>
+<small>Record up to 2 minutes or attach audio up to 5 MB. Send up to 6 photos or a 2-minute video. AI checks video frames without sound. Only send samples you have permission to use.</small>
 </article>
 <article id="review" data-screen="reviews">
 <div id="bookingRequests" role="status" aria-live="polite"></div>
@@ -2510,7 +2543,165 @@ function showTestQuotes(root,items){
  }
 }
 let testUser='',testBusy=false,testEpoch=0,testActive=false,testTimer
+let testMedia=null,testMic=null
+function mediaButtons(){
+ const mic=!!testMic,attached=!!testMedia
+ $('testRecord').textContent=mic?'Stop':'Record'
+ $('testRecord').disabled=testBusy||attached||!!testMic&&!testMic.rec
+ $('testRecord').classList.toggle('held',mic)
+ $('testFiles').hidden=mic||attached
+ $('testTools').hidden=attached
+ $('testCancelMic').hidden=!mic
+ $('tryTest').disabled=testBusy||mic
+ $('freshTest').disabled=testBusy||mic
+ $('testRemove').disabled=testBusy
+ for(const id of ['pickVoice','pickPhotos','pickVideo'])$(id).disabled=testBusy
+}
+function clearMedia(){
+ const mic=testMic
+ testMic=null
+ if(mic){
+  clearInterval(mic.timer)
+  if(mic.rec?.state==='recording')try{mic.rec.stop()}catch{}
+  mic.stream?.getTracks().forEach(t=>t.stop())
+ }
+ for(const el of $('testPreview').querySelectorAll('video,audio')){el.pause();el.removeAttribute('src');el.load()}
+ $('testPreview').replaceChildren()
+ for(const url of testMedia?.urls||[])URL.revokeObjectURL(url)
+ testMedia=null
+ $('testAttachment').hidden=true
+ $('testMediaStatus').textContent=''
+ mediaButtons()
+}
+function attachTest(kind,files){
+ if(!files.length||testBusy||testMic||!online||!data?.named)return
+ clearMedia()
+ const hint=$('testMediaStatus')
+ if(files.length>(kind==='photos'?6:1)){hint.textContent='Choose up to six photos or one clip at a time.';return}
+ const limit=kind==='voice'?5:kind==='photos'?25:400
+ if(files.some(f=>!f.size||f.size>limit*1000000)){hint.textContent='Choose a non-empty file up to '+limit+' MB.';return}
+ const urls=files.map(f=>URL.createObjectURL(f))
+ testMedia={kind,files,urls}
+ $('testAttachment').hidden=false
+ $('testAttachedName').textContent=kind==='voice'?'Voice note':kind==='video'?'Video · up to 2 minutes':files.length+(files.length===1?' photo':' photos')
+ for(const url of urls){
+  const tag=kind==='photos'?'img':kind==='voice'?'audio':'video'
+  const el=document.createElement(tag)
+  if(tag==='img')el.alt='Selected photo'
+  else{el.controls=true;el.playsInline=true;el.preload='metadata'}
+  el.src=url
+  $('testPreview').append(el)
+ }
+ mediaButtons()
+}
+for(const [kind,picker,button] of [['photos','testPhotos','pickPhotos'],['video','testVideo','pickVideo'],['voice','testVoice','pickVoice']]){
+ $(button).onclick=()=>$(picker).click()
+ $(picker).onchange=e=>{
+  const files=Array.from(e.target.files)
+  e.target.value=''
+  attachTest(kind,files)
+ }
+}
+$('testRemove').onclick=clearMedia
+$('testCancelMic').onclick=clearMedia
+$('testRecord').onclick=async()=>{
+ if(testBusy||testMedia||!online||!data?.named)return
+ if(testMic){
+  if(testMic.rec?.state==='recording')testMic.rec.stop()
+  return
+ }
+ const mic=testMic={},hint=$('testMediaStatus')
+ mediaButtons()
+ hint.textContent='Waiting for microphone…'
+ try{
+  if(!window.MediaRecorder||!navigator.mediaDevices?.getUserMedia)throw Error()
+  const stream=await navigator.mediaDevices.getUserMedia({audio:true})
+  if(testMic!==mic||document.hidden){if(testMic===mic)clearMedia();stream.getTracks().forEach(t=>t.stop());return}
+  mic.stream=stream
+  const type=['audio/mp4','audio/webm;codecs=opus','audio/webm','audio/ogg'].find(x=>MediaRecorder.isTypeSupported?.(x))
+  const rec=mic.rec=new MediaRecorder(stream,type?{mimeType:type}:undefined),chunks=[]
+  rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
+  rec.onerror=()=>{if(testMic===mic){clearMedia();hint.textContent='Recording interrupted. Try again or select an audio file.'}}
+  rec.onstop=()=>{
+   if(testMic!==mic)return
+   const audio=new Blob(chunks,{type:rec.mimeType||chunks[0]?.type})
+   clearMedia()
+   if(audio.size<250){hint.textContent='No audio captured. Try recording for a few seconds.';return}
+   attachTest('voice',[audio])
+  }
+  rec.start()
+  const start=Date.now()
+  const tick=()=>{
+   const seconds=Math.floor((Date.now()-start)/1000)
+   hint.textContent='Recording · '+seconds+' / 120 seconds'
+   if(seconds>=120&&rec.state==='recording')rec.stop()
+  }
+  tick();mic.timer=setInterval(tick,500);mediaButtons()
+ }catch(e){
+  if(testMic!==mic)return
+  clearMedia()
+  hint.textContent=e.name==='NotAllowedError'?'Allow microphone access in your browser or choose Audio.':'Microphone unavailable. Choose a saved recording with Audio.'
+ }
+}
+window.addEventListener('pagehide',clearMedia)
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&testMic)clearMedia()})
+function mediaReady(el,event,start){
+ return new Promise((resolve,reject)=>{
+  const end=ok=>{
+   clearTimeout(timer);el.removeEventListener(event,done);el.removeEventListener('error',fail)
+   if(ok)resolve();else reject(Error('format'))
+  }
+  const done=()=>end(true),fail=()=>end(false),timer=setTimeout(fail,12000)
+  el.addEventListener(event,done);el.addEventListener('error',fail)
+  try{start()}catch{fail()}
+ })
+}
+async function prepareTestMedia(item,caption){
+ const {kind,files,urls}=item,parts=[]
+ if(kind==='voice'){
+  const encoded=await new Promise((resolve,reject)=>{
+   const reader=new FileReader()
+   reader.onerror=()=>reject(Error('format'))
+   reader.onload=()=>resolve(reader.result.split(',')[1])
+   reader.readAsDataURL(files[0])
+  })
+  parts.push(encoded)
+ }else{
+  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d')
+  const sample=(el,w,h)=>{
+   if(!w||!h||item!==testMedia)throw Error('format')
+   const scale=Math.min(1,(kind==='video'?880:1280)/Math.max(w,h))
+   canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale))
+   ctx.drawImage(el,0,0,canvas.width,canvas.height)
+   parts.push(canvas.toDataURL('image/jpeg',.8).split(',')[1])
+  }
+  if(kind==='photos'){
+   for(const url of urls){
+    const image=new Image()
+    await mediaReady(image,'load',()=>{image.src=url})
+    sample(image,image.naturalWidth,image.naturalHeight)
+    image.src=''
+   }
+  }else{
+   const clip=document.createElement('video')
+   clip.muted=true;clip.playsInline=true;clip.preload='auto'
+   try{
+    await mediaReady(clip,'loadedmetadata',()=>{clip.src=urls[0];clip.load()})
+    if(!Number.isFinite(clip.duration)||clip.duration<=0||clip.duration>120)throw Error('duration')
+    const n=Math.max(5,Math.min(10,Math.ceil(clip.duration/10)))
+    for(let i=0;i<n;i++){
+     await mediaReady(clip,'seeked',()=>{clip.currentTime=clip.duration*(.04+.92*i/(n-1))})
+     sample(clip,clip.videoWidth,clip.videoHeight)
+    }
+   }finally{clip.removeAttribute('src');clip.load()}
+  }
+  canvas.width=canvas.height=1
+ }
+ if(parts.reduce((sum,s)=>sum+s.length,0)>6666668)throw Error('size')
+ return JSON.stringify({kind,caption,parts})
+}
 function forgetTest(){
+ clearMedia()
  showCalls(null)
  approvalIssues.clear()
  if(totalEditor.open)totalEditor.close()
@@ -2520,7 +2711,11 @@ function forgetTest(){
  $('testText').value=$('testInfo').textContent='';$('testLog').replaceChildren()
 }
 function updateTest(){
- if(!data||!online||$('lab').hidden){testActive=false;return}
+ if(!data||!online||$('lab').hidden){
+  if(testMic)clearMedia()
+  for(const el of $('testPreview').querySelectorAll('video,audio'))el.pause()
+  testActive=false;return
+ }
  if(testUser!==data.actor)forgetTest()
  testUser=data.actor
  if(testActive)return
@@ -2529,23 +2724,40 @@ function updateTest(){
  if(!testBusy)runTest('history')
 }
 async function runTest(action){
- if(!online||!data?.named||testBusy)return
+ if(!online||!data?.named||testBusy||testMic)return
  const message=$('testText').value.trim(),epoch=testEpoch
- if(action==='send'&&!message){$('testText').focus();return}
+ const item=action==='send'?testMedia:null
+ if(action==='send'&&!message&&!item){$('testText').focus();return}
  if(action==='clear'&&!confirm('Clear this test conversation?'))return
  testBusy=true
  const info=$('testInfo'),log=$('testLog')
- const lock=v=>{for(const id of ['testText','tryTest','freshTest'])$(id).disabled=v}
+ const lock=v=>{for(const id of ['testText','tryTest','freshTest'])$(id).disabled=v;mediaButtons()}
  lock(true)
  info.textContent=action==='send'?'Checking Notion and preparing a reply…':'Loading…'
  try{
-  const response=await fetch('/control/test/'+action,{method:'POST',headers:{'X-Vanooo':'control'},body:action==='send'?message:undefined,signal:AbortSignal.timeout(115000)})
+  let payload=action==='send'?message:undefined
+  if(item){
+   info.textContent='Preparing attachment…'
+   try{payload=await prepareTestMedia(item,message)}
+   catch(e){
+    if(epoch===testEpoch)info.textContent=e.message==='duration'?'Choose a video up to two minutes long.':e.message==='size'?'Try fewer photos or a smaller clip.':'Could not read the attachment. Try a different file or format.'
+    return
+   }
+   if(epoch!==testEpoch||item!==testMedia||!online)return
+   info.textContent=item.kind==='voice'?'Transcribing and preparing a reply…':'Checking visible items and quantities…'
+  }
+  const response=await fetch('/control/test/'+(item?'media':action),{method:'POST',headers:{'X-Vanooo':'control'},body:payload,signal:AbortSignal.timeout(item?165000:115000)})
   const d=await response.json()
   if(epoch!==testEpoch)return
   if(response.status===401||response.status===403){forgetTest();request();return}
   if(response.status===409||d.busy){info.textContent='Still working…';setTimeout(()=>{if(epoch===testEpoch)runTest('history')},2500);return}
+  if(!response.ok&&item&&response.status!==429){
+   const errors={size:'Choose a smaller attachment.',media:'Try a JPEG photo, MP4 video, or a voice note in M4A, MP3, WAV, Ogg or WebM.',voice:'Could not transcribe this note. Try a shorter, clearer clip.',visual:'Could not check these views. Try again or use a clearer photo.',guide:'Notion is unavailable. Try again shortly.'}
+   info.textContent=errors[d.error]||'Could not finish this test. Check the chat before retrying.'
+   return
+  }
   if(!response.ok){info.textContent=response.status===429?'The shared hourly test limit is reached. Try again later.':d.error==='guide'?'Notion is unavailable. Try again shortly.':'Could not create a reply. Your message is still here.';return}
-  if(action!=='history')$('testText').value=''
+  if(action!=='history'){$('testText').value='';clearMedia()}
   log.replaceChildren()
   showTestQuotes($('testQuote'),d.pricing?[d.pricing]:[])
   function bubble(label,text,mine){
@@ -2554,7 +2766,8 @@ async function runTest(action){
    box.append(name,body);log.append(box)
   }
   for(const m of d.messages){
-   bubble('You',m.body,true)
+   bubble(m.media==='voice'?'You · voice transcript':'You',m.body,true)
+   if(m.plan)loadCard(log,m.plan,false)
    bubble(m.kind==='review'?'Vanooo · team review needed':m.kind==='silent'?'Vanooo · no reply':'Vanooo AI',m.kind==='silent'?'The assistant would stay silent for this message.':m.sent,false)
   }
   $('starters').hidden=!!d.messages.length;info.textContent=''
