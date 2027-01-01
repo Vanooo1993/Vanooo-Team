@@ -306,7 +306,11 @@ export function pricing(c,{db,get,run,access,owner,services,makePDFs=documents,g
   }
  }
  async function handle(req,res,path,key,send,bot){
-  const current=()=>!!access(key)?.admin
+  const calculator=path==='/control/pricing/calculate'||path==='/control/pricing/customer-route'
+  const current=()=>{
+   const viewer=access(key)
+   return !!viewer?.admin||calculator&&!!viewer?.name
+  }
   if(!current())return send(403,{})
   if(path==='/control/pricing/customer-route'){
    let endpoints
