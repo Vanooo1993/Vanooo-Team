@@ -556,18 +556,18 @@ test('Scheduled script sends minimal signed booking snapshots separately from bu
  let options
  vm.runInNewContext(feed.script()+';syncVanooo()',{
   CalendarApp:{Visibility:{PRIVATE:'PRIVATE',CONFIDENTIAL:'SECRET'},EventTransparency:{TRANSPARENT:'FREE'},
-   getCalendarById:()=>({getEvents:()=>[event('Manual booking','DEFAULT',true),event('Private call','PRIVATE'),event('Returning Home'),event('Cancelled delivery')]})},
+   getCalendarById:()=>({getEvents:()=>[event('Manual booking','DEFAULT',true),event('Private call','PRIVATE'),event('Private'),event('Personal appointment'),event('Returning Home'),event('Cancelled delivery')]})},
   Utilities:{formatDate:d=>typeof d==='string'?d:d.toISOString().slice(0,16),
    computeHmacSha256Signature:(raw,k)=>[...createHmac('sha256',k).update(raw).digest()]},
   UrlFetchApp:{fetch:(_,opt)=>{options=opt}}
  })
  const {headers,payload}=options
- assert.doesNotMatch(payload,/hidden notes|Private call|Returning Home|Cancelled delivery/)
+ assert.doesNotMatch(payload,/hidden notes|Private|Personal appointment|Returning Home|Cancelled delivery/)
  const post=(body,key)=>feed.receive({method:'POST',headers:{'x-team-signature':key},setEncoding(){},async *[Symbol.asyncIterator](){yield body}},s=>s)
  assert.equal(await post(payload,'bad'),403)
  assert.equal(feed.upcoming(day,[]),null)
  assert.equal(await post(payload,headers['X-Team-Signature']),200)
- assert.equal(feed.view().busy.length,6)
+ assert.equal(feed.view().busy.length,10)
  assert.equal(feed.view().entries,undefined)
  assert.equal(feed.upcoming(day,[]).items.length,2)
  const key=createHmac('sha256','synthetic').update('busy-only-v21').digest('hex')

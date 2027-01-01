@@ -37,7 +37,7 @@ export function calendar(db,c){
  try{
  if(event.getVisibility()===CalendarApp.Visibility.PRIVATE||event.getVisibility()===CalendarApp.Visibility.CONFIDENTIAL)continue
  const title=event.getTitle().trim().slice(0,240)
- if(!title||/^(?:returning home|travel home|busy|unavailable|blocked|day off|holiday|maintenance|out of office)\\b|\\b(?:cancelled|canceled)\\b/i.test(title))continue
+ if(!title||/^(?:private|personal|returning home|travel home|busy|unavailable|blocked|day off|holiday|maintenance|out of office)\\b|\\b(?:cancelled|canceled)\\b/i.test(title))continue
  const move=/\\b(?:collect(?:ion)?|deliver(?:y)?|pick[ -]?up|drop[ -]?off|mov(?:e|ing)|removals?|booking|booked|van|transit|luton|packing|storage|job|anyvan|shiply|load(?:ing)?|unload(?:ing)?)\\b/i.test(title)
  const place=String(event.getLocation()||'').slice(0,300)
  if(!move&&!place&&event.isRecurringEvent())continue
@@ -80,7 +80,7 @@ export function calendarJobs(entries,today,jobs){
  const norm=s=>s.toLowerCase().replace(/\s+/g,' ').trim()
  for(const [van,a,b,title,place,ref,allDay] of entries.slice().sort((x,y)=>x[1].localeCompare(y[1]))){
   const day=a.slice(0,10),start=a.slice(11),end=b.slice(11)
-  if(b<=today+'T00:00'||(ref&&linked.has(ref)))continue
+  if(/^(private|personal)\b/i.test(title.trim())||b<=today+'T00:00'||(ref&&linked.has(ref)))continue
   if(!ref&&jobs.some(j=>j.van===van&&j.day===day&&j.events?.some(e=>e.start===start&&norm(e.title||'')===norm(title))))continue
   const stop={title,place,when:allDay?'All day':start+'–'+(b.startsWith(day)?'':b.slice(0,10)+' ')+end}
   const row={calendarOnly:true,van,day,start,stops:[stop]}
