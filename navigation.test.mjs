@@ -317,7 +317,7 @@ test('four independent staff sessions recover from interrupted reads',async()=>{
 test('AI Test follows another session read-only, preserves drafts and rejects late replies after switching',async()=>{
  const html=read('panel.html'),nodes={},timers=[],pending=[]
  const $=id=>nodes[id]??={value:'',children:[],replaceChildren(...a){this.children=a},append(...a){this.children.push(...a)},querySelectorAll(){return []}}
- const ctx={$,online:true,data:{named:true},testActive:true,AbortSignal,
+ const ctx={$,online:true,data:{named:true},testActive:true,testBusy:false,testMic:null,AbortSignal,
   document:{addEventListener(){},createElement(){return {append(...a){this.children=a}}}},
   Option:class{constructor(label,value){Object.assign(this,{label,value})}},
   setTimeout(fn,ms){timers.push(ms)},clearTimeout(){},
@@ -339,6 +339,11 @@ test('AI Test follows another session read-only, preserves drafts and rejects la
  assert.equal($('ownTest').hidden,true)
  assert.equal($('teamLog').children[0].children[0].textContent,'Member')
  assert.equal($('teamLog').children.length,2)
+ assert.equal($('deleteTest').hidden,true)
+ await poll({chats})
+ assert.equal($('teamLog').children.length,2)
+ await poll({chats:[{...chats[0],mine:true}],messages})
+ assert.equal($('deleteTest').hidden,false)
  assert.equal(timers.at(-1),4000)
  const late=ctx.refreshTeam()
  ctx.switchTest('')

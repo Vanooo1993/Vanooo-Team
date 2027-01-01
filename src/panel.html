@@ -109,7 +109,7 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 #editInfo{max-height:18vh;overflow:auto}
 #teamPicker{display:flex;align-items:center;gap:10px;background:#f2eefb;padding:10px 12px;border-radius:15px;margin-bottom:6px}
 #teamPicker select{flex:1;min-width:0;width:100%;font:inherit;color:var(--purple);border:1px solid #d9cfee;border-radius:10px;background:white;padding:9px}
-#teamCount{display:block;margin-bottom:12px}#teamNote{flex:1;overflow-wrap:anywhere}
+#deleteTest{color:#a31f3f;background:#fff2f4;padding:8px 12px;font-size:14px}#teamCount{display:block;margin:8px 0}#teamNote{flex:1;overflow-wrap:anywhere}
 #lab h2{margin:0;font-size:19px}#lab>p{margin:10px 0;color:var(--brand);font-weight:600;font-size:14px}
 :is(#testLog,#teamLog){max-height:43vh;max-height:43dvh;overflow:auto;overscroll-behavior:contain;margin:15px 0}
 :is(#testLog,#teamLog)>div{border-radius:16px;padding:12px 15px;max-width:90%;width:fit-content;margin-bottom:10px;overflow-wrap:anywhere;white-space:pre-wrap}
@@ -304,7 +304,7 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <details id="testOption"><summary>Can’t use WhatsApp? Request AI Test access</summary><p>Ask __PRIVATE_LABEL_1__ to verify you privately. This opens only the test chat for 24 hours.</p><button id="testAccess">Request test access</button><p id="testCode" role="status"></p></details><small>This device stays signed in for a year, renewed with regular use. Sign out when you finish on a shared device.</small></article>
 <div hidden id="dashboard"><button hidden class="primary" id="staffNotice"></button><article data-screen="test" id="lab" hidden>
 <label id="teamPicker"><b>AI Test chats</b><select id="teamSelect"><option value="">My chat</option></select></label>
-<small id="teamCount"></small>
+<div class="row"><small id="teamCount"></small><button type="button" id="deleteTest" hidden>Delete chat</button></div>
 <div id="teamView" hidden>
 <div class="row"><b id="teamNote" role="status"></b><button id="backToMine">My chat</button></div>
 <div id="teamLog" role="log" aria-label="Teammate’s AI test conversation"></div>
@@ -312,7 +312,7 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <div id="ownTest">
 <div class="row"><h2>Try a customer enquiry</h2><button id="freshTest">New chat</button></div>
 <p>Vanooo pricing pilot · __PRIVATE_LABEL_1__ AI Knowledge Base</p>
-<small><b>Everyone with staff AI Test access can read this chat, including transcripts.</b> Use sample details only. Confirmed owner test summaries and draft PDFs are kept separately in Reviews for up to seven days. No WhatsApp messages, bookings or quotes are sent. Uses paid API credits. The last 18 exchanges expire after 30 minutes of inactivity or a server restart.</small>
+<small><b>Everyone with staff AI Test access can read this chat, including transcripts.</b> Use sample details only. Confirmed owner test summaries and draft PDFs are kept separately in Reviews for up to seven days. No WhatsApp messages, bookings or quotes are sent. Uses paid API credits. Chats stay here until the author deletes them. New chat saves the previous conversation in the menu.</small>
 <div id="testLog" role="log" aria-label="Test conversation"></div>
 <div id="starters"><button>Can you move a sofa in Norwich?</button><button>What is included in Standard?</button><button dir="rtl">هل تقدمون خدمة التغليف؟</button></div>
 <div id="testQuote"></div><p id="testInfo" role="status"></p>
@@ -2564,6 +2564,7 @@ function mediaButtons(){
  $('testTools').hidden=attached
  $('testCancelMic').hidden=!mic
  $('tryTest').disabled=testBusy||mic
+ deleteControl()
  $('teamSelect').disabled=testBusy||mic
  $('freshTest').disabled=testBusy||mic
  $('testRemove').disabled=testBusy
@@ -2805,6 +2806,38 @@ async function prepareTestMedia(item,caption){
  return JSON.stringify({kind,caption,parts,speech})
 }
 let teamTimer,teamRequest=0,teamVersion='',teamOptions=''
+let ownChat,viewedChat
+function deleteControl(){
+ const target=$('teamSelect').value?viewedChat:ownChat
+ $('deleteTest').hidden=!target?.mine
+ $('deleteTest').disabled=testBusy||!!testMic||!!target?.busy
+}
+$('deleteTest').onclick=async()=>{
+ const id=$('teamSelect').value,target=id?viewedChat:ownChat
+ if(!target?.mine||testBusy||testMic||target.busy||id&&id!==target.id)return
+ if(!confirm('Permanently delete this AI Test chat with '+target.count+' exchanges for everyone? This cannot be undone.'))return
+ const epoch=testEpoch
+ testBusy=true
+ mediaButtons()
+ $('backToMine').disabled=true
+ try{
+  const r=await fetch('/control/test/delete/'+target.id+'/'+target.count,{method:'POST',headers:{'X-Vanooo':'control','X-Confirm-Delete':'yes'},signal:AbortSignal.timeout(15000)})
+  if(epoch!==testEpoch)return
+  if(!r.ok)throw Error()
+  if(!id){ownChat=null;$('testLog').replaceChildren();$('testQuote').replaceChildren()}
+  switchTest('')
+ }catch{
+  if(epoch===testEpoch)alert('Could not confirm deletion. Check the latest chat before trying again.')
+ }finally{
+  if(epoch===testEpoch){
+   testBusy=false
+   $('backToMine').disabled=false
+   mediaButtons()
+   refreshTeam()
+   if(!id)runTest('history')
+  }
+ }
+}
 function pauseTeam(){
  clearTimeout(teamTimer)
  teamRequest++
@@ -2814,12 +2847,16 @@ function pauseTeam(){
 function switchTest(id){
  pauseTeam()
  $('teamSelect').value=id
+ viewedChat=null
+ deleteControl()
  $('ownTest').hidden=$('freshTest').hidden=!!id
  $('teamView').hidden=!id
  $('teamNote').textContent=id?'Loading conversation…':''
  for(const el of $('testPreview').querySelectorAll('video,audio'))el.pause()
 }
 function resetTeam(){
+ ownChat=null
+ $('backToMine').disabled=false
  switchTest('')
  teamOptions=''
  $('teamSelect').replaceChildren(new Option('My chat',''))
@@ -2832,28 +2869,37 @@ async function refreshTeam(initial=false){
  const requestId=++teamRequest,select=$('teamSelect'),id=select.value,log=$('teamLog')
  clearTimeout(teamTimer)
  try{
-  const r=await fetch('/control/test/team'+(id?'/'+id:''),{method:'POST',headers:{'X-Vanooo':'control'},cache:'no-store',signal:AbortSignal.timeout(10000)})
+  const r=await fetch('/control/test/team'+(id?'/'+id:''),{method:'POST',headers:{'X-Vanooo':'control','X-Test-Count':String(teamVersion?viewedChat?.count||0:0)},cache:'no-store',signal:AbortSignal.timeout(10000)})
   const result=await r.json()
   if(requestId!==teamRequest)return
   if(r.status===401||r.status===403){forgetTest();request();return}
   if(!r.ok)throw Error()
   const options=JSON.stringify(result.chats)
   if(teamOptions!==options){
-   const rows=result.chats.map(c=>new Option(c.name+' · '+c.count+(c.busy?' · replying…':''),c.id))
+   const rows=result.chats.map(c=>{
+    const date=new Date(c.stamp).toLocaleString('en-GB',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'})
+    return new Option((c.mine?'You':c.name)+' · '+date+' · '+c.count+(c.busy?' · replying…':''),c.id)
+   })
    select.replaceChildren(new Option('My chat',''),...rows)
    teamOptions=options
   }
-  $('teamCount').textContent=result.chats.length?result.chats.length+' other active '+(result.chats.length===1?'chat':'chats'):'No other active chats'
-  if(!id)return
+  $('teamCount').textContent=result.chats.length?result.chats.length+' saved '+(result.chats.length===1?'chat':'chats'):'No other saved chats'
+  if(!id){
+   if(!testBusy&&!testMic&&result.current!==undefined&&(result.current!==(ownChat?.id||null)||result.length!==(ownChat?.count||0)))runTest('history')
+   return
+  }
   const member=result.chats.find(c=>c.id===id)
   if(!member){
    switchTest('')
-   $('teamCount').textContent='That chat has ended. You’re back in your chat.'
+   $('teamCount').textContent='That chat was deleted. You’re back in your chat.'
    teamTimer=setTimeout(refreshTeam,4000)
    return
   }
   select.value=id
+  viewedChat=member
+  deleteControl()
   $('teamNote').textContent=member.name+' · Read only · '+(member.busy?'AI is replying…':'Updates automatically')
+  if(!result.messages)return
   const version=JSON.stringify(result.messages)
   if(teamVersion!==version){
    const follow=!teamVersion||log.scrollHeight-log.clientHeight-log.scrollTop<48
@@ -2864,7 +2910,7 @@ async function refreshTeam(initial=false){
   }
  }catch{
   if(requestId!==teamRequest)return
-  if(id){log.replaceChildren();teamVersion='';$('teamNote').textContent='Connection interrupted. Retrying…'}
+  if(id){viewedChat=null;deleteControl();log.replaceChildren();teamVersion='';$('teamNote').textContent='Connection interrupted. Retrying…'}
   $('teamCount').textContent='Reconnecting…'
  }finally{
   if(requestId===teamRequest)teamTimer=setTimeout(refreshTeam,4000)
@@ -2911,7 +2957,7 @@ function updateTest(){
  if(testActive)return
  testActive=true
  if(!data.named){$('testInfo').textContent='Sign out and sign in with your own staff account.';return}
- $('teamCount').textContent='Checking active chats…'
+ $('teamCount').textContent='Checking saved chats…'
  refreshTeam(true)
  if(!testBusy)runTest('history')
 }
@@ -2920,7 +2966,7 @@ async function runTest(action){
  const message=$('testText').value.trim(),epoch=testEpoch
  const item=action==='send'?testMedia:null
  if(action==='send'&&!message&&!item){$('testText').focus();return}
- if(action==='clear'&&!confirm('Clear this test conversation?'))return
+ if(action==='clear'&&(message||testMedia)&&!confirm('Start a new chat and discard this unsent draft? Sent messages will remain in the menu.'))return
  testBusy=true
  const info=$('testInfo'),log=$('testLog')
  const lock=v=>{for(const id of ['testText','tryTest','freshTest'])$(id).disabled=v;mediaButtons()}
@@ -2952,7 +2998,9 @@ async function runTest(action){
   if(action!=='history'){$('testText').value='';clearMedia()}
   log.replaceChildren()
   showTestQuotes($('testQuote'),d.pricing?[d.pricing]:[])
+  ownChat=d.id?{id:d.id,count:d.messages.length,mine:true}:null
   drawTestMessages(log,d.messages,'You')
+  if(action==='clear'&&testActive)refreshTeam()
   $('starters').hidden=!!d.messages.length;info.textContent=''
   log.scrollTop=log.scrollHeight
   if(action==='send'&&d.pricing)$('testQuote').scrollIntoView({block:'nearest'})
