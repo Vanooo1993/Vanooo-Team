@@ -48,6 +48,10 @@ Ask for small batches of up to six files, including at most two clips, totalling
 
 If the same sender starts a different move before a quotation exists, take over the chat. The owner can use **Start separate enquiry** on a held visual estimate. The previous estimate stays separate for review. Check the chat and release only when ready for a fresh message. Ask for the new move details again if needed.
 
+## AI Test chats
+
+Use the chat menu to follow a teammate’s active test. Staff with approved AI Test access can read each other’s messages, voice transcripts, inventory estimates and AI replies. Use sample details only. Only the author can write or clear their session. Switching back to **My chat** keeps an unsent draft. Each device has a separate chat. The menu updates every four seconds while visible. Reading a chat does not extend its lifetime. The last 18 exchanges disappear after 30 minutes of inactivity or a restart. Signing out or clearing a chat also removes it from the menu. The shared view excludes quote files, original attachments and customer chats.
+
 ## Staff test diagnostics
 
 In Chats, look for the staff test entry. The status shows the most recent test observed by this process within 24 hours. Restarting clears it. Accepted and sent do not confirm delivery. Check pauses and any Meta error code. A missing status cannot establish why a message did not arrive.

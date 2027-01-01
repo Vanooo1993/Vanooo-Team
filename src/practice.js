@@ -37,6 +37,11 @@ function decodeTest(raw){
 // Only the signed-in owner's own simulation can enter the private pricing queue.
 export function practice(c,authorised,queue){
  const chats=new Map(),busy=new Set()
+ const messages=v=>(v?.history||[]).map(({body,sent,kind,media,plan})=>({body,sent,kind,media,plan}))
+ const save=(key,user,value)=>{
+  const old=chats.get(key)
+  chats.set(key,{...value,op:user.op,shareId:old?.shareId||randomUUID()})
+ }
  const ttl=1800000
  const expire=()=>{for(const [id,v] of chats)if(v.until<=Date.now())chats.delete(id)}
  setInterval(expire,60000).unref()
@@ -52,7 +57,21 @@ export function practice(c,authorised,queue){
    res.writeHead(200,{'Content-Type':'application/pdf','Cache-Control':'private, no-store'})
    return res.end(pair.files[file[2]==='standard'?0:1])
   }
-  const history=()=>({pricing:chats.get(key)?.awaitingItems?undefined:user.admin?queue?.status(chats.get(key)?.job):chats.get(key)?.pair?.view,messages:(chats.get(key)?.history||[]).map(({body,sent,kind,media,plan})=>({body,sent,kind,media,plan}))})
+  const team=path.match(/^\/control\/test\/team(?:\/([a-f0-9-]{36}))?$/)
+  if(team){
+   if(!user.op||!user.name)return send(403,{})
+   const list=[]
+   let selected
+   for(const [session,value] of chats){
+    if(session===key||!value.history?.length)continue
+    const author=authorised(session)
+    if(!author?.name||!author.op||author.op!==value.op)continue
+    list.push({id:value.shareId,name:author.name,count:value.history.length,busy:busy.has(session)})
+    if(team[1]===value.shareId)selected=messages(value)
+   }
+   return send(200,{chats:list,messages:selected})
+  }
+  const history=()=>({pricing:chats.get(key)?.awaitingItems?undefined:user.admin?queue?.status(chats.get(key)?.job):chats.get(key)?.pair?.view,messages:messages(chats.get(key))})
   if(path==='/control/test/history')return send(200,{...history(),busy:busy.has(key)})
   if(busy.has(key))return send(409,{})
   if(path==='/control/test/clear'){chats.delete(key);return send(200,history())}
@@ -110,7 +129,7 @@ export function practice(c,authorised,queue){
     const turn={...ctx.incoming,body:[label,body].filter(Boolean).join('\n'),media:media.kind,
      kind:ok?'reply':'review',plan:ok?visualSummary(visual):undefined,
      sent:ok?mediaQuestion(visual):audio.hold?'This needs team review. No automatic reply.':'Could you send a clearer view of the items or a short list with quantities?'}
-    chats.set(key,{...saved,visual,awaitingItems:true,pair:undefined,history:[...(saved.history||[]),turn].slice(-18),until:Date.now()+ttl})
+    save(key,user,{...saved,visual,awaitingItems:true,pair:undefined,history:[...(saved.history||[]),turn].slice(-18),until:Date.now()+ttl})
     return send(200,history())
    }
    if(visual)ctx.visibleItems=describeLoad(visual)
@@ -130,7 +149,7 @@ export function practice(c,authorised,queue){
     }catch{pair={view:{error:true}}}
    }
    if(user.admin&&queue&&!output.packageComparison)queue.update(job,result.record,ready,pair?.files?pair:null)
-   chats.set(key,{job,pair,visual,record:result.record,history:[...previous,{...turn,kind}].slice(-18),until:Date.now()+ttl})
+   save(key,user,{job,pair,visual,record:result.record,history:[...previous,{...turn,kind}].slice(-18),until:Date.now()+ttl})
    return send(200,history())
   }catch(err){return send(503,{error:err.message==='knowledge-unavailable'?'guide':'model'})}
   finally{busy.delete(key)}

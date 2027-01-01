@@ -313,3 +313,36 @@ test('four independent staff sessions recover from interrupted reads',async()=>{
   assert.equal(timers.size,0)
  }))
 })
+
+test('AI Test follows another session read-only, preserves drafts and rejects late replies after switching',async()=>{
+ const html=read('panel.html'),nodes={},timers=[],pending=[]
+ const $=id=>nodes[id]??={value:'',children:[],replaceChildren(...a){this.children=a},append(...a){this.children.push(...a)},querySelectorAll(){return []}}
+ const ctx={$,online:true,data:{named:true},testActive:true,AbortSignal,
+  document:{addEventListener(){},createElement(){return {append(...a){this.children=a}}}},
+  Option:class{constructor(label,value){Object.assign(this,{label,value})}},
+  setTimeout(fn,ms){timers.push(ms)},clearTimeout(){},
+  fetch:url=>new Promise(resolve=>pending.push(d=>resolve({ok:true,status:200,json:async()=>d})))}
+ vm.runInNewContext(html.slice(html.indexOf('let teamTimer'),html.indexOf('function forgetTest()')),ctx)
+ const chats=[{id:'first',name:'Member',count:1}],messages=[{body:'One desk',sent:'Which day?'}]
+ $('testText').value='My unsent text'
+ const poll=async data=>{const done=ctx.refreshTeam();pending.shift()(data);await done}
+ await poll({chats})
+ assert.equal($('teamSelect').children.length,2)
+ ctx.switchTest('first')
+ await poll({chats,messages})
+ assert.equal($('ownTest').hidden,true)
+ assert.equal($('teamLog').children[0].children[0].textContent,'Member')
+ assert.equal($('teamLog').children.length,2)
+ assert.equal(timers.at(-1),4000)
+ const late=ctx.refreshTeam()
+ ctx.switchTest('')
+ pending.shift()({chats,messages})
+ await late
+ assert.equal($('teamLog').children.length,0)
+ assert.equal($('ownTest').hidden,false)
+ assert.equal($('testText').value,'My unsent text')
+ ctx.switchTest('first')
+ await poll({chats:[]})
+ assert.equal($('teamView').hidden,true)
+ assert.equal($('teamSelect').value,'')
+})
