@@ -5,7 +5,7 @@ import {callOpener} from './customer-intent.js'
 import {number} from './commands.js'
 import {audioFormat,transcribe} from './voice.js'
 import {post} from './meta.js'
-import {briefCall,extractCall,verifiedTemplate,templateName} from './call-intake.js'
+import {briefCall,extractCall,verifiedTemplate,templateName,templateText} from './call-intake.js'
 
 const day=86400000
 const hash=b=>createHash('sha256').update(b).digest('hex')
@@ -87,7 +87,7 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,reviewOnly=
    if(!r||r.stage==='Closed'||r.sending!==type)return
    delete r.sending
    if(!mid){
-    delete r.waitUntil
+    if(type==='reply')delete r.waitUntil
     r.delivery=failed?'WhatsApp rejected the '+type+'. Check Chats.':'Delivery unknown · check Chats before any further contact.'
     return
    }
@@ -122,7 +122,17 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,reviewOnly=
   }
   if(!check(read()))return false
   let verified
-  if(input.route==='first'&&input.invite===true)try{verified=await template(c)}catch{}
+  if(input.route==='first'&&input.invite===true){
+   try{verified=await template(c)}
+   catch{
+    // The company may have messaging access without template management.
+    // Only this owner-selected English utility template, checked in Manager,
+    // can be submitted in that case. Never override an actual mismatch.
+    if(input.managerTemplate===templateName&&input.preview===templateText){
+     verified={language:'en',token:c.quoteToken?.()||c.replyToken?.()||c.WA_PILOT_TOKEN}
+    }
+   }
+  }
   const direct=input.route.startsWith('text-')
   const token=direct?(c.quoteToken?.()||c.replyToken?.()||c.WA_PILOT_TOKEN):verified?.token
   if(direct&&!token)return false
@@ -311,7 +321,7 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,reviewOnly=
     if(r.stage==='Closed'||r.sending||r.messageType==='invitation'&&!r.waitUntil||r.receipt==='read'||r.receipt==='failed'||r.receipt==='delivered'&&status!=='read')return
     r.receipt=status
     r.delivery='WhatsApp '+r.messageType+' '+status
-    if(status==='failed'){delete r.waitUntil;r.stage='Check details';r.outcome='Follow up'}
+    if(status==='failed'){if(r.messageType==='reply')delete r.waitUntil;r.stage='Check details';r.outcome='Follow up'}
     return
    }
    if(!r||r.stage!=='Check details'||r.receipt==='read'||r.receipt==='delivered'&&status!=='read')return
