@@ -198,7 +198,7 @@ export function controls(c,root=tmpdir()){
    sync,writer,access:review.access,...inbox.bookingTools,
    excluded})
  }
- const chatTest=practice({...c,schedule:inbox.schedule},k=>tester(k)||review.access(k),queue)
+ const chatTest=practice({...c,schedule:inbox.schedule},k=>tester(k)||review.access(k),queue,dir)
  const cookie=(res,v,age)=>res.setHeader("Set-Cookie","__Host-vp="+v+"; Max-Age="+age+"; Path=/; Secure; HttpOnly; SameSite=Strict")
  function renew(res,token,key,now){
   if(!get('SELECT k FROM trusted WHERE k=? AND refreshed<?',key,now-86400000))return

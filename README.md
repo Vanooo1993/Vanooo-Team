@@ -50,7 +50,9 @@ If the same sender starts a different move before a quotation exists, take over 
 
 ## AI Test chats
 
-Use the chat menu to follow a teammate’s active test. Staff with approved AI Test access can read each other’s messages, voice transcripts, inventory estimates and AI replies. Use sample details only. Only the author can write or clear their session. Switching back to **My chat** keeps an unsent draft. Each device has a separate chat. The menu updates every four seconds while visible. Reading a chat does not extend its lifetime. The last 18 exchanges disappear after 30 minutes of inactivity or a restart. Signing out or clearing a chat also removes it from the menu. The shared view excludes quote files, original attachments and customer chats.
+All approved AI Test staff can review saved conversations, including messages, replies, transcripts and estimated inventories. Use sample details only. Choose a name and date in **AI Test chats**. Each session keeps its own current test. **New chat** starts a fresh one and keeps the previous chat available for reading. Only the original author can select **Delete chat** and confirm removal for everyone. Signing out and restarting leave the archive intact. Only the most recent 18 exchanges go into the AI context.
+
+The separate private ai-test.sqlite file stores encrypted chat contents. Keep it with the same private storage and application secret across deployments. There is no automatic expiry. Raw uploads, PDFs and the separate Reviews workflow are outside this archive. An older release ignores the archive on rollback.
 
 ## Staff test diagnostics
 

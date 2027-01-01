@@ -1,3 +1,4 @@
+import {testArchive} from './test-archive.js'
 import {walkthrough} from './walkthrough.js'
 import {openings} from './availability.js'
 import {estimate,documents} from './engine.js'
@@ -35,46 +36,47 @@ function decodeTest(raw){
  return {kind,caption:caption.trim(),bytes,pcm,unreadable:video&&(speech===undefined||speech==='unreadable')}
 }
 // Only the signed-in owner's own simulation can enter the private pricing queue.
-export function practice(c,authorised,queue){
- const chats=new Map(),busy=new Set()
- const messages=v=>(v?.history||[]).map(({body,sent,kind,media,plan})=>({body,sent,kind,media,plan}))
- const save=(key,user,value)=>{
-  const old=chats.get(key)
-  chats.set(key,{...value,op:user.op,shareId:old?.shareId||randomUUID()})
- }
- const ttl=1800000
- const expire=()=>{for(const [id,v] of chats)if(v.until<=Date.now())chats.delete(id)}
- setInterval(expire,60000).unref()
+export function practice(c,authorised,queue,dir){
+ const archive=testArchive(c,dir),busy=new Set(),previews=new Map()
+ // Only generated PDF previews are temporary. Conversations have no expiry.
+ setInterval(()=>{for(const [id,p] of previews)if(p.until<Date.now())previews.delete(id)},60000).unref()
+ const preview=id=>previews.get(id)?.pair
  return async function(req,path,key,send,bot,res){
-  expire()
   const user=authorised(key)
-  if(!user)return send(403,{})
+  if(!user?.op)return send(403,{})
   const current=()=>{const active=authorised(key);return !!active&&active.op===user.op&&!!active.admin===!!user.admin}
   const file=path.match(/^\/control\/test\/pdf\/([a-f0-9-]{36})\/(standard|affordable)$/)
   if(file){
-   const pair=chats.get(key)?.pair
+   const pair=preview(archive.load(key,user).id)
    if(!pair||pair.id!==file[1]||!current())return send(404,{})
    res.writeHead(200,{'Content-Type':'application/pdf','Cache-Control':'private, no-store'})
    return res.end(pair.files[file[2]==='standard'?0:1])
   }
   const team=path.match(/^\/control\/test\/team(?:\/([a-f0-9-]{36}))?$/)
   if(team){
-   if(!user.op||!user.name)return send(403,{})
-   const list=[]
-   let selected
-   for(const [session,value] of chats){
-    if(session===key||!value.history?.length)continue
-    const author=authorised(session)
-    if(!author?.name||!author.op||author.op!==value.op)continue
-    list.push({id:value.shareId,name:author.name,count:value.history.length,busy:busy.has(session)})
-    if(team[1]===value.shareId)selected=messages(value)
-   }
-   return send(200,{chats:list,messages:selected})
+   if(!user.name)return send(403,{})
+   return send(200,archive.team(key,user,team[1],busy,Number(req.headers?.['x-test-count'])))
   }
-  const history=()=>({pricing:chats.get(key)?.awaitingItems?undefined:user.admin?queue?.status(chats.get(key)?.job):chats.get(key)?.pair?.view,messages:messages(chats.get(key))})
+  const history=()=>{
+   const v=archive.load(key,user,true)
+   return {id:v.id,pricing:v.awaitingItems?undefined:user.admin?queue?.status(v.job):preview(v.id)?.view,
+    messages:(v.history||[]).map(({body,sent,kind,media,plan})=>({body,sent,kind,media,plan}))}
+  }
   if(path==='/control/test/history')return send(200,{...history(),busy:busy.has(key)})
   if(busy.has(key))return send(409,{})
-  if(path==='/control/test/clear'){chats.delete(key);return send(200,history())}
+  if(path==='/control/test/clear'){
+   const id=archive.load(key,user).id
+   archive.start(key,user)
+   previews.delete(id)
+   return send(200,history())
+  }
+  const remove=path.match(/^\/control\/test\/delete\/([a-f0-9-]{36})\/([1-9]\d{0,9})$/)
+  if(remove){
+   if(req.headers?.['x-confirm-delete']!=='yes')return send(400,{})
+   if(!archive.remove(remove[1],Number(remove[2]),user,busy))return send(409,{})
+   previews.delete(remove[1])
+   return send(200,{deleted:true})
+  }
   const upload=path==='/control/test/media'
   if(!upload&&path!=='/control/test/send')return send(404,{})
   const max=upload?11850000:1800
@@ -92,7 +94,7 @@ export function practice(c,authorised,queue){
   if(!bot.reserveTest())return send(429,{})
   busy.add(key)
   try{
-   const saved=chats.get(key)||{}
+   const saved=archive.load(key,user)
    if(media?.kind==='voice'){
     const clip=media.bytes[0]
     let transcript
@@ -129,7 +131,8 @@ export function practice(c,authorised,queue){
     const turn={...ctx.incoming,body:[label,body].filter(Boolean).join('\n'),media:media.kind,
      kind:ok?'reply':'review',plan:ok?visualSummary(visual):undefined,
      sent:ok?mediaQuestion(visual):audio.hold?'This needs team review. No automatic reply.':'Could you send a clearer view of the items or a short list with quantities?'}
-    save(key,user,{...saved,visual,awaitingItems:true,pair:undefined,history:[...(saved.history||[]),turn].slice(-18),until:Date.now()+ttl})
+    archive.append(key,user,saved,turn,{job:saved.job,record:saved.record,visual,awaitingItems:true})
+    previews.delete(saved.id)
     return send(200,history())
    }
    if(visual)ctx.visibleItems=describeLoad(visual)
@@ -138,9 +141,8 @@ export function practice(c,authorised,queue){
    const result=output.silent?{text:'',record:ctx.previous}:openings(c.schedule,ctx,compose(output,ctx))
    const kind=output.silent?'silent':result.review?'review':'reply'
    const turn={...ctx.incoming,sent:result.text,media:media?.kind}
-   const previous=chats.get(key)?.history||[]
-   const job=chats.get(key)?.job||randomUUID()
-   let pair=output.packageComparison?chats.get(key)?.pair:undefined
+   const job=saved.job||randomUUID()
+   let pair=output.packageComparison?preview(saved.id):undefined
    const ready=output.quoteReady===true&&!output.silent&&complete(result.record)
    if(ready){
     try{
@@ -149,7 +151,9 @@ export function practice(c,authorised,queue){
     }catch{pair={view:{error:true}}}
    }
    if(user.admin&&queue&&!output.packageComparison)queue.update(job,result.record,ready,pair?.files?pair:null)
-   save(key,user,{job,pair,visual,record:result.record,history:[...previous,{...turn,kind}].slice(-18),until:Date.now()+ttl})
+   const id=archive.append(key,user,saved,{...turn,kind},{job,visual,record:result.record})
+   if(pair)previews.set(id,{pair,until:Date.now()+1800000})
+   else previews.delete(id)
    return send(200,history())
   }catch(err){return send(503,{error:err.message==='knowledge-unavailable'?'guide':'model'})}
   finally{busy.delete(key)}

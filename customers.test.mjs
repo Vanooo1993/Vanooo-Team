@@ -702,12 +702,13 @@ test('Existing owner-paired AI Test works for a +963 staff account without Whats
  assert.doesNotMatch(JSON.stringify(ownerView),/pricing|record|session|job|files|cookie/)
  assert.equal((await request('test/team/'+id)).status,401)
  await request('test/clear',admin.cookie)
- assert.deepEqual((await team(session.cookie,ownerList.chats[0].id)).chats,[])
+ assert.equal((await team(session.cookie,ownerList.chats[0].id)).messages[0].body,'Owner sample')
  assert.equal((await team(admin.cookie,id)).messages.length,2)
  await request('logout',session.cookie)
  assert.equal((await request('test/history',session.cookie)).status,401)
  assert.equal((await request('test/team',session.cookie)).status,401)
- assert.deepEqual(await team(admin.cookie,id),{chats:[]})
+ assert.equal((await team(admin.cookie,id)).messages.length,2)
+ assert.equal((await team(admin.cookie)).chats.find(c=>c.id===id).mine,false)
 })
 
 import {inspectLoad} from './src/reception.js'
@@ -1351,4 +1352,51 @@ test('WhatsApp combines photos, captions, voice and video speech into one provis
  assert.match(f.sent[0].text.body,/1 × 3-seater sofa.*2 × Moving box.*confirm/)
  assert.doesNotMatch(JSON.stringify(f.row()),/off camera/)
  assert.equal(f.row().quote,undefined)
+})
+
+test('Saved AI Test history survives restarts, long inactivity, new chats and a change of device until confirmed author deletion',async t=>{
+ const dir=fs.mkdtempSync(join(tmpdir(),'archive-'))
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+ const c={productionStorage:true,APP_SECRET:randomUUID(),practiceAI:async ctx=>{
+  assert.ok(ctx.history.length<=18)
+  return {record:{},reply:'Which day do you need?'}
+ }}
+ const staff=k=>k==='guest'?null:{op:k==='reader'?'second':'first',name:k==='reader'?'Reader':'Author'}
+ const boot=()=>mediaPractice(c,staff,null,dir)
+ let app=boot()
+ const call=(key,path,text='',headers={})=>{
+  const req=Readable.from([text]);req.headers=headers
+  return app(req,'/control/test/'+path,key,(status,d)=>({status,...d}),{reserveTest:()=>true})
+ }
+ for(let i=0;i<22;i++)assert.equal((await call('one','send','Synthetic chair '+i)).status,200)
+ const before=await call('one','history')
+ assert.equal(before.messages.length,22)
+ const id=before.id
+ const now=Date.now()
+ t.mock.method(Date,'now',()=>now+365*86400000)
+ app=boot()
+ assert.deepEqual(await call('one','history'),before)
+ assert.equal((await call('reader','team/'+id)).messages[0].body,'Synthetic chair 0')
+ assert.equal((await call('reader','team/'+id,'',{'x-test-count':'22'})).messages,undefined)
+ assert.equal((await call('guest','team/'+id)).status,403)
+ await call('one','clear')
+ assert.equal((await call('one','history')).messages.length,0)
+ const next=await call('one','send','New test')
+ assert.notEqual(id,next.id)
+ const old=await call('replacement','team/'+id)
+ assert.equal(old.messages.length,22)
+ assert.ok(old.chats.find(x=>x.id===id).mine)
+ const action='delete/'+id+'/',confirmed={'x-confirm-delete':'yes'}
+ assert.equal((await call('reader',action+22,'',confirmed)).status,409)
+ assert.equal((await call('replacement',action+22)).status,400)
+ assert.equal((await call('replacement',action+21,'',confirmed)).status,409)
+ assert.equal((await call('replacement',action+22,'',confirmed)).deleted,true)
+ app=boot()
+ assert.equal((await call('reader','team/'+id)).messages,undefined)
+ assert.equal((await call('one','history')).messages[0].body,'New test')
+ const raw=fs.readFileSync(join(dir,'ai-test.sqlite'))
+ for(const text of ['New test','Synthetic chair','Which day do you need?','Author'])assert.ok(!raw.includes(text))
+ assert.equal((await call('one','delete/'+next.id+'/1','',confirmed)).deleted,true)
+ assert.deepEqual((await call('one','history')).messages,[])
+ assert.throws(()=>mediaPractice(c,staff,null),/Private test storage required/)
 })
