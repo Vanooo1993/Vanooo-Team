@@ -1,10 +1,37 @@
-// No cached customer data, document storage or background submission.
+// The server supplies only the public HTML, never a cached signed-in response.
+const shell=/*public-team-page*/null
 self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()))
-self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()))
+self.addEventListener('activate',event=>event.waitUntil((async()=>{
+ try{await self.registration.navigationPreload?.enable()}catch{}
+ await self.clients.claim()
+})()))
+async function openTeam(event){
+ const controller=new AbortController()
+ let timer
+ try{
+  const load=async()=>{
+   const response=await event.preloadResponse||await fetch(event.request,{signal:controller.signal})
+   if(response.status===408||response.status>=500)throw Error('Temporary connection failure')
+   // Do not replace access decisions, redirects or challenges with a successful response.
+   if(response.status!==200||response.redirected)return response
+   // A tunnel can close after headers arrive. Validate that the body finishes before committing.
+   await response.clone().arrayBuffer()
+   return response
+  }
+  return await Promise.race([load(),new Promise((_,reject)=>{
+   timer=setTimeout(()=>{controller.abort();reject(Error('Navigation timed out'))},8000)
+  })])
+ }catch(error){
+  if(!shell)throw error
+  return new Response(shell.page,{headers:shell.headers})
+ }finally{clearTimeout(timer)}
+}
 self.addEventListener('fetch',event=>{
  const r=event.request
- if(r.mode!=='navigate'||r.method!=='GET'||new URL(r.url).pathname!=='/control/')return
- event.respondWith(fetch(r).catch(()=>new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vanooo Team</title><main style="font:18px system-ui;padding:8%;color:#301078"><b>Vanooo Team</b><h1>You’re offline</h1><p>Reconnect to view quotes and manage replies. No actions are queued.</p><a href="/control/">Try again</a></main></html>`,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}})))
+ if(r.mode!=='navigate'||r.method!=='GET')return
+ const url=new URL(r.url)
+ if(url.origin!==self.location.origin||url.pathname!=='/control/')return
+ event.respondWith(openTeam(event))
 })
 
 // Only a one-use reference goes into the notification. The signed-in

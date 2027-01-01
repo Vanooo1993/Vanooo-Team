@@ -3211,9 +3211,10 @@ $('how').onclick=async()=>{
 $('relink').onclick=()=>request('logout')
 $('query').oninput=$('stage').onchange=()=>{if(data){reviewSig='';showReviews(data)}}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/control/sw.js',{scope:'/control/'}).catch(()=>{})
-function offline(){
+function offline(reason){
  showJobTool(null,true)
  online=false;$('offline').hidden=false;$('dashboard').hidden=$('tabs').hidden=$('login').hidden=true
+ $('offline').textContent=reason+' Retrying automatically. Check the latest status before repeating an action.'
  $('updated').textContent='Disconnected';$('alert').textContent=''
 }
 // A VPN handover can briefly report offline even when the server is reachable.
@@ -3287,6 +3288,7 @@ async function request(path='status',body){
  clearTimeout(retryStatus)
  retryStatus=undefined
  busy=true
+ let reason='Team could not display the latest update.'
  try{
  const endpoint=moveTarget&&path==='status'?'move-session':path
  let r,d
@@ -3295,12 +3297,17 @@ async function request(path='status',body){
   if(path==='status'&&(r.status===408||r.status>=500))throw Error()
   d=await r.json()
  }catch(err){
+  reason=r?'Team received an incomplete or unexpected response (HTTP '+r.status+').':
+   err.name==='TimeoutError'?'The connection to Team timed out.':'This browser could not reach the Team server.'
   if(path!=='status'||retrying||!canRetryRead(r))throw err
   $('updated').textContent='Reconnecting… Displayed information may be out of date.'
   retryStatus=setTimeout(()=>request(),1000)
   return
  }
- if(!r.ok&&path==='status'&&r.status!==401&&!(r.status===403&&endpoint==='move-session'))throw Error()
+ if(!r.ok&&path==='status'&&r.status!==401&&!(r.status===403&&endpoint==='move-session')){
+  reason='The Team status request was refused (HTTP '+r.status+').'
+  throw Error()
+ }
  if(r.ok||r.status===401)$('offline').hidden=true
  if(moveTarget&&location.hash===moveTarget&&r.ok&&d.ready){
   sessionStorage.removeItem('pair');sessionStorage.removeItem('testPair');sessionStorage.removeItem('staffPair')
@@ -3375,7 +3382,7 @@ async function request(path='status',body){
  if((last&&top>last)||path.includes('/'))$('alert').textContent=d.events[0]?.action||'Updated'
  last=top;render()
  }catch{
- offline()
+ offline(reason)
  }finally{busy=false}
 }
 $('q').oninput=()=>{found='';$('error').textContent='';render()}
