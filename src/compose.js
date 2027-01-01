@@ -1,14 +1,15 @@
 import {clockTime} from './timing.js'
+import {replyLanguage} from './reply-language.js'
 import {dayAt,relative} from './dates.js'
 export const handoff=ar=>ar?'هالطلب بحاجة لمراجعة من الفريق قبل ما نأكد أي تفاصيل.':'Our team will need to check that before confirming anything.'
 export function context(s,body,seconds){
  const relativeMoveDate=relative(body,seconds)
- return {previous:s.record||{},history:(s.history||[]).slice(-18),incoming:{body,receivedUK:dayAt(seconds),tomorrowUK:dayAt(seconds,1),relativeMoveDate}}
+ return {previous:s.record||{},replyLanguage:s.replyLanguage||'',history:(s.history||[]).slice(-18),incoming:{body,receivedUK:dayAt(seconds),tomorrowUK:dayAt(seconds,1),relativeMoveDate}}
 }
 export const thanks=ar=>ar?'شكراً لتزويدنا بالمعلومات. سيراجع فريقنا التفاصيل ويتواصل معك قريباً.':'Thank you for providing the information. Our team will review the details and get back to you shortly.'
 export function compose(a,ctx){
  const {body,relativeMoveDate}=ctx.incoming
- const ar=/[ء-ي]/.test(body)
+ const ar=replyLanguage(body,ctx.history,a.replyLanguage,ctx.replyLanguage)==='ar'
  if(!a?.record||typeof a.reply!=='string')throw Error('format')
  let t=a.reply.trim()
  const r=a.record
@@ -23,3 +24,4 @@ export function compose(a,ctx){
  if(!t||t.length>1300||unsafe.test(t)||(!a.packageComparison&&ctx.history.at(-1)?.sent===t))return {text:handoff(ar),record:r,review:true}
  return {text:t,record:r,review:Boolean(a.review),...(a.packageComparison?{packageComparison:true}:{})}
 }
+

@@ -2,6 +2,7 @@ import {handledReason} from './review-attention.js'
 import {recordAnswers} from './move-answers.js'
 import {planningText} from './load-plan.js'
 import {thanks} from './compose.js'
+import {replyLanguage,localiseReply,needsLocalisation} from './reply-language.js'
 import {period,bookingAnswer} from './timing.js'
 import {randomUUID} from 'node:crypto'
 import {amounts,requests} from './requests.js'
@@ -37,7 +38,7 @@ const advance=(obj,status)=>{
 // Only verified webhook senders create threads. No action accepts a phone
 // number, a destination, document bytes or WhatsApp message text from the UI.
 export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,sync,writer,confirm,signing,access,
- vision=inspectLoad,transcribe=voiceNote,ai=analyse,guideReader=readGuide,transport=post,media=quotationServices(c),clock=Date.now}){
+ vision=inspectLoad,transcribe=voiceNote,ai=analyse,guideReader=readGuide,transport=post,media=quotationServices(c),clock=Date.now,translate=localiseReply}){
  const one=(s,...a)=>db.prepare(s).get(...a)
  const mode=()=>one("SELECT enabled,changed FROM shared_cfg WHERE k='customer-inbound'")||{enabled:0,changed:0}
  const read=()=> (store.load().rows||[]).filter(r=>r.at>=clock()-week)
@@ -133,7 +134,18 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    write(rows)
   })
  }
- async function reply(row,text,ch){
+ async function reply(row,text,ch,native=false,languageOverride=''){
+  if(!ch.current())return
+  const current=find(row.id)||row
+  const latest=current.history.at(-1)?.body||''
+  const language=languageOverride||replyLanguage(latest,current.history.slice(0,-1),'',current.replyLanguage)
+  // Actual model replies are already in the customer's language. Translate
+  // automatic English templates, or a model reply that missed obvious Arabic.
+  if(native!=='approved'&&(!native||needsLocalisation(text,language))){
+   try{text=await translate(c,text,language)}
+   catch{if(ch.current())hold(row,'Reply language needs team review');return}
+  }
+  if(native===true&&!safeReply(text)){if(ch.current())hold(row,'Reply language needs team review');return}
   if(!ch.current())return
   const mid=await ch.message(text)
   update(row.id,r=>{
@@ -145,9 +157,9 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
   if(row.proposed&&row.history.at(-2)?.sent&&yes.test(body.toLowerCase().replace(/[’']/g,'').trim())){
    if(row.proposed.move.dateISO<dayAt(clock()/1000)){hold(row,'Check the date');return}
    const fresh=update(row.id,r=>{r.quote=r.proposed;delete r.proposed;r.flag=''})
-   return reply(fresh,thanks(false),ch)
+   return reply(fresh,thanks(replyLanguage(body,row.history.slice(0,-1),'',row.replyLanguage)==='ar'),ch)
   }
-  const ctx=context({record:row.record,history:row.history.filter(h=>h.at>(row.restartAt||0)&&!h.pending&&h.ref!==row.latest).map(({body,sent})=>({body,sent}))},body,row.last/1000)
+  const ctx=context({record:row.record,replyLanguage:row.replyLanguage,history:row.history.filter(h=>h.at>(row.restartAt||0)&&!h.pending&&h.ref!==row.latest).map(({body,sent})=>({body,sent}))},body,row.last/1000)
   if(row.phoneEnquiry)ctx.phoneEnquiry={day:row.phoneEnquiry.day,facts:row.phoneEnquiry.facts}
   if(row.visual)ctx.visibleItems=describeLoad(row.visual)
   const response=await ai(ctx,c,true,true)
@@ -175,13 +187,14 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
   }
   const fresh=update(row.id,r=>{
    r.record=result.record
+   r.replyLanguage=replyLanguage(body,ctx.history,response.replyLanguage,row.replyLanguage)
    r.flag=''
    if(quote)r.proposed=quote
    else delete r.proposed
   })
   const f=quote&&formFacts(quote.move),m=quote?.move
   const text=quote?['Please check these details before we prepare your quotation.',m.dateISO+(/^(morning|afternoon)$/i.test(m.window)?' · '+m.window+' preferred':''),'From '+m.pickup+' · '+f.fromAccess,'To '+m.dropoff+' · '+f.toAccess,f.inventory,f.crew,f.extras,f.access,'Reply YES if everything is correct, or send any changes.'].filter(Boolean).join('\n'):safeReply(result.text)
-  await reply(fresh,text,ch)
+  await reply(fresh,text,ch,!quote,fresh.replyLanguage)
  }
  async function process(row,body){
   const ch=channel(row,()=>find(row.id)?.latest===row.latest&&clock()-row.last<195000)
@@ -242,12 +255,12 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    hold(row,'Existing booking');return
   }
   if(row.phoneEnquiry?.first===row.latest&&!attachments.length){
-   return reply(row,row.phoneEnquiry.draft,ch)
+   return reply(row,row.phoneEnquiry.draft,ch,'approved')
   }
   if(attachments.length&&(row.quote||row.proposed||row.bookings?.length)){
    if(spoken&&delivered(row.quote)&&!row.quote.blocked&&!row.bookings?.length&&/^(?:what(?:’s|'s| is) (?:the )?difference between (?:the )?standard and affordable(?: options)?)[?.! ]*$/i.test(spoken)){
     const a=await ai(context({record:row.record},spoken,row.last/1000),c,false,true)
-    if(a.packageComparison&&safeReply(a.reply)&&ch.current())return reply(row,safeReply(a.reply),ch)
+    if(a.packageComparison&&safeReply(a.reply)&&ch.current())return reply(row,safeReply(a.reply),ch,true)
    }
    hold(row,'Check latest attachment against agreed details');return
   }
@@ -335,7 +348,7 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    }
    if(/standard|affordable|protection|covered|difference/i.test(body)&&!/\b(?:add|change|instead|different|swap|new)\b/i.test(body)){
     const a=await ai(context({record:row.record},body,row.last/1000),c,false,true)
-    if(a.packageComparison&&safeReply(a.reply))return reply(row,safeReply(a.reply),ch)
+    if(a.packageComparison&&safeReply(a.reply))return reply(row,safeReply(a.reply),ch,true)
    }
    hold(row,'Check latest message before proceeding')
    return
@@ -422,6 +435,7 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    const burst=row.history.filter(m=>m.at>=clock()-60000).length
    row.rev++;row.at=clock();row.last=Math.max(row.last||0,stamp);row.latest=ref
    const body=enquiry?'Please continue my phone quotation on WhatsApp.':raw&&!privateFields.test(raw)?raw.slice(0,1800):attachment?'['+kind+'] '+caption:'['+(raw?'Private information':kind)+']'
+   if(raw&&raw.length<=1800&&!privateFields.test(raw)&&/\p{Script=Arabic}/u.test(raw))row.replyLanguage='ar'
    row.history=[...row.history,{body,ref,at:stamp,replyTo:typeof m.context?.id==='string'?m.context.id.slice(0,512):undefined}].slice(-14)
    if(attachment&&tag==='Enquiry')row.history.at(-1).media={type:kind,id:m[kind].id}
    if(row.ackPending){row.ackPending=false;row.hold=true;change(key,true,'Team requested')}

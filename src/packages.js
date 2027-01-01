@@ -1,3 +1,5 @@
+import {replyLanguage} from './reply-language.js'
+
 // These customer-facing sentences must also be present in the active Notion
 // guide. Never quote arbitrary page text or use the customer's own terms as policy.
 const english=[
@@ -40,8 +42,11 @@ function isComparison(ctx){
 }
 export function packageAnswer(ctx,guide){
  if(!isComparison(ctx))return null
- const lines=/[ء-ي]/.test(ctx.incoming.body)?arabic:english
+ const language=replyLanguage(ctx.incoming.body,ctx.history,'',ctx.replyLanguage)
+ if(!['ar','en'].includes(language))return null
+ const lines=language==='ar'?arabic:english
  const section=guide.split('### Standard and Affordable compared')[1]?.split('\n##')[0]
  if(!section||!lines.every(line=>section.includes(line)))return null
- return {packageComparison:true,quoteReady:false,record:{...ctx.previous},silent:false,review:false,evidence:lines,reply:lines.join('\n\n')}
+ return {packageComparison:true,quoteReady:false,record:{...ctx.previous},silent:false,review:false,evidence:lines,replyLanguage:language,reply:lines.join('\n\n')}
 }
+
