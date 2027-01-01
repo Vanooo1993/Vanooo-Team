@@ -9,10 +9,9 @@ import {audioFormat,transcribe} from './voice.js'
 import {identify,describeLoad,mediaQuestion,visualSummary} from './visual-load.js'
 import {randomUUID} from 'node:crypto'
 import {complete} from './pricing.js'
-// The browser sends one audio clip or re-encoded stills. No remote URLs,
-// original image metadata or video files enter the test chat.
+// Keep original attachments separate from the bounded AI analysis inputs.
 function decodeTest(raw){
- const {kind,caption,parts,speech}=JSON.parse(raw)
+ const {kind,caption,parts,speech,originals}=JSON.parse(raw)
  const voice=kind==='voice',video=kind==='video'
  if(!['voice','photos','video'].includes(kind)||typeof caption!=='string'||caption.length>1800||
   !Array.isArray(parts)||parts.length<(video?2:1)||parts.length>(voice?1:video?10:6))throw Error()
@@ -33,7 +32,7 @@ function decodeTest(raw){
   pcm=Buffer.from(speech,'base64')
   if(!pcm.length||pcm.length%2||pcm.toString('base64')!==speech)throw Error()
  }
- return {kind,caption:caption.trim(),bytes,pcm,unreadable:video&&(speech===undefined||speech==='unreadable')}
+ return {kind,originals,caption:caption.trim(),bytes,pcm,unreadable:video&&(speech===undefined||speech==='unreadable')}
 }
 // Only the signed-in owner's own simulation can enter the private pricing queue.
 export function practice(c,authorised,queue,dir){
@@ -45,6 +44,26 @@ export function practice(c,authorised,queue,dir){
   const user=authorised(key)
   if(!user?.op)return send(403,{})
   const current=()=>{const active=authorised(key);return !!active&&active.op===user.op&&!!active.admin===!!user.admin}
+  const original=path.match(/^\/control\/test\/original\/([a-f0-9-]{36})$/)
+  if(original){
+   if(!user.name||!['GET','HEAD'].includes(req.method))return send(403,{})
+   return archive.files.read(original[1],req,res,current,send)
+  }
+  const cancel=path.match(/^\/control\/test\/discard\/([a-f0-9-]{36})$/)
+  if(cancel){archive.files.discard(key,cancel[1]);return send(200,{})}
+  const uploadPart=path.match(/^\/control\/test\/upload\/(photos|video)\/(new|[a-f0-9-]{36})\/(\d{1,9})\/(\d{1,9})$/)
+  if(uploadPart){
+   const [,kind,id,size,offset]=uploadPart
+   const chunks=[]
+   let length=0
+   for await(const b of req){
+    if((length+=b.length)>2000000)return send(413,{})
+    chunks.push(b)
+   }
+   if(!current())return send(403,{})
+   try{return send(200,{id:archive.files.stage(key,kind,id,+size,+offset,Buffer.concat(chunks))})}
+   catch(e){return send(e.message==='space'?507:400,{})}
+  }
   const file=path.match(/^\/control\/test\/pdf\/([a-f0-9-]{36})\/(standard|affordable)$/)
   if(file){
    const pair=preview(archive.load(key,user).id)
@@ -60,7 +79,7 @@ export function practice(c,authorised,queue,dir){
   const history=()=>{
    const v=archive.load(key,user,true)
    return {id:v.id,pricing:v.awaitingItems?undefined:user.admin?queue?.status(v.job):preview(v.id)?.view,
-    messages:(v.history||[]).map(({body,sent,kind,media,plan})=>({body,sent,kind,media,plan}))}
+    messages:(v.history||[]).map(({body,sent,kind,media,plan,originals})=>({body,sent,kind,media,plan,originals}))}
   }
   if(path==='/control/test/history')return send(200,{...history(),busy:busy.has(key)})
   if(busy.has(key))return send(409,{})
@@ -88,7 +107,15 @@ export function practice(c,authorised,queue,dir){
   body=body.trim()
   if(!body||!current())return send(400,{})
   if(upload){
-   try{media=decodeTest(body);body=media.caption}catch{return send(400,{error:'media'})}
+   try{
+    media=decodeTest(body)
+    body=media.caption
+    if(c.productionStorage&&media.kind!=='voice'&&media.originals===undefined)return send(400,{error:'refresh'})
+    if(media.originals!==undefined){
+     if(media.kind==='voice')throw Error()
+     archive.files.verify(key,media.originals,media.kind,media.kind==='photos'?media.bytes.length:1)
+    }
+   }catch{return send(400,{error:'media'})}
   }
   if(busy.has(key))return send(409,{})
   if(!bot.reserveTest())return send(429,{})
@@ -105,7 +132,7 @@ export function practice(c,authorised,queue,dir){
     body=[body,transcript].filter(Boolean).join('\n')
    }
    const ctx=context(saved,body,Math.floor(Date.now()/1000))
-   ctx.history=ctx.history.map(({plan,...message})=>message)
+   ctx.history=ctx.history.map(({plan,originals,...message})=>message)
    const fresh=/\b(?:new|different|separate|another) (?:move|job|enquiry|quote|quotation)\b/i.test(body)
    let visual=fresh?undefined:saved.visual
    if(media&&media.kind!=='voice'){
@@ -128,7 +155,7 @@ export function practice(c,authorised,queue,dir){
      (audio.hold?'Team review needed':audio.text?'Heard “'+audio.text+'”':audio.unclear?'Audio unclear':'No sound detected')
     const ok=plan.kind==='inventory'
     if(ok)visual={...plan,photos:(visual?.photos||0)+(photo?n:0),clips:(visual?.clips||0)+(photo?0:1)}
-    const turn={...ctx.incoming,body:[label,body].filter(Boolean).join('\n'),media:media.kind,
+    const turn={...ctx.incoming,body:[label,body].filter(Boolean).join('\n'),media:media.kind,originals:media.originals,
      kind:ok?'reply':'review',plan:ok?visualSummary(visual):undefined,
      sent:ok?mediaQuestion(visual):audio.hold?'This needs team review. No automatic reply.':'Could you send a clearer view of the items or a short list with quantities?'}
     archive.append(key,user,saved,turn,{job:saved.job,record:saved.record,visual,awaitingItems:true})
@@ -151,6 +178,17 @@ export function practice(c,authorised,queue,dir){
     }catch{pair={view:{error:true}}}
    }
    if(user.admin&&queue&&!output.packageComparison)queue.update(job,result.record,ready,pair?.files?pair:null)
+   if(media?.kind==='voice'){
+    const clip=media.bytes[0]
+    let ref='new'
+    try{
+     for(let i=0;i<clip.length;i+=2000000)ref=archive.files.stage(key,'voice',ref,clip.length,i,clip.subarray(i,i+2000000))
+     turn.originals=[ref]
+    }catch{
+     archive.files.discard(key,ref)
+     return send(507,{error:'storage'})
+    }
+   }
    const id=archive.append(key,user,saved,{...turn,kind},{job,visual,record:result.record})
    if(pair)previews.set(id,{pair,until:Date.now()+1800000})
    else previews.delete(id)

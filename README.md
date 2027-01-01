@@ -52,7 +52,7 @@ If the same sender starts a different move before a quotation exists, take over 
 
 All approved AI Test staff can review saved conversations, including messages, replies, transcripts and estimated inventories. Use sample details only. Choose a name and date in **AI Test chats**. Each session keeps its own current test. **New chat** starts a fresh one and keeps the previous chat available for reading. Only the original author can select **Delete chat** and confirm removal for everyone. Signing out and restarting leave the archive intact. Only the most recent 18 exchanges go into the AI context.
 
-The separate private ai-test.sqlite file stores encrypted chat contents. Keep it with the same private storage and application secret across deployments. There is no automatic expiry. Raw uploads, PDFs and the separate Reviews workflow are outside this archive. An older release ignores the archive on rollback.
+The separate private ai-test.sqlite file stores encrypted chat contents. Keep it with the same private storage and application secret across deployments. There is no automatic expiry. New voice recordings, photos and videos are encrypted with the chat. Expand an attachment to play, view or save it. Original files may contain location metadata. Only share authorised test material. Earlier messages have no recoverable originals. Deleting a chat removes all its originals for everyone. Files previously saved on a device remain there. Abandoned upload fragments are purged after an hour. PDF previews and Reviews remain separate. An older release ignores the archive on rollback.
 
 ## Staff test diagnostics
 

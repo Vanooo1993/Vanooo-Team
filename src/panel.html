@@ -126,6 +126,11 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 #testTools button:disabled{opacity:.55}
 #testAttachment{background:#f8f6fc;border-radius:14px;padding:10px;margin:10px 0}
 #testRemove{flex:none;padding:6px 12px}
+.testOriginal{margin:10px 0 0;border:0;border-top:1px solid #ffffff50;padding:6px 0 0;background:transparent;border-radius:0;white-space:normal;color:white}
+.testOriginal summary{cursor:pointer;color:white;font-weight:650;padding:6px 0}
+.testOriginal :is(audio,video,img){display:block;width:100%;max-height:48dvh;object-fit:contain;margin-top:8px;border-radius:10px}
+.testOriginal a{color:white;display:inline-block;padding:10px 12px;background:#ffffff20;font-size:14px}
+.myTest:has(.testOriginal){width:90%!important}.myTest small{color:inherit}
 #testPreview{display:flex;gap:6px;overflow-x:auto;margin-top:7px}
 #testPreview img{height:94px;max-width:100%;border-radius:10px;object-fit:contain}
 #testPreview audio,#testPreview video{width:100%;max-height:230px}
@@ -312,7 +317,7 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <div id="ownTest">
 <div class="row"><h2>Try a customer enquiry</h2><button id="freshTest">New chat</button></div>
 <p>Vanooo pricing pilot · __PRIVATE_LABEL_1__ AI Knowledge Base</p>
-<small><b>Everyone with staff AI Test access can read this chat, including transcripts.</b> Use sample details only. Confirmed owner test summaries and draft PDFs are kept separately in Reviews for up to seven days. No WhatsApp messages, bookings or quotes are sent. Uses paid API credits. Chats stay here until the author deletes them. New chat saves the previous conversation in the menu.</small>
+<small><b>Everyone with staff AI Test access can read this chat, including transcripts and original attachments.</b> Use sample details only. Confirmed owner test summaries and draft PDFs are kept separately in Reviews for up to seven days. No WhatsApp messages, bookings or quotes are sent. Uses paid API credits. Chats stay here until the author deletes them. New chat saves the previous conversation in the menu.</small>
 <div id="testLog" role="log" aria-label="Test conversation"></div>
 <div id="starters"><button>Can you move a sofa in Norwich?</button><button>What is included in Standard?</button><button dir="rtl">هل تقدمون خدمة التغليف؟</button></div>
 <div id="testQuote"></div><p id="testInfo" role="status"></p>
@@ -334,7 +339,7 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 </div>
 <small id="testMediaStatus" role="status"></small>
 <div id="writer"><textarea id="testText" dir="auto" maxlength="1800" rows="2" aria-label="Test message" placeholder="Message or caption…"></textarea><button class="primary" id="tryTest">Send</button></div>
-<small>Record up to 2 minutes or attach audio up to 5 MB. Send up to 6 photos or a 2-minute video. AI checks video frames and listens to the soundtrack. Only send samples you have permission to use.</small>
+<small>Record up to 2 minutes or attach audio up to 5 MB. Send up to 6 photos or a 2-minute video. AI checks video frames and listens to the soundtrack. Original files may include location details. Only share samples you have permission to use.</small>
 </div>
 </article>
 <article id="review" data-screen="reviews">
@@ -2805,6 +2810,66 @@ async function prepareTestMedia(item,caption){
  const speech=kind==='video'?await videoSpeech(files[0]):undefined
  return JSON.stringify({kind,caption,parts,speech})
 }
+async function uploadOriginals(item,refs,info){
+ const total=item.files.reduce((n,f)=>n+f.size,0)
+ let sent=0
+ for(const file of item.files){
+  let ref='new'
+  for(let i=0;i<file.size;i+=2000000){
+   if(item!==testMedia||!online)throw Error()
+   const part=file.slice(i,i+2000000)
+   info.textContent='Saving original files · '+Math.floor(100*sent/total)+'%'
+   const r=await fetch('/control/test/upload/'+item.kind+'/'+ref+'/'+file.size+'/'+i,{
+    method:'POST',headers:{'X-Vanooo':'control','Content-Type':'application/octet-stream'},body:part,signal:AbortSignal.timeout(90000)})
+   if(!r.ok)throw Error(r.status===507?'space':'original')
+   const {id}=await r.json()
+   if(!/^[a-f0-9-]{36}$/.test(id)||ref!=='new'&&id!==ref)throw Error('original')
+   if(ref==='new')refs.push(id)
+   ref=id
+   sent+=part.size
+  }
+ }
+}
+function savedMedia(box,m){
+ if(!m.media)return
+ if(!m.originals?.length){
+  const note=document.createElement('small')
+  note.textContent='Original unavailable for this earlier message.'
+  box.append(note)
+  return
+ }
+ const tag=m.media==='voice'?'audio':m.media==='video'?'video':'img'
+ const details=document.createElement('details'),summary=document.createElement('summary')
+ details.className='testOriginal'
+ summary.textContent=tag==='audio'?'Play recording':tag==='video'?'Watch video':m.originals.length===1?'View photo':'View photos ('+m.originals.length+')'
+ details.append(summary)
+ const content=document.createElement('div')
+ details.append(content)
+ details.ontoggle=()=>{
+  for(const el of content.querySelectorAll('audio,video'))el.pause()
+  content.replaceChildren()
+  if(!details.open)return
+  m.originals.forEach((id,i)=>{
+   const el=document.createElement(tag)
+   if(tag==='img'){el.alt='Photo '+(i+1);el.loading='lazy'}
+   else{el.controls=true;el.playsInline=true;el.preload='metadata'}
+   const url='/control/test/original/'+id
+   el.onerror=()=>{
+    if(!el.isConnected)return
+    const msg=document.createElement('small')
+    msg.textContent='Unable to display this file here. Try saving the original to your device.'
+    el.replaceWith(msg)
+   }
+   el.src=url
+   const link=document.createElement('a')
+   link.href=url
+   link.download='AI-Test-'+m.media+'-'+(i+1)
+   link.textContent='Save original'+(m.originals.length>1?' '+(i+1):'')
+   content.append(el,link)
+  })
+ }
+ box.append(details)
+}
 let teamTimer,teamRequest=0,teamVersion='',teamOptions=''
 let ownChat,viewedChat
 function deleteControl(){
@@ -2824,6 +2889,7 @@ $('deleteTest').onclick=async()=>{
   const r=await fetch('/control/test/delete/'+target.id+'/'+target.count,{method:'POST',headers:{'X-Vanooo':'control','X-Confirm-Delete':'yes'},signal:AbortSignal.timeout(15000)})
   if(epoch!==testEpoch)return
   if(!r.ok)throw Error()
+  pausePlayback()
   if(!id){ownChat=null;$('testLog').replaceChildren();$('testQuote').replaceChildren()}
   switchTest('')
  }catch{
@@ -2839,10 +2905,14 @@ $('deleteTest').onclick=async()=>{
  }
 }
 function pauseTeam(){
+ pausePlayback()
  clearTimeout(teamTimer)
  teamRequest++
  teamVersion=''
  $('teamLog').replaceChildren()
+}
+function pausePlayback(){
+ for(const el of $('lab').querySelectorAll('.testOriginal video,.testOriginal audio'))el.pause()
 }
 function switchTest(id){
  pauseTeam()
@@ -2900,17 +2970,16 @@ async function refreshTeam(initial=false){
   deleteControl()
   $('teamNote').textContent=member.name+' · Read only · '+(member.busy?'AI is replying…':'Updates automatically')
   if(!result.messages)return
-  const version=JSON.stringify(result.messages)
+  const version=result.messages.length
   if(teamVersion!==version){
    const follow=!teamVersion||log.scrollHeight-log.clientHeight-log.scrollTop<48
-   log.replaceChildren()
-   drawTestMessages(log,result.messages,member.name)
+   drawTestMessages(log,result.messages.slice(teamVersion||0),member.name)
    if(follow)log.scrollTop=log.scrollHeight
    teamVersion=version
   }
  }catch{
   if(requestId!==teamRequest)return
-  if(id){viewedChat=null;deleteControl();log.replaceChildren();teamVersion='';$('teamNote').textContent='Connection interrupted. Retrying…'}
+  if(id){pausePlayback();viewedChat=null;deleteControl();log.replaceChildren();teamVersion='';$('teamNote').textContent='Connection interrupted. Retrying…'}
   $('teamCount').textContent='Reconnecting…'
  }finally{
   if(requestId===teamRequest)teamTimer=setTimeout(refreshTeam,4000)
@@ -2927,9 +2996,11 @@ function drawTestMessages(log,messages,author){
    const box=document.createElement('div'),name=document.createElement('b'),body=document.createElement('div')
    box.className=mine?'myTest':'aiTest';name.textContent=label;body.dir='auto';body.textContent=text
    box.append(name,body);log.append(box)
+   return box
   }
   for(const m of messages){
-   bubble(author+(m.media==='voice'?' · voice transcript':''),m.body,true)
+   const box=bubble(author+(m.media==='voice'?' · voice transcript':''),m.body,true)
+   savedMedia(box,m)
    if(m.plan)loadCard(log,m.plan,false)
    bubble(m.kind==='review'?'Vanooo · team review needed':m.kind==='silent'?'Vanooo · no reply':'Vanooo AI',m.kind==='silent'?'The assistant would stay silent for this message.':m.sent,false)
   }
@@ -2965,6 +3036,8 @@ async function runTest(action){
  if(!online||!data?.named||testBusy||testMic||(action!=='history'&&$('ownTest').hidden))return
  const message=$('testText').value.trim(),epoch=testEpoch
  const item=action==='send'?testMedia:null
+ const refs=[]
+ let submitted=false
  if(action==='send'&&!message&&!item){$('testText').focus();return}
  if(action==='clear'&&(message||testMedia)&&!confirm('Start a new chat and discard this unsent draft? Sent messages will remain in the menu.'))return
  testBusy=true
@@ -2976,25 +3049,34 @@ async function runTest(action){
   let payload=action==='send'?message:undefined
   if(item){
    info.textContent='Preparing attachment…'
-   try{payload=await prepareTestMedia(item,message)}
+   try{
+    payload=await prepareTestMedia(item,message)
+    if(item.kind!=='voice'){
+     await uploadOriginals(item,refs,info)
+     payload=JSON.stringify({...JSON.parse(payload),originals:refs})
+    }
+   }
    catch(e){
-    if(epoch===testEpoch)info.textContent=e.message==='duration'?'Choose a video up to two minutes long.':e.message==='size'?'Try fewer photos or a smaller clip.':'Could not read the attachment. Try a different file or format.'
+    if(epoch===testEpoch)info.textContent=e.message==='space'?'Not enough storage to save this file.':e.message==='original'?'Could not save the original. Check the format and connection, then retry.':e.message==='duration'?'Choose a video up to two minutes long.':e.message==='size'?'Try fewer photos or a smaller clip.':'Could not read the attachment. Try a different file or format.'
     return
    }
    if(epoch!==testEpoch||item!==testMedia||!online)return
    info.textContent=item.kind==='voice'?'Transcribing and preparing a reply…':item.kind==='video'?'Listening and checking items…':'Checking visible items and quantities…'
   }
+  submitted=true
   const response=await fetch('/control/test/'+(item?'media':action),{method:'POST',headers:{'X-Vanooo':'control'},body:payload,signal:AbortSignal.timeout(item?185000:115000)})
+  submitted=response.ok
   const d=await response.json()
   if(epoch!==testEpoch)return
   if(response.status===401||response.status===403){forgetTest();request();return}
   if(response.status===409||d.busy){info.textContent='Still working…';setTimeout(()=>{if(epoch===testEpoch)runTest('history')},2500);return}
   if(!response.ok&&item&&response.status!==429){
-   const errors={size:'Choose a smaller attachment.',media:'Try a JPEG photo, MP4 video, or a voice note in M4A, MP3, WAV, Ogg or WebM.',voice:'Could not transcribe this note. Try a shorter, clearer clip.',visual:'Could not check these views. Try again or use a clearer photo.',guide:'Notion is unavailable. Try again shortly.'}
+   const errors={refresh:'Refresh Team to save original attachments, then select the file again.',storage:'Could not save the recording. Check available storage.',size:'Choose a smaller attachment.',media:'Try a JPEG photo, MP4 video, or a voice note in M4A, MP3, WAV, Ogg or WebM.',voice:'Could not transcribe this note. Try a shorter, clearer clip.',visual:'Could not check these views. Try again or use a clearer photo.',guide:'Notion is unavailable. Try again shortly.'}
    info.textContent=errors[d.error]||'Could not finish this test. Check the chat before retrying.'
    return
   }
   if(!response.ok){info.textContent=response.status===429?'The shared hourly test limit is reached. Try again later.':d.error==='guide'?'Notion is unavailable. Try again shortly.':'Could not create a reply. Your message is still here.';return}
+  for(const el of log.querySelectorAll('audio,video'))el.pause()
   if(action!=='history'){$('testText').value='';clearMedia()}
   log.replaceChildren()
   showTestQuotes($('testQuote'),d.pricing?[d.pricing]:[])
@@ -3006,7 +3088,10 @@ async function runTest(action){
   if(action==='send'&&d.pricing)$('testQuote').scrollIntoView({block:'nearest'})
   clearTimeout(testTimer);testTimer=setTimeout(()=>{if(epoch===testEpoch)runTest('history')},1800000)
  }catch{if(epoch===testEpoch)info.textContent='Connection interrupted. Reopen AI Test to check the response before retrying.'}
- finally{if(epoch===testEpoch){testBusy=false;lock(false)}}
+ finally{
+  if(!submitted)for(const ref of refs)fetch('/control/test/discard/'+ref,{method:'POST',headers:{'X-Vanooo':'control'}}).catch(()=>{})
+  if(epoch===testEpoch){testBusy=false;lock(false)}
+ }
 }
 $('freshTest').onclick=()=>runTest('clear')
 $('tryTest').onclick=()=>runTest('send')
