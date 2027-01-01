@@ -326,8 +326,14 @@ test('AI Test follows another session read-only, preserves drafts and rejects la
  const chats=[{id:'first',name:'Member',count:1}],messages=[{body:'One desk',sent:'Which day?'}]
  $('testText').value='My unsent text'
  const poll=async data=>{const done=ctx.refreshTeam();pending.shift()(data);await done}
- await poll({chats})
+ ctx.document.hidden=true
+ const first=ctx.refreshTeam(true)
+ pending.shift()({chats})
+ await first
  assert.equal($('teamSelect').children.length,2)
+ await ctx.refreshTeam()
+ assert.equal(pending.length,0)
+ ctx.document.hidden=false
  ctx.switchTest('first')
  await poll({chats,messages})
  assert.equal($('ownTest').hidden,true)

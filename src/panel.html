@@ -2825,8 +2825,10 @@ function resetTeam(){
  $('teamSelect').replaceChildren(new Option('My chat',''))
  $('teamCount').textContent=''
 }
-async function refreshTeam(){
- if(!testActive||!online||!data?.named||document.hidden)return
+async function refreshTeam(initial=false){
+ // Safari can report hidden during initial navigation. Load the directory
+ // once, but keep other people's messages and polling off hidden pages.
+ if(!testActive||!online||!data?.named||document.hidden&&(!initial||$('teamSelect').value))return
  const requestId=++teamRequest,select=$('teamSelect'),id=select.value,log=$('teamLog')
  clearTimeout(teamTimer)
  try{
@@ -2909,7 +2911,8 @@ function updateTest(){
  if(testActive)return
  testActive=true
  if(!data.named){$('testInfo').textContent='Sign out and sign in with your own staff account.';return}
- refreshTeam()
+ $('teamCount').textContent='Checking active chats…'
+ refreshTeam(true)
  if(!testBusy)runTest('history')
 }
 async function runTest(action){
