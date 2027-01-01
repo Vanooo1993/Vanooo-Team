@@ -263,7 +263,7 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 </style>
 <nav><header><button type="button" id="brandMenu" aria-label="More Team options" aria-haspopup="dialog"><img alt="" src="/control/icon-180.png">Vanooo Team</button><div></div><button id="how" aria-haspopup="dialog">Install app</button><button hidden id="logout">Sign out</button></header></nav>
 <main><button hidden id="menuBack" style="width:auto;margin-bottom:12px">← Back</button><small id="release">Vanooo Team · v14</small><h1 id="title">Vanooo Team</h1><small id="updated">Connecting…</small><p id="error" role="alert"></p><div id="alert" role="status"></div>
-<p id="offline" hidden role="alert">Connection lost. Reconnect to check the latest status before trying again.</p>
+<p id="offline" hidden role="alert">Connection lost. Retrying automatically. Check the latest status before repeating an action.</p>
 <article hidden id="login">
 <h2 id="moveLabel" hidden></h2><h2 id="loginHeading">Sign in once</h2><p id="signHint">Use a device you trust. If you installed the app, open it from the home screen first.</p><button hidden id="copyMove">Copy move link</button>
 
@@ -2992,7 +2992,8 @@ function offline(){
  online=false;$('offline').hidden=false;$('dashboard').hidden=$('tabs').hidden=$('login').hidden=true
  $('updated').textContent='Disconnected';$('alert').textContent=''
 }
-window.addEventListener('offline',offline)
+// A VPN handover can briefly report offline even when the server is reachable.
+window.addEventListener('offline',()=>request())
 window.addEventListener('online',()=>request())
 window.addEventListener('pageshow',e=>{if(e.persisted)request()})
 window.addEventListener('pagehide',()=>{$('dashboard').hidden=true})
@@ -3053,13 +3054,29 @@ function openCalendarScreen(){
  const suffix=match?.[1]==='sign'?'?form='+match[2]:moveTarget
  location.replace('/control/moves'+suffix)
 }
+// Missing or interrupted responses and temporary server failures can be retried on reads.
+const canRetryRead=r=>!r||r.ok||r.status===408||r.status>=500
+let retryStatus
 async function request(path='status',body){
  if(busy){if(path!=='status')return new Promise(resolve=>setTimeout(()=>resolve(request(path,body)),120));return}
+ const retrying=!!retryStatus
+ clearTimeout(retryStatus)
+ retryStatus=undefined
  busy=true
  try{
  const endpoint=moveTarget&&path==='status'?'move-session':path
- const r=await fetch('/control/'+endpoint,{method:'POST',body,headers:{'X-Vanooo':'control'},signal:AbortSignal.timeout(6500)})
- const d=await r.json()
+ let r,d
+ try{
+  r=await fetch('/control/'+endpoint,{method:'POST',body,headers:{'X-Vanooo':'control'},signal:AbortSignal.timeout(path==='status'?15000:6500)})
+  if(path==='status'&&(r.status===408||r.status>=500))throw Error()
+  d=await r.json()
+ }catch(err){
+  if(path!=='status'||retrying||!canRetryRead(r))throw err
+  $('updated').textContent='Reconnecting… Displayed information may be out of date.'
+  retryStatus=setTimeout(()=>request(),1000)
+  return
+ }
+ if(!r.ok&&path==='status'&&r.status!==401&&!(r.status===403&&endpoint==='move-session'))throw Error()
  if(r.ok||r.status===401)$('offline').hidden=true
  if(moveTarget&&location.hash===moveTarget&&r.ok&&d.ready){
   sessionStorage.removeItem('pair');sessionStorage.removeItem('testPair');sessionStorage.removeItem('staffPair')
@@ -3071,6 +3088,7 @@ async function request(path='status',body){
   return
  }
  if(r.status===401||d.code||path==='logout'){
+ online=false
  forgetTest()
  if(editing)endEditor()
  $('pairs').replaceChildren();reviewSig='';feedback('');for(const i of $('submitPair').querySelectorAll('input'))i.value=''
@@ -3154,7 +3172,6 @@ $('copyPair').onclick=async()=>{
  if(!code)return
  try{await navigator.clipboard.writeText('AI LINK '+code);$('copyPair').textContent='Copied · Send to company WhatsApp'}catch{prompt('Copy your sign-in message','AI LINK '+code)}
 }
-window.addEventListener('pageshow',event=>{if(event.persisted)request()})
 document.onvisibilitychange=()=>{if(!document.hidden)request()}
 request();setInterval(()=>{if(!document.hidden)request()},4000)
 </script></html>

@@ -19,7 +19,7 @@ button.deleteJob{display:block;background:white;border:1px solid #d89ca9;color:#
 #quick22{flex-wrap:wrap}
 </style>
 <header><b>VANOOO &nbsp; / &nbsp; Move day</b><a id="back" href="/control/">Team app</a></header>
-<main><div id="note" role="status"></div><section id="guest" hidden><h1>Track your van</h1><article id="location">Checking for a driver update…</article><small>Approximate location only. Keep this link private. A map opens with OpenStreetMap when you select it.</small></section>
+<main><div id="connection" role="status"></div><div id="note" role="status"></div><section id="guest" hidden><h1>Track your van</h1><article id="location">Checking for a driver update…</article><small>Approximate location only. Keep this link private. A map opens with OpenStreetMap when you select it.</small></section>
 <section id="staff" hidden><h1 id="moveHeading">Moves</h1>
 <div id="vanPicker" role="group" aria-label="Choose a van" hidden>
 <button type="button" data-van="Transit"><svg viewBox="0 0 48 32" aria-hidden="true"><path d="M6 24H3V8Q3 5 7 5H29L39 16L44 18V24H41M33 24H15M26 6V16H39M26 16V23"/><circle cx="11" cy="24" r="4"/><circle cx="37" cy="24" r="4"/></svg>Vanooo<span></span></button>
@@ -53,9 +53,18 @@ button.deleteJob{display:block;background:white;border:1px solid #d89ca9;color:#
 const $=id=>document.getElementById(id),guest=location.pathname==='/control/track',secret=location.hash.slice(1)
 const add=(parent,tag,t='',cls='')=>{const e=document.createElement(tag);e.textContent=t;e.className=cls;parent.append(e);return e}
 const note=t=>$('note').textContent=t,time=t=>new Date(t).toLocaleTimeString('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'})
+// Missing or interrupted responses and temporary server failures can be retried on reads.
+const canRetryRead=r=>!r||r.ok||r.status===408||r.status>=500
 async function api(x){
- const r=await fetch(location.pathname,{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify(x),signal:AbortSignal.timeout(x.action==='hubAsk'?95000:x.action?.startsWith('deposit')?70000:x.action==='approveWindow'?30000:12000)})
- const data=await r.json()
+ let r,data
+ try{
+  r=await fetch(location.pathname,{method:'POST',headers:{'X-Vanooo':'control'},body:JSON.stringify(x),signal:AbortSignal.timeout(x.action==='hubAsk'?95000:x.action?.startsWith('deposit')?70000:x.action==='approveWindow'?30000:12000)})
+  if(x.action==='list'&&(r.status===408||r.status>=500))throw Error()
+  data=await r.json()
+ }catch(err){
+  if(!guest&&x.action==='list'&&canRetryRead(r))throw Object.assign(Error('Connection lost'),{transient:true})
+  throw err
+ }
  if(!r.ok)throw Error(data.message||(guest?'Tracking has ended or the link has expired.':'Check your sign-in and driver assignment.'))
  return data
 }
@@ -370,7 +379,11 @@ function draw(d){
  window.jobRemoval(c,j.id)
  }
 }
+let retryList,listPending=false
 async function refresh(){
+ const retrying=!!retryList
+ clearTimeout(retryList)
+ retryList=undefined
  if(!guest){
   const quote=location.hash.match(/^#quote-([a-f0-9-]{36})$/)?.[1]
   if(quote){
@@ -381,9 +394,11 @@ async function refresh(){
   if(key){location.replace('/control/moves?form='+key);return}
  }
  const i=++serial
+ listPending=true
  try{
  const d=await api(guest?{token:secret}:{action:'list'})
  if(i!==serial)return
+ $('connection').textContent=''
  if(guest){
  note('');const c=$('location');c.replaceChildren()
  add(c,'h2',d.eta?'Estimated arrival '+time(d.eta)+' UK':'Driver location');map(c,d.fix,'guest')
@@ -398,8 +413,14 @@ async function refresh(){
  window.dispatchEvent(new CustomEvent('teamRefresh',{detail:d}))
  }
  }catch(e){if(i!==serial)return
- $('location').replaceChildren();$('fleet').replaceChildren();$('jobs').replaceChildren();window.dispatchEvent(new Event('teamClear'));note(e.message);if(guest)$('location').textContent='No current position available.'
+ if(e.transient&&!retrying){
+  $('connection').textContent='Reconnecting… Displayed jobs may be out of date.'
+  retryList=setTimeout(refresh,1000)
+  return
  }
+ $('connection').textContent=e.transient?'Connection lost. Retrying automatically.':''
+ $('location').replaceChildren();$('fleet').replaceChildren();$('jobs').replaceChildren();window.dispatchEvent(new Event('teamClear'));if(!e.transient)note(e.message);if(guest)$('location').textContent='No current position available.'
+ }finally{if(i===serial)listPending=false}
 }
 if(guest){$('back').hidden=true;$('guest').hidden=false;}
 else{
@@ -466,5 +487,6 @@ if(!guest){
  window.addEventListener('hashchange',()=>{openSection();refresh()})
  openSection()
 }
-refresh();setInterval(refresh,20000);window.addEventListener('pageshow',()=>{if(document.visibilityState==='visible')refresh()})
+refresh();setInterval(()=>{if(!retryList&&!listPending)refresh()},20000);window.addEventListener('pageshow',()=>{if(document.visibilityState==='visible')refresh()})
+window.addEventListener('online',()=>{if(!guest&&!document.hidden)refresh()})
 </script></html>
