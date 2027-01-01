@@ -187,6 +187,8 @@ export function controls(c,root=tmpdir()){
    return !!(mode.enabled&&at>=mode.changed&&all&&!all.paused&&at>=all.changed&&(!chat||!chat.paused&&at>=chat.changed))
   }
   inbox.calls=callDesk({c,reviewOnly:true,store:memory(dir,c,'call-enquiries'),tx,excluded,blocked,
+   logReply:(...a)=>inbox.customers.logCallReply(...a),
+   conversation:n=>inbox.customers.callRoute(n),allowSend:(n,at)=>callActive(n,at),
    stopped:n=>!!get('SELECT paused FROM gates WHERE k=?',scope(n))?.paused||inbox.customers.contactStopped(n),
    allow:(n,at)=>inbox.recorder.status().ready&&callActive(n,at)&&!inbox.customers.hasThread(n),
    smsActive:(n,at)=>inbox.recorder.status().ready&&callActive(n,at),own:inbox.own})
@@ -305,7 +307,7 @@ export function controls(c,root=tmpdir()){
     return send(200,{ready:!!checked})
    }catch{return send(503,{})}
   }
-  const decision=path.match(/^\/control\/calls\/(?:review|approve)\/([a-f0-9-]{36})$/)
+  const decision=path.match(/^\/control\/calls\/(?:review|approve|send)\/([a-f0-9-]{36})$/)
   if(decision){
    let input=''
    req.setEncoding('utf8')
@@ -313,6 +315,10 @@ export function controls(c,root=tmpdir()){
    let body
    try{body=JSON.parse(input)}catch{return send(400,{})}
    if(!review.access(key)?.admin)return send(403,{})
+   if(path.includes('/send/')){
+    try{return send(await inbox.calls.approveSend(decision[1],body,()=>!!review.access(key)?.admin)?200:409,{})}
+    catch{return send(503,{})}
+   }
    if(path.includes('/approve/'))return send(inbox.calls.approveDraft(decision[1],body)?200:409,{})
    return send(inbox.calls.reviewCall(decision[1],body)?200:409,{})
   }

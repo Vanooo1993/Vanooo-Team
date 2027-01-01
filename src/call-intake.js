@@ -94,7 +94,11 @@ export async function verifiedTemplate(c,fetcher=fetch){
  const token=c.replyToken?.()||c.WA_PILOT_TOKEN
  if(!token)return
  const url='https://graph.facebook.com/v27.0/__PRIVATE_ACCOUNT_ID__/message_templates?name='+templateName+'&fields=name,status,category,language,components'
- const res=await fetcher(url,{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(10000)})
+ let res
+ for(const key of new Set([token,c.WA_PERMANENT_TOKEN_BACKUP,c.WA_PILOT_TOKEN].filter(Boolean))){
+  res=await fetcher(url,{headers:{Authorization:'Bearer '+key},redirect:'error',signal:AbortSignal.timeout(10000)})
+  if(res.ok)break
+ }
  if(!res.ok)throw Error('Unable to verify template')
  const body=await res.json()
  const normalize=s=>String(s||'').replace(/’/g,"'").replace(/\s+/g,' ').trim()

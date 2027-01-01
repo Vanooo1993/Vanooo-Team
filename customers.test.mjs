@@ -1094,3 +1094,103 @@ test('passive updates drop out without losing questions or treating a pause as a
  assert.equal(check(pitch,'?','We can provide customer leads.'),'Sales offer')
  assert.equal(check(pitch,'I need a removal quote'),'')
 })
+
+async function approvedCall(t,opts={}){
+ let data={},paused=false
+ const c={WA_PILOT_TOKEN:'test',callActive:()=>true}
+ const f=fixture(t,{c})
+ await f.enable()
+ const transport=async(url,key,p)=>{
+  assert.match(url,/__PRIVATE_PHONE_ID__\/messages$/)
+  f.sent.push(p)
+  if(opts.fail)throw Error('network')
+  return {messages:[{id:'test-out-'+f.sent.length}]}
+ }
+ const calls=c.callDesk=phoneDesk({c,tx:fn=>fn(),reviewOnly:true,clock:()=>f.cfg.now,excluded:n=>n===staff,blocked:()=>false,
+  logReply:(...a)=>f.desk.logCallReply(...a),allowSend:()=>!paused,conversation:n=>f.desk.callRoute(n),stopped:n=>f.desk.contactStopped(n),
+  store:{load:()=>structuredClone(data),save:x=>data=structuredClone(x)},speech:async()=>'A call',
+  extract:async()=>({stage:'Check details',draft:'Draft',facts:{inventory:'one sofa'}}),
+  template:async()=>opts.verified?{token:'test',language:'en'}:undefined,transport})
+ if(opts.open)await f.inbound('Hello')
+ const audio=Buffer.concat([Buffer.from('RIFF0000WAVE'),Buffer.alloc(500)])
+ const {id}=await calls.ingest({audio,caller:opts.unknown?null:sender,at:f.cfg.now,sourceId:'source',permitted:true},()=>true)
+ const row=()=>calls.list()[0]
+ const input=()=>({confirm:true,invite:true,consent:true,draft:'Edited reply',revision:row().revision,route:row().sendRoute,recipient:sender})
+ const send=(x={},admin=true)=>calls.approveSend(id,{...input(),...x},()=>admin)
+ return {f,calls,id,row,input,send,pause:()=>paused=true}
+}
+test('An owner can send one edited company reply in an open window with a checked destination and receipt',async t=>{
+ const {row,send,calls,f}=await approvedCall(t,{open:true})
+ assert.match(row().sendRoute,/^text-/)
+ assert.equal(await send({consent:false}),false)
+ assert.equal(await send({recipient:other}),false)
+ assert.equal(await send({},false),false)
+ assert.equal(await send({revision:4}),false)
+ assert.deepEqual(await Promise.all([send(),send()]),[true,false])
+ assert.equal(f.sent.length,1)
+ assert.equal(f.sent[0].to,sender)
+ assert.equal(f.sent[0].text.body,'Edited reply')
+ assert.match(row().delivery,/accepted/)
+ calls.receipt(sender,'test-out-1','delivered')
+ assert.match(row().delivery,/delivered/)
+ assert.equal(row().outcome,'Handled')
+})
+test('First contact sends only a verified invitation, then a matching greeting releases the approved wording once',async t=>{
+ const {row,send,f,calls}=await approvedCall(t,{verified:true})
+ assert.equal(await send(),true)
+ assert.equal(f.sent.length,1)
+ assert.equal(f.sent[0].type,'template')
+ assert.doesNotMatch(JSON.stringify(f.sent),/Edited reply/)
+ f.msg('Hi',other)
+ assert.equal(f.sent.length,1)
+ f.msg('Hi')
+ await new Promise(resolve=>setImmediate(resolve))
+ assert.equal(f.sent.length,2)
+ assert.equal(f.sent[1].text.body,'Edited reply')
+ assert.equal(f.sent[1].to,sender)
+ assert.equal(row().outcome,'Handled')
+ calls.receipt(sender,'mock-2','failed')
+ assert.equal(row().outcome,'Follow up')
+ assert.equal(await send(),false)
+})
+test('Unavailable template queues only, and an opt-out cancels the approved response',async t=>{
+ const {row,send,f}=await approvedCall(t)
+ assert.equal(await send(),true)
+ assert.match(row().delivery,/Nothing sent/)
+ f.msg('STOP')
+ f.msg('Hi')
+ assert.equal(f.sent.length,0)
+ assert.equal(row().waitUntil,undefined)
+})
+test('A corrected iPhone label needs fresh approval, and a paused line cannot send',async t=>{
+ const {send,calls,id,row,pause,f}=await approvedCall(t,{unknown:true})
+ assert.equal(await send(),false)
+ assert.ok(calls.label(id,'',sender))
+ assert.equal(row().revision,1)
+ assert.equal(await send({revision:0}),false)
+ pause()
+ assert.equal(await send(),false)
+ assert.equal(f.sent.length,0)
+})
+test('Uncertain WhatsApp submission is visible and cannot trigger an automatic duplicate',async t=>{
+ const {send,row,f}=await approvedCall(t,{open:true,fail:true})
+ await send()
+ assert.match(row().delivery,/unknown/)
+ assert.equal(await send(),false)
+ assert.equal(f.sent.length,1)
+})
+test('Owner cancellation keeps a later greeting from releasing the draft',async t=>{
+ const {row,send,calls,id,f}=await approvedCall(t)
+ await send()
+ assert.ok(calls.reviewCall(id,{revision:row().revision,note:'',outcome:'Handled'}))
+ f.msg('Hi')
+ assert.equal(f.sent.length,0)
+ assert.equal(row().waitUntil,undefined)
+})
+test('Approval expires when the conversation changes before submission',async t=>{
+ const {send,f,input}=await approvedCall(t,{open:true})
+ const original=input()
+ f.msg('Hi again')
+ assert.equal(await send(original),false)
+ assert.equal(f.sent.length,0)
+})
