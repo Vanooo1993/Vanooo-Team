@@ -345,3 +345,59 @@ test('iPhone title extraction accepts a single numeric title only, never arbitra
  assert.equal(titleNumber(file('07700900123').subarray(0,40)),'')
  assert.equal(callerLabel('20261230_123456'),'')
 })
+
+test('Only the matching Drive file can be linked to its recording, with no new transcription',async()=>{
+ const a=setup(),file='SyntheticFileForThisReview'
+ const digest=digestForTest('sha256').update(testAudio).digest('hex')
+ await a.add({caller:null,sourceId:'iphone-'+digest})
+ assert.equal(a.desk.linkDrive(file,'0'.repeat(64)),false)
+ assert.equal(a.desk.linkDrive('https://example.invalid',digest),false)
+ assert.equal(a.desk.linkDrive(file,digest),true)
+ assert.equal(a.desk.linkDrive(file+'2',digest),false)
+ assert.equal(a.desk.list()[0].driveId,file)
+ assert.equal(a.count(),1)
+ const b=setup()
+ await b.add({sourceId:file})
+ assert.equal(b.desk.list()[0].driveId,file)
+ assert.equal(b.desk.linkDrive(file+'3','groundwire'),false)
+ assert.equal(b.desk.linkDrive(file,'groundwire'),true)
+})
+test('Owner notes and outcomes survive refresh, stay out of replies, and reject stale edits',async()=>{
+ const a=setup(),{id}=await a.add()
+ const save=(revision,outcome,note='Private callback')=>a.desk.reviewCall(id,{revision,outcome,note})
+ assert.equal(save(0,'Test call'),true)
+ assert.equal(save(0,'Handled'),false)
+ assert.equal(save(1,'Other'),false)
+ assert.equal(save(1,'Handled','A'.repeat(601)),false)
+ const row=a.desk.list()[0]
+ assert.equal(row.note,'Private callback')
+ assert.equal(row.smsEligible,false)
+ assert.equal(a.desk.match(row.phone,'Hi',now),undefined)
+ assert.equal(save(1,'Follow up'),true)
+ assert.doesNotMatch(a.desk.list()[0].draft,/Private callback/)
+ assert.equal(a.desk.close(id),true)
+ assert.equal(save(2,'Follow up'),false)
+})
+test('Call review explains uncertain and declined calls without creating drafts',()=>{
+ for(const kind of ['declined','unclear','existing','sensitive']){
+  const result=callSummary({...facts,kind},speech,now)
+  assert.ok(result.reason)
+  assert.equal(result.draft,'')
+ }
+})
+test('Playback sync links only recent recording IDs and checks audio without re-uploading it',()=>{
+ const digest=digestForTest('sha256').update(testAudio).digest('hex')
+ const name='Vanooo_iPhone_20300520_120000_'+digest.slice(0,20)+'.wav'
+ const sample=(id,n,t=now)=>({getName:()=>n,getId:()=>id,isTrashed:()=>false,getDateCreated:()=>new Date(t),getSize:()=>testAudio.length,getBlob:()=>({getBytes:()=>testAudio})})
+ const input=[sample('i',name),sample('g','sample_Incoming_Test.wav'),sample('unrelated','other.wav'),sample('old',name,now-10*86400000),sample('bad',name.replace(digest.slice(0,20),'a'.repeat(20)))]
+ const state={since:String(now-86400000),token:'test'},sent=[]
+ const ctx={recordingInput:'https://example.invalid',recordingFolder:'folder',recordingPrefix:'sample_Incoming_',Date:class extends Date{static now(){return now}},
+  PropertiesService:{getUserProperties:()=>({getProperty:k=>state[k],setProperty:(k,v)=>state[k]=v})},
+  DriveApp:{getFolderById:()=>({searchFiles(){const a=input.slice();return {hasNext:()=>!!a.length,next:()=>a.shift()}}})},
+  Utilities:{DigestAlgorithm:{SHA_256:'sha256'},computeDigest:(algo,b)=>[...digestForTest(algo).update(b).digest()]},
+  UrlFetchApp:{fetch:(url,request)=>{assert.equal(request.payload,'');assert.equal(url,'https://example.invalid/link')
+   sent.push([request.headers['X-Drive-File'],request.headers['X-File-Hash']])
+   return {getResponseCode:()=>200,getContentText:()=>'{"linked":true}'}}}}
+ vm.runInNewContext(readFileSync('./src/playback.gs','utf8')+'\nsyncTeamPlayback();syncTeamPlayback()',ctx)
+ assert.deepEqual(sent,[['i',digest],['g','groundwire']])
+})

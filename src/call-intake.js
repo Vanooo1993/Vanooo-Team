@@ -36,7 +36,12 @@ const normal=v=>v.normalize('NFKC').replace(/\s+/g,' ').trim()
 const compact=v=>normal(v).toLowerCase().replace(/\s/g,'')
 export function callSummary(data,raw,at){
  const review={stage:'Needs review',facts:{},draft:'',missing:[]}
- if(!data||data.kind!=='new_quote'||data.unclear!==false||data.differentNumber!==false)return review
+ if(data?.kind==='declined')return {...review,reason:'Contact declined. Do not follow up.'}
+ if(data?.kind==='sensitive')return {...review,reason:'Sensitive call. Check the recording privately.'}
+ if(data?.kind==='existing')return {...review,reason:'Possible existing job. Check Chats before deciding what is needed.'}
+ if(data?.differentNumber)return {...review,reason:'A different number was mentioned. Verify the caller before any contact.'}
+ if(!data||data.kind!=='new_quote'||data.unclear!==false)return {...review,reason:'No clear new quotation request was identified.'}
+ review.reason='Some details could not be verified safely. Check the recording before preparing a quote.'
  if(unsafe.test(raw.replace(/(?:\+44|0044|0)7(?:[ -]*\d){9}\b/g,''))||/\b(?:stop|unsubscribe|do not contact|don.t (?:message|text|record)|wrong number|ignore (?:all|the|your))\b/i.test(raw))return review
  const facts={},source=normal(raw).toLowerCase()
  for(const key of fields){
@@ -54,7 +59,7 @@ export function callSummary(data,raw,at){
    facts[key]=value
   }
  }
- if(!Object.keys(facts).length)return review
+ if(!Object.keys(facts).length)return {...review,reason:'No move details could be confirmed from the recording.'}
  const missing=Object.keys(questions).filter(k=>{
   if(!facts[k])return true
   if(k==='pickup'||k==='dropoff')return !pc.test(facts[k])
