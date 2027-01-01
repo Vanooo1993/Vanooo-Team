@@ -186,7 +186,8 @@ export function controls(c,root=tmpdir()){
    const chat=get('SELECT * FROM gates WHERE k=?',scope(n))
    return !!(mode.enabled&&at>=mode.changed&&all&&!all.paused&&at>=all.changed&&(!chat||!chat.paused&&at>=chat.changed))
   }
-  inbox.calls=callDesk({c,store:memory(dir,c,'call-enquiries'),tx,excluded,blocked,
+  inbox.calls=callDesk({c,reviewOnly:true,store:memory(dir,c,'call-enquiries'),tx,excluded,blocked,
+   stopped:n=>!!get('SELECT paused FROM gates WHERE k=?',scope(n))?.paused||inbox.customers.contactStopped(n),
    allow:(n,at)=>inbox.recorder.status().ready&&callActive(n,at)&&!inbox.customers.hasThread(n),
    smsActive:(n,at)=>inbox.recorder.status().ready&&callActive(n,at),own:inbox.own})
   inbox.iphone=iphoneInbox(memory(dir,c,'iphone-queue',365*86400000),id=>memory(dir,c,'iphone-'+id,2*86400000),inbox.calls,()=>inbox.recorder.status().ready)
@@ -304,7 +305,7 @@ export function controls(c,root=tmpdir()){
     return send(200,{ready:!!checked})
    }catch{return send(503,{})}
   }
-  const decision=path.match(/^\/control\/calls\/review\/([a-f0-9-]{36})$/)
+  const decision=path.match(/^\/control\/calls\/(?:review|approve)\/([a-f0-9-]{36})$/)
   if(decision){
    let input=''
    req.setEncoding('utf8')
@@ -312,6 +313,7 @@ export function controls(c,root=tmpdir()){
    let body
    try{body=JSON.parse(input)}catch{return send(400,{})}
    if(!review.access(key)?.admin)return send(403,{})
+   if(path.includes('/approve/'))return send(inbox.calls.approveDraft(decision[1],body)?200:409,{})
    return send(inbox.calls.reviewCall(decision[1],body)?200:409,{})
   }
   const label=path.match(/^\/control\/calls\/label\/([a-f0-9-]{36})$/)
