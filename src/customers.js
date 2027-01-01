@@ -13,7 +13,7 @@ import {analyse} from './ai.js'
 import {readGuide} from './knowledge.js'
 import {context,compose} from './compose.js'
 import {quotationServices} from './quotation.js'
-import {post} from './meta.js'
+import {post,safeError} from './meta.js'
 import {formFacts} from './facts.js'
 import {dayAt} from './dates.js'
 import {triage,safeReply,explicitChoice,callOpener} from './customer-intent.js'
@@ -22,6 +22,8 @@ import {hash,prepareQuote,customerFile,adjusted,envelopes,delivered,forBooking,k
 const hour=3600000,week=168*hour
 const bridge='https://graph.facebook.com/v27.0/__PRIVATE_PHONE_ID__/messages'
 const valid=phone=>typeof phone==='string'&&/^[1-9]\d{7,14}$/.test(phone)
+const countryFailure='WhatsApp delivery failed · Meta 130497 country restriction'
+const countryError=err=>/^http-\d{1,3}-code-130497-sub-\d{1,7}$/.test(safeError(err))
 const attention=['Urgent','Team requested','Opted out','Sensitive request']
 const yes=/^(?:yes|yes please|yes correct|yes thats right|that is correct|correct|confirmed|i confirm|نعم|تمام)[. !]*$/i
 const privateFields=/account number|sort code|security code|password|verification code|(?:\d[ -]?){13,}/i
@@ -109,18 +111,24 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    }
   })
  }
- function receipt(phone,mid,status){
+ function receipt(phone,mid,status,code){
   if(!valid(phone)||!mid||excluded(phone))return
   const row=read().find(r=>r.phone===phone)
   if(!row)return
-  if(row.bookings?.some(x=>x.quick?.mid===mid||x.invoiceMid===mid))channel(row).desk.receipt(mid,status)
+  if(row.bookings?.some(x=>x.quick?.mid===mid||x.invoiceMid===mid))channel(row).desk.receipt(mid,status,code===130497?code:undefined)
   tx(()=>{
    const rows=read(),r=rows.find(r=>r.id===row.id)
    if(!r)return
    const doc=Object.values(r.quote?.docs||{}).find(x=>x.mid===mid)
    const target=doc||r.history.find(m=>m.mid===mid)
    if(!advance(target,status))return
-   if(status==='failed'){r.hold=true;r.flag='WhatsApp delivery failed'}
+   if(status==='failed'){
+    r.hold=true
+    // Only an actual provider rejection (never the customer's prefix)
+    // establishes a country restriction. Do not expose raw error text.
+    if(code===130497)r.flag=countryFailure
+    else if(!r.flag?.startsWith(countryFailure))r.flag='WhatsApp delivery failed'
+   }
    r.rev++
    write(rows)
   })
@@ -351,7 +359,7 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
      return true
     }))return
     try{await process(row,body)}
-    catch{if(find(id)?.latest===row.latest)hold(row,'Delivery or AI check needed')}
+    catch(err){if(find(id)?.latest===row.latest)hold(row,countryError(err)?countryFailure:'Delivery or AI check needed')}
     finally{
      if(find(id)?.working===row.latest)update(id,r=>{
       delete r.working
@@ -472,7 +480,10 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
      const h=x.history.find(y=>y.ref===ref)
      if(h)Object.assign(h,{sent:approved.draft,mid,status:'accepted'})
     })
-   },()=>done()).catch(()=>{})
+   },err=>{
+    done()
+    if(countryError(err)&&find(id)?.latest===ref)hold(r,countryFailure)
+   }).catch(()=>{})
   }
   if(!id)return
   clearTimeout(timers.get(id))
@@ -656,8 +667,8 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
       if(i===1){row.quote.sent=clock();row.quote.reply=r.latest}
      })
     }
-   }catch{
-    hold(r,'Check partial quotation delivery')
+   }catch(err){
+    hold(r,countryError(err)?countryFailure+' · check partial quotation delivery':'Check partial quotation delivery')
     return fail('Check WhatsApp. A duplicate send has been blocked.')
    }
    return send(200,{ok:true,message:'WhatsApp accepted both quotations. Check delivery in Reviews.'})
@@ -726,3 +737,4 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
  }
  return {callRoute,logCallReply,list,mode,handle,action,receive,drain,receipt,windowTicket,hasConversation,resumeCalls,contactStopped:n=>read().some(r=>r.phone===n&&(r.optOut||r.hold||r.closed)),hasThread:n=>read().some(r=>r.phone===n)}
 }
+

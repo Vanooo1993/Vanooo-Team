@@ -325,7 +325,74 @@ import {controls} from './src/control.js'
 import {Readable} from 'node:stream'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {randomUUID} from 'node:crypto'
+import {randomUUID,createHmac} from 'node:crypto'
+import {probe} from './src/receiver.js'
+// Use the real signed webhook and customer intake with disposable storage,
+// synthetic AI and transport. A mock delivery is not proof of Meta support.
+function customerWebhook(f){
+ const secret=randomUUID()
+ const gate={role:()=>'',isTester:()=>false,echo(field,v){
+  if(field==='messages')for(const m of v.messages||[])
+   f.db.prepare('INSERT OR IGNORE INTO gates VALUES(?,0,0)').run(m.from)
+ },inbox:{customers:f.desk}}
+ const app=probe({APP_SECRET:secret},()=>'',gate)
+ return async(value,{auth=true,accountId=account}={})=>{
+  const body=Buffer.from(JSON.stringify({object:'whatsapp_business_account',entry:[{id:accountId,changes:[{field:'messages',value:{metadata:{phone_number_id:phone},...value}}]}]}))
+  const req=Readable.from([body])
+  Object.assign(req,{url:'/webhook',method:'POST',headers:{'x-hub-signature-256':auth?'sha256='+createHmac('sha256',secret).update(body).digest('hex'):'invalid'}})
+  return new Promise(resolve=>app.emit('request',req,{writeHead:n=>resolve(n),end(){}}))
+ }
+}
+test('A signed +963 customer enquiry follows the same intake and exact-recipient reply path as other countries',async t=>{
+ const syrian='963900000111'
+ const f=fixture(t,{ai:async ctx=>({record:{},quoteReady:false,reply:/[ء-ي]/.test(ctx.incoming.body)?'ما هو تاريخ النقلة؟':'Which day do you need to move?'})})
+ await f.enable()
+ const emit=customerWebhook(f)
+ const message=(from,id,body)=>({from,id,timestamp:f.cfg.now/1000,type:'text',text:{body}})
+ const m=message(syrian,'syrian-inbound','بدي نقل عفش من نوريتش')
+ assert.equal(await emit({messages:[m]},{auth:false}),403)
+ assert.equal(await emit({messages:[m]},{accountId:'other'}),200)
+ assert.equal(f.list().rows.length,0)
+ assert.equal(await emit({messages:[m,m]}),200)
+ await f.desk.drain(f.row(syrian).id)
+ assert.equal(f.row(syrian).phone,syrian)
+ assert.equal(f.row(syrian).history.length,1)
+ assert.deepEqual(f.sent.map(p=>[p.to,p.text.body]),[[syrian,'ما هو تاريخ النقلة؟']])
+ assert.equal(f.row(syrian).history[0].status,'accepted')
+ assert.equal(await emit({messages:[message(sender,'uk-inbound','I need a removals quote')]}),200)
+ await f.desk.drain(f.row(sender).id)
+ assert.deepEqual(f.sent.map(p=>p.to),[syrian,sender])
+ // A rejection for a different recipient/message cannot mark this chat.
+ await emit({statuses:[{recipient_id:syrian,id:'mock-2',status:'failed',errors:[{code:130497}]}]})
+ assert.equal(!!f.row(syrian).hold,false)
+ await emit({statuses:[{recipient_id:syrian,id:'mock-1',status:'failed',errors:[{code:130497,message:'Private API text'}]}]})
+ assert.match(f.row(syrian).flag,/Meta 130497 country restriction/)
+ assert.equal(f.row(syrian).history[0].status,'failed')
+ assert.equal(f.row(syrian).active,false)
+ assert.equal(!!f.row(sender).hold,false)
+ assert.doesNotMatch(JSON.stringify(f.row(syrian)),/Private API text/)
+ await emit({statuses:[{recipient_id:syrian,id:'mock-1',status:'failed'}]})
+ assert.match(f.row(syrian).flag,/country restriction/)
+})
+test('Immediate WhatsApp country rejection retains the incoming customer enquiry and prevents automatic retry',async t=>{
+ const syrian='963900000222'
+ let sends=0
+ const f=fixture(t,{ai:async()=>({record:{},quoteReady:false,reply:'Which day do you need to move?'}),transport:async(_url,_token,p)=>{
+  assert.equal(p.to,syrian);sends++;throw Error('http-400-code-130497-sub-0')
+ }})
+ await f.enable()
+ await f.inbound('I need a removals quote',syrian)
+ const r=f.row(syrian)
+ assert.match(r.flag,/Meta 130497 country restriction/)
+ assert.equal(r.state,'Needs team')
+ assert.equal(r.history[0].body,'I need a removals quote')
+ assert.equal(r.history[0].sent,undefined)
+ assert.equal(r.active,false)
+ await f.inbound('Can you help me move?',syrian)
+ assert.equal(sends,1)
+ assert.match(f.row(syrian).flag,/country restriction/)
+})
+
 test('The signed-in Team API saves the owner switch and respects staff takeover even after restart',async t=>{
  const root=fs.mkdtempSync(join(tmpdir(),'van-fixture-'))
  t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
@@ -1458,3 +1525,4 @@ test('Team originals are encrypted, seekable, session-bound during upload and re
  assert.equal(db.prepare('SELECT count(*) AS n FROM testChunks').get().n,0)
  db.close()
 })
+
