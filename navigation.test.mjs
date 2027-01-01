@@ -209,7 +209,12 @@ test('AI Test previews, cancels and sends media only to the private endpoint',as
   URL:{createObjectURL:()=> 'blob:local',revokeObjectURL:u=>released.push(u)},
   navigator:{mediaDevices:{getUserMedia:async()=>({getTracks:()=>[{stop:()=>tracks.push(1)}]})}},
   online:true,data:{named:true},AbortSignal,showTestQuotes(){},setTimeout:()=>0,clearTimeout,setInterval:()=>0,clearInterval,
-  fetch:async(url,options)=>{sent.push([url,JSON.parse(options.body)]);return {ok:true,json:async()=>({messages:[]})}}}
+  fetch:async(url,options)=>{
+   if(url.startsWith('/control/test/upload/')){
+    assert.equal(options.body.size,128)
+    return {ok:true,json:async()=>({id:'1'.repeat(36)})}
+   }
+   sent.push([url,JSON.parse(options.body)]);return {ok:true,json:async()=>({messages:[]})}}}
  vm.runInNewContext(panel.slice(panel.indexOf("let testUser="),panel.indexOf("$('testAccess').onclick")),ctx)
  await $('testRecord').onclick()
  assert.equal($('tryTest').disabled,true)
@@ -221,7 +226,7 @@ test('AI Test previews, cancels and sends media only to the private endpoint',as
  assert.equal($('testAttachment').hidden,false)
  assert.equal(sent.length,0)
  await $('tryTest').onclick()
- const select=id=>$(id).onchange({target:{files:[{size:128}]}})
+ const select=id=>$(id).onchange({target:{files:[new Blob([Buffer.alloc(128)])]}})
  select('testPhotos');$('testRemove').onclick()
  assert.equal(sent.length,1)
  select('testPhotos');$('testText').value='Living room'
@@ -236,6 +241,8 @@ test('AI Test previews, cancels and sends media only to the private endpoint',as
  assert.equal(pcm.length,32000)
  assert.equal(pcm.readInt16LE(0),16384)
  assert.equal(sent[1][1].speech,undefined)
+ assert.deepEqual(sent[1][1].originals,['1'.repeat(36)])
+ assert.deepEqual(sent[2][1].originals,['1'.repeat(36)])
  assert.deepEqual(sent.map(([url,p])=>[url,p.kind,p.parts.length,p.caption]),[
   ['/control/test/media','voice',1,''],['/control/test/media','photos',1,'Living room'],['/control/test/media','video',6,'']
  ])
@@ -322,7 +329,7 @@ test('AI Test follows another session read-only, preserves drafts and rejects la
   Option:class{constructor(label,value){Object.assign(this,{label,value})}},
   setTimeout(fn,ms){timers.push(ms)},clearTimeout(){},
   fetch:url=>new Promise(resolve=>pending.push(d=>resolve({ok:true,status:200,json:async()=>d})))}
- vm.runInNewContext(html.slice(html.indexOf('let teamTimer'),html.indexOf('function forgetTest()')),ctx)
+ vm.runInNewContext(html.slice(html.indexOf('function savedMedia('),html.indexOf('function forgetTest()')),ctx)
  const chats=[{id:'first',name:'Member',count:1}],messages=[{body:'One desk',sent:'Which day?'}]
  $('testText').value='My unsent text'
  const poll=async data=>{const done=ctx.refreshTeam();pending.shift()(data);await done}
@@ -356,4 +363,26 @@ test('AI Test follows another session read-only, preserves drafts and rejects la
  await poll({chats:[]})
  assert.equal($('teamView').hidden,true)
  assert.equal($('teamSelect').value,'')
+})
+
+test('Saved originals open on demand and stop when the chat attachment is closed',()=>{
+ const html=read('panel.html')
+ const node=tag=>({tag,children:[],append(...a){this.children.push(...a)},replaceChildren(){this.children=[]},
+  querySelectorAll(){return this.children.filter(n=>['audio','video'].includes(n.tag))},pause(){this.paused=true}})
+ const ctx={document:{createElement:node}}
+ vm.runInNewContext(html.slice(html.indexOf('function savedMedia('),html.indexOf('let teamTimer')),ctx)
+ for(const [media,tag] of [['photos','img'],['video','video'],['voice','audio']]){
+  const box=node('div')
+  ctx.savedMedia(box,{media,originals:['sample']})
+  const details=box.children[0],content=details.children[1]
+  assert.equal(content.children.length,0)
+  details.open=true;details.ontoggle()
+  const player=content.children[0]
+  assert.equal(player.tag,tag)
+  assert.equal(player.src,'/control/test/original/sample')
+  if(tag!=='img')assert.equal(player.controls,true)
+  details.open=false;details.ontoggle()
+  if(tag!=='img')assert.ok(player.paused)
+  assert.equal(content.children.length,0)
+ }
 })

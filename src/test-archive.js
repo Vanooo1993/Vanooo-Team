@@ -1,3 +1,4 @@
+import {testMediaStore} from './test-media.js'
 import {DatabaseSync} from 'node:sqlite'
 import {createCipheriv,createDecipheriv,hkdfSync,randomBytes,randomUUID} from 'node:crypto'
 import {join} from 'node:path'
@@ -16,18 +17,20 @@ export function testArchive(c,dir){
  CREATE TABLE IF NOT EXISTS turns(
   chat TEXT REFERENCES chats(id) ON DELETE CASCADE, seq INTEGER, data BLOB, PRIMARY KEY(chat,seq));
  CREATE INDEX IF NOT EXISTS by_date ON chats(stamp DESC)`)
- const seal=(tag,value)=>{
+ const seal=(tag,value,binary=false)=>{
   const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv)
   cipher.setAAD(Buffer.from(tag))
-  const bytes=Buffer.concat([cipher.update(JSON.stringify(value)),cipher.final()])
+  const bytes=Buffer.concat([cipher.update(binary?value:JSON.stringify(value)),cipher.final()])
   return Buffer.concat([iv,cipher.getAuthTag(),bytes])
  }
- const open=(tag,b)=>{
+ const open=(tag,b,binary=false)=>{
   const d=createDecipheriv('aes-256-gcm',key,b.subarray(0,12))
   d.setAAD(Buffer.from(tag))
   d.setAuthTag(b.subarray(12,28))
-  return JSON.parse(Buffer.concat([d.update(b.subarray(28)),d.final()]))
+  const plain=Buffer.concat([d.update(b.subarray(28)),d.final()])
+  return binary?plain:JSON.parse(plain)
  }
+ const files=testMediaStore(db,dir,seal,open)
  const active=db.prepare('SELECT id,n,state FROM chats WHERE device=? AND author=?')
  const messages=(id,n=0)=>db.prepare('SELECT seq,data FROM turns WHERE chat=? AND seq>? ORDER BY seq').all(id,n)
   .map(t=>open(id+'/'+t.seq,t.data))
@@ -46,6 +49,7 @@ export function testArchive(c,dir){
    else if(!db.prepare('UPDATE chats SET stamp=?,n=?,state=? WHERE id=? AND author=? AND device=? AND n=?')
     .run(Date.now(),n,bytes,id,user.op,device,n-1).changes)throw Error('Chat changed')
    db.prepare('INSERT INTO turns VALUES(?,?,?)').run(id,n,data)
+   files.attach(device,turn.originals,id)
    db.exec('COMMIT')
    return id
   }catch(e){db.exec('ROLLBACK');throw e}
@@ -57,7 +61,7 @@ export function testArchive(c,dir){
   for(const row of rows){
    const {id,stamp,n}=row
    chats.push({id,stamp,name:open(id+'/name',row.label),count:n,mine:row.author===user.op,busy:busy.has(row.device)})
-   if(id===selected&&n!==seen)history=messages(id).map(({body,sent,kind,media,plan})=>({body,sent,kind,media,plan}))
+   if(id===selected&&n!==seen)history=messages(id).map(({body,sent,kind,media,plan,originals})=>({body,sent,kind,media,plan,originals}))
   }
   const current=active.get(device,user.op)
   return {chats,messages:history,current:current?.id||null,length:current?.n||0}
@@ -70,5 +74,5 @@ export function testArchive(c,dir){
   if(!row||busy.has(row.device))return false
   return !!db.prepare('DELETE FROM chats WHERE id=? AND author=? AND n=?').run(id,user.op,count).changes
  }
- return {load,append,team,start,remove}
+ return {load,append,team,start,remove,files}
 }

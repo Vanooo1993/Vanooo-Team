@@ -1400,3 +1400,61 @@ test('Saved AI Test history survives restarts, long inactivity, new chats and a 
  assert.deepEqual((await call('one','history')).messages,[])
  assert.throws(()=>mediaPractice(c,staff,null),/Private test storage required/)
 })
+
+test('Team originals are encrypted, seekable, session-bound during upload and removed with the whole saved chat',async t=>{
+ const dir=fs.mkdtempSync(join(tmpdir(),'test-files-'))
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+ const config={productionStorage:true,APP_SECRET:randomUUID(),
+  practiceAI:async()=>({record:{},reply:'Which day do you need?'}),
+  practiceSpeech:async()=> 'One chair',
+  visualRequest:async()=>({text:JSON.stringify(observation([visible('Office chair')]))})}
+ const boot=()=>mediaPractice(config,k=>k!=='guest'&&{op:k,name:k},null,dir)
+ let app=boot()
+ async function call(path,body='',who='author',headers={},method='POST'){
+  const req=Readable.from([body]),parts=[]
+  req.headers=headers;req.method=method
+  const res={writeHead(status,h){this.status=status;this.headers=h},write(b){parts.push(b);return true},end(){},destroy(){assert.fail('unexpected close')}}
+  const r=await app(req,'/control/test/'+path,who,(status,d)=>({status,...d}),{reserveTest:()=>true},res)
+  return r||{status:res.status,headers:res.headers,bytes:Buffer.concat(parts)}
+ }
+ const get=(id,who='reader',range)=>call('original/'+id,'',who,{range},'GET')
+ const clip=Buffer.concat([Buffer.from('000000186674797069736f6d','hex'),Buffer.alloc(2000100,17)])
+ const jpg=Buffer.from(samplePhoto,'base64')
+ const photo=await call('upload/photos/new/'+jpg.length+'/0',jpg)
+ const photo2=await call('upload/photos/new/'+jpg.length+'/0',jpg)
+ const video=await call('upload/video/new/'+clip.length+'/0',clip.subarray(0,2000000))
+ assert.equal((await get(photo.id)).status,404)
+ assert.equal((await call('upload/photos/new/12/0',Buffer.from('<svg></svg>!'))).status,400)
+ const attach=(kind,originals,who)=>call('media',JSON.stringify({kind,parts:[samplePhoto,samplePhoto],originals,speech:kind==='video'?null:undefined,caption:''}),who)
+ assert.equal((await attach('photos',[photo.id,photo2.id],'reader')).status,400)
+ assert.equal((await attach('video',[video.id])).status,400)
+ const next='upload/video/'+video.id+'/'+clip.length+'/2000000'
+ assert.equal((await call(next,clip.subarray(2000000),'reader')).status,400)
+ assert.equal((await call(next,clip.subarray(2000000))).status,200)
+ const a=await attach('photos',[photo.id,photo2.id])
+ assert.equal(a.status,200)
+ assert.equal((await attach('photos',[photo.id,photo2.id])).status,400)
+ assert.equal((await attach('video',[video.id])).status,200)
+ const r=await call('media',sampleMedia('voice',[sampleVoice]))
+ const voice=r.messages[2].originals[0]
+ await call('clear')
+ app=boot()
+ const view=await call('team/'+a.id,'','reader')
+ assert.deepEqual(view.messages.map(m=>m.originals),[[photo.id,photo2.id],[video.id],[voice]])
+ assert.equal((await get(voice,'guest')).status,403)
+ assert.deepEqual((await get(voice)).bytes,Buffer.from(sampleVoice,'base64'))
+ assert.deepEqual((await get(photo.id)).bytes,jpg)
+ const partial=await get(video.id,'reader','bytes=1999996-2000008')
+ assert.equal(partial.status,206)
+ assert.equal(partial.headers['Content-Range'],'bytes 1999996-2000008/'+clip.length)
+ assert.equal(partial.headers['Content-Type'],'video/mp4')
+ assert.deepEqual(partial.bytes,clip.subarray(1999996,2000009))
+ assert.deepEqual((await get(video.id,'reader','bytes=-4')).bytes,clip.subarray(-4))
+ assert.equal((await get(video.id,'reader','bytes=4000000-')).status,416)
+ assert.ok(!fs.readFileSync(join(dir,'ai-test.sqlite')).includes(clip.subarray(0,100)))
+ assert.equal((await call('delete/'+a.id+'/3','','author',{'x-confirm-delete':'yes'})).deleted,true)
+ for(const id of [voice,video.id,photo.id,photo2.id])assert.equal((await get(id)).status,404)
+ const db=new DatabaseSync(join(dir,'ai-test.sqlite'),{readOnly:true})
+ assert.equal(db.prepare('SELECT count(*) AS n FROM testChunks').get().n,0)
+ db.close()
+})
