@@ -71,6 +71,17 @@ test('Owner-approved Syrian staff sign-in grants normal staff access without Wha
  assert.equal(ownerStatus.result.canRestart,false)
  assert.equal((await req('status',admin)).result.canApproveStaff,true)
  assert.equal((await req('status',staff)).result.canApproveStaff,false)
+ const originalList=gate.inbox.calls.list
+ gate.inbox.calls.list=()=>[{summary:'Example move',stage:'Check details',note:'private',driveId:'private',draft:'private'}]
+ const employee=(await req('status',staff)).result
+ assert.equal(employee.named,true)
+ assert.equal(employee.pricing,undefined)
+ assert.deepEqual(employee.calls,{readOnly:true,rows:[{summary:'Example move',stage:'Check details'}]})
+ assert.equal((await req('status',admin)).result.calls.rows[0].note,'private')
+ gate.inbox.calls.list=originalList
+ for(const action of ['calls/setup','calls/import','calls/send/'+randomUUID(),'pricing/observe']){
+  assert.equal((await req(action,staff,{})).status,403)
+ }
  const standard=await req('pair')
  cmd('AI LINK '+standard.result.code)
  const ordinary=standard.cookie

@@ -34,7 +34,7 @@ function fixture(t,{failAt=0,uploadFails=false,failMessage='',options={}}={}){
   async send(to,media,kind,caption){state.captions.push(caption);calls.push([to,media,kind]);if(failAt===calls.length)throw Error(failMessage);return kind+'-receipt'}
  }
  const makePDFs=()=>[Buffer.from('Standard'),Buffer.from('Affordable')]
- const access=key=>state.active&&key==='owner'?{admin:true,op:'synthetic'}:{admin:false}
+ const access=key=>state.active&&key==='owner'?{admin:true,op:'synthetic'}:key==='staff'?{name:'Employee'}:undefined
  const queue=pricing(options,{db,get,run,access,services,owner,makePDFs,guideReader:async()=>state.guide})
  const save=()=>queue.update(id,move,true,{refs:JSON.stringify(refs),files:makePDFs()})
  save()
@@ -63,6 +63,8 @@ test('Manual calculator matches private estimates including extras, stairs and l
  }
  assert.equal((await act('calculate',{pickup:'',dropoff:'',inputs:{...inputs,boxes:-1}}))[0],400)
  assert.equal((await act('calculate',{},'guest'))[0],403)
+ assert.equal((await act('calculate',{pickup:'',dropoff:'',inputs},'staff'))[0],200)
+ assert.equal((await act('observe',{},'staff'))[0],403)
 })
 test('Only the owner can confirm the current pair after both previews, with no recipient override',async t=>{
  const {act,preview,calls,queue}=fixture(t)
@@ -191,16 +193,17 @@ test('Sofa comparison uses customer journey and access only, with independent Va
  assert.ok(comparison(estimate(move,{...x,miles:130}),{inventory}).amount>c.amount)
  assert.ok(comparison(estimate(move,{...x,fromFloor:0}),{inventory}).amount<c.amount)
 })
-test('Customer route lookup is admin-only and passes only postcodes to the provider',async t=>{
+test('Customer route lookup requires a named reviewer and passes only postcodes to the provider',async t=>{
  const db=new DatabaseSync(':memory:')
  t.after(()=>db.close())
  const calls=[]
- const q=pricing({routeRequest:async(c,params)=>{calls.push(JSON.parse(params.input));return {text:'{"miles":45,"minutes":75}'}}},{db,access:k=>({admin:k==='owner'})})
+ const q=pricing({routeRequest:async(c,params)=>{calls.push(JSON.parse(params.input));return {text:'{"miles":45,"minutes":75}'}}},{db,access:k=>k==='staff'?{name:'Employee'}:{admin:k==='owner'}})
  const ask=(key,dropoff='Other Road IP1 1AA')=>q.handle(Readable.from([JSON.stringify({pickup:'Example Road NR1 1AA',dropoff})]),{},'/control/pricing/customer-route',key,(code,data)=>[code,data],{reserveTest:()=>true})
- assert.equal((await ask('staff'))[0],403)
+ assert.equal((await ask('guest'))[0],403)
+ assert.deepEqual(await ask('staff'),[200,{miles:45,minutes:75}])
  assert.equal((await ask('owner','unknown'))[0],400)
  assert.deepEqual(await ask('owner'),[200,{miles:45,minutes:75}])
- assert.deepEqual(calls,[{from:'NR11AA',to:'IP11AA'}])
+ assert.deepEqual(calls,Array(2).fill({from:'NR11AA',to:'IP11AA'}))
 })
 test('Both crew estimates reproduce the sampled calendar lows and ignore depot time and service fees',()=>{
  for(const [miles,minutes,sofas,beds,floor,one,two] of [

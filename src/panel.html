@@ -349,7 +349,7 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <summary id="callsSummary">Phone enquiries</summary>
 <p id="callSource"></p>
 <div id="callsList"></div>
-<details><summary>Recording settings &amp; WhatsApp setup</summary>
+<details id="callSettings"><summary>Recording settings &amp; WhatsApp setup</summary>
 <button id="checkCallTemplate" type="button">Check WhatsApp template</button>
 <p id="callTemplateStatus" role="status"></p>
 <details id="iphoneInbox" hidden>
@@ -379,7 +379,7 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <p id="callSetupInfo" role="status"></p>
 </details>
 <button type="button" id="disconnectCalls" hidden>Disconnect recording input</button></details>
-<details>
+<details id="callImport">
 <summary>Import a Groundwire call</summary>
 <form id="callUpload" autocomplete="off">
 <label>Caller’s verified mobile number<input type="tel" id="callNumber" required></label>
@@ -1167,7 +1167,7 @@ function loadCard(parent,plan,copy=true){
   customerNode(details,'p',(possibleCount===count?count:count+'–'+possibleCount)+' × '+name+' · '+amount+' m³')
  }
  if(plan.upper>plan.volume)customerNode(details,'small','Plan for '+plan.upper+' m³ until quantities are confirmed. The calculator starts with the lower counts.')
- if(copy&&Array.isArray(data?.pricing)){
+ if(copy&&data?.named){
   const use=customerNode(details,'button','Copy items to calculator')
   use.type='button'
   use.onclick=()=>{
@@ -1557,7 +1557,7 @@ for(const [id,action,prompt] of [
 function callPending(r){
  return !['Handled','Test call'].includes(r.outcome)&&(r.outcome==='Follow up'||!['Continued on WhatsApp','Analysing'].includes(r.stage))
 }
-function callReview(card,r){
+function callReview(card,r,readOnly){
  const finished=['Handled','Test call'].includes(r.outcome)
  const reason={
   'Check details':'Check the move details and missing information below before using the draft.',
@@ -1571,7 +1571,7 @@ function callReview(card,r){
   customerNode(card,'h3','AI call summary')
   customerNode(card,'p',r.summary,'customerMessage')
  }
- customerNode(card,'p',r.reason||reason[r.stage]||'No quotation draft was prepared. Listen for a move request, check Chats, then mark the call for follow-up or finish the review.')
+ if(!readOnly)customerNode(card,'p',r.reason||reason[r.stage]||'No quotation draft was prepared. Listen for a move request, check Chats, then mark the call for follow-up or finish the review.')
  const actions=customerNode(card,'div','','quoteActions')
  const link=(title,href)=>{
   const a=customerNode(actions,'a',title)
@@ -1579,7 +1579,7 @@ function callReview(card,r){
   a.style.cssText='padding:12px 6px;font-weight:700;color:inherit;text-decoration:underline'
  }
  const player=customerNode(card,'div')
- if(r.driveId){
+ if(!readOnly&&r.driveId){
   const url='https://drive.google.com/file/d/'+encodeURIComponent(r.driveId)
   customerButton(actions,'Listen to recording',b=>{
    if(player.firstChild){player.replaceChildren();b.textContent='Listen to recording';return}
@@ -1592,11 +1592,11 @@ function callReview(card,r){
    customerNode(player,'small','If playback is unavailable, open in Drive with your business Google account.')
   },'primary')
   link('Open in Drive',url+'/view')
- }else if(r.recording||r.automatic){
+ }else if(!readOnly&&(r.recording||r.automatic)){
   const time=new Date(r.at+10800000).toISOString().slice(0,19).replace('T','_').replace(/:/g,'-')
   link('Find recording in Drive','https://drive.google.com/drive/search?q='+encodeURIComponent(r.recording||time))
   customerNode(card,'small','Use the business Google account. Open the matching audio file in Drive to play it.')
- }else customerNode(card,'small','Manual import. Listen using your original file. Team does not keep a copy.')
+ }else if(!readOnly)customerNode(card,'small','Manual import. Listen using your original file. Team does not keep a copy.')
  if(r.phone||r.label)customerButton(actions,'Check Chats',()=>{
   found='';$('q').value=r.phone||r.label;$('filter').value=''
   location.hash='chats';view();render();window.scrollTo(0,0)
@@ -1605,6 +1605,7 @@ function callReview(card,r){
  const labels={pickup:'Collection',dropoff:'Delivery',date:'Move date',inventory:'Items',collectionAccess:'Collection access',deliveryAccess:'Delivery access',extras:'Services'}
  for(const [k,v] of Object.entries(labels))if(r.facts?.[k])customerNode(card,'p',v+' – '+r.facts[k])
  if(r.missing?.length)customerNode(card,'p','Still needed – '+r.missing.map(k=>labels[k]||k).join(', '))
+ if(readOnly)return
  const edit=customerNode(card,'details')
  customerNode(edit,'summary',r.note?'Private note · '+r.note:'Add private note or next step')
  const note=customerNode(edit,'textarea')
@@ -1637,17 +1638,18 @@ function showCalls(info){
  }
  const box=$('callsBox'),list=$('callsList')
  box.hidden=!info
- if(!info||info.ready){
+ $('callSettings').hidden=$('callImport').hidden=!info||!!info.readOnly
+ if(!info||info.ready||info.readOnly){
   connector='';$('copyConnector').hidden=true;$('linkCalls').reset();$('callSetupInfo').textContent=''
  }
  $('connectCalls').hidden=!!info?.ready
  $('disconnectCalls').hidden=!info?.ready
  if(!info){callGeneration++;$('callTemplateStatus').textContent='';callSig='';box.open=false;list.replaceChildren();$('callUpload').reset();$('callFeedback').textContent='';$('callSource').textContent='';$('callsSummary').textContent='Phone enquiries';return}
- const sig=JSON.stringify([info.rows||[],!!info.unavailable])
+ const sig=JSON.stringify([info.rows||[],!!info.unavailable,!!info.readOnly])
  const rows=info.rows||[]
  const count=rows.filter(callPending).length
  $('callsSummary').textContent='Phone enquiries · '+count+' to review'
- $('callSource').textContent=info.unavailable?'Call review unavailable.':(info.ready?(info.completed?(Date.now()-info.completed>900000?'Drive scan overdue. Last checked ':'Drive checked ')+clock(info.completed)+'.':'Waiting for Drive scan.'):'Automatic input disconnected.')+(info.unmatched?' '+info.unmatched+' files need checking in Drive.':'')
+ $('callSource').textContent=info.unavailable?'Call review unavailable.':info.readOnly?'View only. An admin can update enquiries and approve replies.':(info.ready?(info.completed?(Date.now()-info.completed>900000?'Drive scan overdue. Last checked ':'Drive checked ')+clock(info.completed)+'.':'Waiting for Drive scan.'):'Automatic input disconnected.')+(info.unmatched?' '+info.unmatched+' files need checking in Drive.':'')
  if(sig===callSig)return
  callSig=sig
  const edits=new Map(Array.from(list.querySelectorAll('textarea[data-call-draft]'),e=>[e.dataset.callDraft,e.value]))
@@ -1660,7 +1662,7 @@ function showCalls(info){
   const card=customerNode(finished?history:list,'section','','estimateCard')
   customerNode(card,'small',(r.source||'Phone')+' · '+(r.recording?'Uploaded ':'')+clock(r.at))
   customerNode(card,'h3',r.phone||r.label?'+'+(r.phone||r.label):'Identify caller · '+clock(r.at))
-  callReview(card,r)
+  callReview(card,r,info.readOnly)
   if(r.delivery)customerNode(card,'strong',r.delivery)
   if(r.delivery&&r.approved&&r.draft)customerNode(card,'p',r.draft,'customerMessage')
   if(r.waitUntil&&!finished){
@@ -1670,6 +1672,7 @@ function showCalls(info){
   }
   if(finished||r.stage==='Analysing')continue
   if(r.channel)customerNode(card,'small','Requested channel · '+r.channel)
+  if(info.readOnly)continue
   if(!r.phone&&!r.delivery){
    customerNode(card,'small',(r.labelOrigin||'Check Phone → Recents')+' · Verify this number against Recents before approval.')
    const edit=customerNode(card,'details')
@@ -2112,6 +2115,7 @@ function showComparison(root,c,row,p,move,item){
  const gaps=row(box,'div','')
  gaps.setAttribute('aria-live','polite')
  const details=row(box,'details','')
+ details.hidden=!Array.isArray(data?.pricing)
  row(details,'summary','Compare with website price')
  row(details,'small','Match the crew, route, items and floors without extras. Enter the lowest price across dates or paste prices separated by spaces. Leaving the price field saves the lowest for this crew and date. The cheapest saved date wins. An undated entry replaces the previous undated check.')
  const day=row(row(details,'label','Lowest date (optional)'),'input','')
@@ -3363,7 +3367,7 @@ async function request(path='status',body){
  if(moveTarget&&location.hash===moveTarget){openCalendarScreen();return}
  showReviews(d)
  showActivity(d)
- $('priceTool').hidden=!Array.isArray(d.pricing)
+ $('priceTool').hidden=!d.named
  const signature=JSON.stringify([d.quoteReady,d.pricing||[]])
  if(signature!==priceSignature&&(!approvingPair||!d.pricing)&&(!d.pricing||!document.activeElement?.closest('#privateQuotes .comparison input'))){priceSignature=signature;showTestQuotes($('privateQuotes'),d.pricing||[])}
  if(!working&&waitingForDraft&&editing&&!preview){

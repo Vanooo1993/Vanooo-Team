@@ -458,6 +458,13 @@ export function controls(c,root=tmpdir()){
  }
  if(viewer?.name)fillPhones(chats,customer)
  let calls
+ if(viewer?.name&&!viewer.admin&&inbox.calls){
+  try{
+   const rows=inbox.calls.list().map(({at,source,phone,label,stage,outcome,summary,facts,missing,channel,delivery})=>
+    ({at,source,phone,label,stage,outcome,summary,facts,missing,channel,delivery}))
+   calls={readOnly:true,rows}
+  }catch{calls={readOnly:true,unavailable:true}}
+ }
  if(viewer?.admin&&inbox.calls){
   try{calls={...inbox.recorder.status(),iphone:inbox.iphone.status(),rows:inbox.calls.list()}}catch{calls={unavailable:true}}
  }
