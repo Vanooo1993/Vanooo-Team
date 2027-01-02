@@ -37,7 +37,7 @@ const advance=(obj,status)=>{
 // Customer data is kept in its own encrypted store, separate from AI Test.
 // Only verified webhook senders create threads. No action accepts a phone
 // number, a destination, document bytes or WhatsApp message text from the UI.
-export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,sync,writer,confirm,signing,access,
+export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,sync,writer,confirm,signing,access,recordOutbound,
  vision=inspectLoad,transcribe=voiceNote,ai=analyse,guideReader=readGuide,transport=post,media=quotationServices(c),clock=Date.now,translate=localiseReply}){
  const one=(s,...a)=>db.prepare(s).get(...a)
  const mode=()=>one("SELECT enabled,changed FROM shared_cfg WHERE k='customer-inbound'")||{enabled:0,changed:0}
@@ -91,6 +91,7 @@ export function customers({db,c,store,tx,scope,permit,excluded,claim,change,own,
    const mid=response?.messages?.[0]?.id
    if(!mid)throw Error('Check WhatsApp.')
    own(mid)
+   recordOutbound?.(phone,mid,type==='text'?payload.body:'[Document]')
    return mid
   }
   const message=body=>dispatch('text',{body})
