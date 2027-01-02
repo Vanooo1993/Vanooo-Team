@@ -80,10 +80,11 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 #feedSources .row{padding:8px 0;border-top:1px solid var(--line);gap:4px;font-size:14px}
 #feedRows button{display:block;text-align:left;width:100%;padding:14px 0;border:0;border-radius:0;border-top:1px solid var(--line);color:var(--ink)}
 #feedRows button:is(:hover,:focus-visible){background:#faf8ff}
-#chatFeed .badge{display:inline-block;font-size:12px;font-weight:700;color:#452180;background:#efe9ff;padding:4px 8px;border-radius:8px}
-#chatFeed .badge[data-channel=email]{color:#184c8a;background:#e6f2ff}
-#chatFeed .badge:is([data-channel=whatsapp],[data-channel=whatsapp_calls]){color:#146750;background:#e7f6ee}
-#chatFeed .badge:is([data-channel=phone],[data-channel=sms]){color:#884310;background:#fff0db}
+:is(#chatFeed,#customerInbox) .badge{display:inline-block;font-size:13px;font-weight:700;color:#452180;background:#efe9ff;padding:4px 9px;border-radius:8px}
+:is(#chatFeed,#customerInbox) .badge:is([data-channel=email],[data-channel=messenger]){color:#184c8a;background:#e6f2ff}
+:is(#chatFeed,#customerInbox) .badge:is([data-channel=whatsapp],[data-channel=whatsapp_calls],[data-channel=nextdoor]){color:#146750;background:#e7f6ee}
+:is(#chatFeed,#customerInbox) .badge:is([data-channel=phone],[data-channel=sms]){color:#884310;background:#fff0db}
+:is(#chatFeed,#customerInbox) .badge[data-channel=instagram]{color:#9a2353;background:#fceaf2}
 #feedRows .row{gap:5px}
 #feedRows b,#feedDetail h3{font-size:17px;display:block;margin:6px 0 3px}
 #feedRows small{font-weight:400;line-height:1.5}
@@ -267,6 +268,16 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 #customerInbox:empty{display:none}
 #customerInbox:not(:empty){margin:12px 0 20px;padding-bottom:14px;border-bottom:1px solid var(--line)}
 #customerInbox .customerCard{border-left:4px solid var(--purple)}
+#customerInbox .customerCard:is([data-channel=whatsapp],[data-channel=whatsapp_calls]){border-left-color:#168263}
+#customerInbox .customerCard:is([data-channel=email],[data-channel=messenger]){border-left-color:#2563a6}
+#customerInbox .customerCard:is([data-channel=phone],[data-channel=sms]){border-left-color:#b66d1d}
+#customerInbox .sourceStrip{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:10px 0}
+#customerInbox .sourceStrip select{max-width:100%;flex:1;min-width:100px}
+#customerInbox .sourceStrip button{font-size:14px}
+#customerInbox .cardSource{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+#customerInbox .cardSource button{margin-left:auto;min-height:36px;padding:6px 12px;font-size:14px}
+#customerInbox .customerCard{overflow-wrap:anywhere}
+#customerInbox .sourceStrip + small{margin-bottom:12px}
 #customerInbox h2{margin:0;font-size:19px}
 #customerInbox h3{margin:8px 0}
 #customerInbox select{width:auto;flex:0 1 auto;max-width:50%;font-size:15px}
@@ -1106,10 +1117,11 @@ $('loadClear').onclick=()=>{showJobTool(jobSetup,true,true);$('loadTool').open=t
 // One queue for Activity, the Reviews badge and the WhatsApp action filter.
 // A linked booking already has its own task. Keep exceptions visible.
 function inboxRank(r){
- if(r.closed||r.handled)return 99
+ const incoming=r.feed?.check||r.feed?.pending
+ if(!incoming&&(r.closed||r.handled))return 99
  if(r.flag==='Urgent')return 0
  if(r.state==='Check delivery'||r.flag==='Interrupted message · check WhatsApp')return 1
- if(r.hold)return 2
+ if(incoming||r.hold)return 2
  if(r.state==='Price review')return 3
  if(r.reminder)return 4
  if(r.flag&&!['Non-customer','Acknowledgement'].includes(r.flag))return 5
@@ -1122,11 +1134,27 @@ function inboxOrder(a,b){
 }
 function inboxVisible(r,filter){
  if(filter==='All')return true
- if(r.handled)return false
  if(filter==='Action')return inboxAction(r)
+ if(r.feed?.check||r.feed?.pending)return filter==='Open'||filter==='Unassigned'&&!r.assigned||filter==='Follow-ups'&&!r.closed&&!!r.reminder
+ if(r.handled)return false
  if(filter==='Follow-ups')return !r.closed&&!!r.reminder
  if(filter==='Unassigned')return !r.closed&&r.hold&&!r.assigned
  return !r.closed&&(!['Non-customer','Booked'].includes(r.state)||inboxAction(r))
+}
+// Link only WhatsApp messages to the WhatsApp workflow. A number alone
+// never turns a phone call, SMS or social conversation into a reply target.
+function customerRows(info){
+ const rows=(info?.rows||[]).map(r=>({...r,channel:'whatsapp'}))
+ const byPhone=new Map(rows.map(r=>['+'+r.phone,r]))
+ for(const feed of info?.channels?.rows||[]){
+  const match=feed.channel==='whatsapp'&&byPhone.get(feed.contact)
+  if(match){
+   match.feed=feed
+   match.name=match.name||feed.name
+  }else rows.push({feed,channel:feed.channel,at:feed.at,standalone:true,
+   handled:!feed.check&&!feed.pending,hold:!!(feed.check||feed.pending)})
+ }
+ return rows
 }
 let lastActivity=''
 function showActivity(d){
@@ -1167,6 +1195,7 @@ function showActivity(d){
  if(cards.length)customerButton(root,'Review WhatsApp actions',()=>{
   if(!data?.customer||data.testOnly)return
   customerFilter='Action'
+  customerChannel='whatsapp'
   showCustomers(data.customer)
   location.hash='reviews';view()
   $('customerInbox').querySelector('select')?.scrollIntoView({block:'center'})
@@ -1186,7 +1215,7 @@ function showActivity(d){
  note('small','Configured means setup is saved. The booking card shows the actual result of each confirmation and Google handoff.')
 }
 
-let customerSignature='',customerUrls=[],customerFilter='Action'
+let customerSignature='',customerUrls=[],customerFilter='Action',customerChannel=''
 function clearCustomers(){
  for(const url of customerUrls)URL.revokeObjectURL(url)
  customerUrls=[];customerSignature=''
@@ -1301,26 +1330,61 @@ function customerReview(card,r){
   submit.disabled=true
  },'primary')
 }
+function openInboxChannel(id=''){
+ location.hash='chats'
+ view()
+ if(id&&!$('channelGuide').hidden){
+  $('setupSource').value=id
+  if($('channelGuide').open)$('setupSource').onchange()
+  else $('channelGuide').open=true
+  $('channelGuide').scrollIntoView({block:'start'})
+ }else{
+  $('feedActivity').open=true
+  $('feedActivity').scrollIntoView({block:'center'})
+ }
+}
+function feedCard(card,feed,standalone){
+ const {id,check,recording,preview,subject,direction,channel}=feed
+ if(standalone){
+  const contact=['messenger','instagram'].includes(channel)?'Account ID '+feed.contact:feed.contact
+  customerNode(card,'h3',[feed.name,contact].filter(Boolean).join(' · ')).dir='auto'
+  if(subject)customerNode(card,'p',subject).dir='auto'
+ }
+ if(check||feed.pending)customerNode(card,'strong',recording?'Phone enquiry to review':channel==='whatsapp_calls'||channel==='phone'?'Incoming call to review':'New message to review','held')
+ else if(standalone)customerNode(card,'strong',feed.reviewed?'Reviewed':direction==='in'?'Received':'Outgoing')
+ if(preview)customerNode(card,'p',preview,'customerMessage'+(direction==='in'?'':' reply')).dir='auto'
+ const actions=customerNode(card,'div','','quoteActions')
+ if(recording)customerButton(actions,'Phone enquiries',()=>{
+  $('callsBox').open=true
+  $('callsBox').scrollIntoView({block:'start'})
+ })
+ if(check)customerButton(actions,'Mark reviewed',async()=>{
+  if(!confirm('Mark this entry reviewed for the team? This sends nothing and leaves reply settings unchanged.'))return
+  const response=await fetch('/control/enquiries',{method:'POST',headers:{'X-Vanooo':'control'},
+   body:JSON.stringify({action:'reviewed',id,check,confirm:true}),signal:AbortSignal.timeout(10000)})
+  await request()
+  if(!response.ok)throw Error('The conversation changed or access expired. Check the latest entry.')
+ })
+}
 function showCustomers(info){
- const signature=JSON.stringify([info,customerFilter])
+ const signature=JSON.stringify([info,customerFilter,customerChannel,data?.canApproveStaff])
  if(customerSignature===signature)return
  clearCustomers()
  customerSignature=signature
  if(!info)return
  const root=$('customerInbox'),control=$('customerControl')
- if(info.unavailable){
-  customerNode(root,'p','Customer inbox unavailable. Check WhatsApp before taking action.')
-  return
+ if(info.unavailable)customerNode(root,'p','WhatsApp controls unavailable. Check WhatsApp before taking action.')
+ else{
+  customerNode(control,'h3','WhatsApp automatic replies · '+(info.enabled?'On':'Off'))
+  customerNode(control,'p','New incoming enquiries only. A global stop or staff takeover takes priority. The owner checks both quotations. The team approves availability and verifies payment.')
+  if(info.admin)customerButton(control,info.enabled?'Stop customer replies':'Enable customer replies',async()=>{
+   if(!confirm(info.enabled?'Stop automated customer replies? Private tests keep their own controls.':'Allow AI replies to new incoming customer enquiries on WhatsApp? Pauses stay in place. No messages will be sent to previous chats on activation.'))return
+   await customerApi({action:'mode',version:info.version,on:!info.enabled,confirm:true})
+   await request()
+  },info.enabled?'stop':'primary')
  }
- customerNode(control,'h3','WhatsApp automatic replies · '+(info.enabled?'On':'Off'))
- customerNode(control,'p','New incoming enquiries only. A global stop or staff takeover takes priority. The owner checks both quotations. The team approves availability and verifies payment.')
- if(info.admin)customerButton(control,info.enabled?'Stop customer replies':'Enable customer replies',async()=>{
-  if(!confirm(info.enabled?'Stop automated customer replies? Private tests keep their own controls.':'Allow AI replies to new incoming customer enquiries on WhatsApp? Pauses stay in place. No messages will be sent to previous chats on activation.'))return
-  await customerApi({action:'mode',version:info.version,on:!info.enabled,confirm:true})
-  await request()
- },info.enabled?'stop':'primary')
- const rows=info.rows
- if(!rows.length&&!info.enabled)return
+ const allRows=customerRows(info),sources=info.channels?.sources||[]
+ const rows=allRows.filter(r=>!customerChannel||r.channel===customerChannel)
  const needed=inboxAction
  const visible=rows.filter(r=>inboxVisible(r,customerFilter))
  const head=customerNode(root,'div','','row')
@@ -1332,14 +1396,37 @@ function showCustomers(info){
   select.add(new Option((k==='Action'?'Action needed':k)+' ('+count+')',k))
  }
  select.value=customerFilter;select.onchange=()=>{customerFilter=select.value;showCustomers(info)}
- if(!visible.length)customerNode(root,'small',!rows.length?'New WhatsApp enquiries will appear here.':'Nothing in this view.')
+ const strip=customerNode(root,'div','','sourceStrip')
+ const channel=customerNode(strip,'select')
+ channel.setAttribute('aria-label','Filter by customer channel')
+ channel.add(new Option('All channels ('+allRows.length+')',''))
+ for(const s of sources)channel.add(new Option(s.label+' ('+allRows.filter(r=>r.channel===s.id).length+')',s.id))
+ channel.value=customerChannel
+ channel.onchange=()=>{customerChannel=channel.value;customerFilter=customerChannel?'All':'Action';showCustomers(info)}
+ const current=sources.find(s=>s.id===customerChannel)
+ const missing=sources.filter(s=>s.configured===false)
+ const owner=info.admin&&data?.canApproveStaff
+ customerButton(strip,'Channel activity',()=>openInboxChannel())
+ if(owner)customerButton(strip,'Set up channels',()=>openInboxChannel(customerChannel||missing[0]?.id||'whatsapp'))
+ if(info.channels?.unavailable)customerNode(root,'small','Channel history unavailable. Check the original inboxes.','held')
+ else if(current?.configured===false)customerNode(root,'small',current.id==='phone'?'Android call log setup required. Recording reviews are separate.':current.label+' needs setup before new messages can arrive.')
+ else if(current&&!current.received)customerNode(root,'small','No recent incoming events from this connection. Check Channel activity.')
+ else if(!current&&missing.length)customerNode(root,'small','Setup required for '+missing.map(s=>s.id==='phone'?'Android call log':s.label).join(', ')+'.')
+ if(!visible.length)customerNode(root,'small',!rows.length?'No recent conversations in this view.':'Nothing in this view. Choose All to see every conversation.')
  for(const r of visible.sort(inboxOrder)){
   const card=customerNode(root,'section','','estimateCard customerCard')
-  customerNode(card,'small',clock(r.at)+' · '+(r.active?'Reply window open':'Replies held'))
+  card.dataset.channel=r.channel
+  const top=customerNode(card,'div','','cardSource')
+  const label=sources.find(s=>s.id===r.channel)?.label||'WhatsApp'
+  customerNode(top,'span',label,'badge').dataset.channel=r.channel
+  customerNode(top,'small',[clock(r.feed?.at||r.at),r.standalone?r.feed.source:r.active?'Reply window open':'Replies held'].filter(Boolean).join(' · '))
+  if(r.feed)customerButton(top,'Open chat',()=>customerChats.open(r.feed.id))
+  if(r.standalone){feedCard(card,r.feed,true);continue}
   customerNode(card,'h3',(r.name?r.name+' · ':'')+'+'+r.phone)
-  customerNode(card,'strong',r.handled?r.handled+(r.staffPause?' · AI paused':''):[r.state,r.flag!==r.state?r.flag:''].filter(Boolean).join(' · '),needed(r)?'held':'')
+  if(r.feed?.check||r.feed?.reviewed||r.feed?.direction==='out')feedCard(card,r.feed,false)
+  if(!r.feed?.check||!r.handled)customerNode(card,'strong',r.handled?r.handled+(r.staffPause?' · AI paused':''):[r.state,r.flag!==r.state?r.flag:''].filter(Boolean).join(' · '),needed(r)?'held':'')
   const origin=info.admin&&campaignHint(r.history)
-  if(origin)customerNode(card,'small','Source in recent message · '+origin)
+  if(origin)customerNode(card,'small','Referral mentioned in WhatsApp · '+origin)
   if(r.visual)loadCard(card,r.visual)
   if(r.priorVisual){
    const prior=customerNode(card,'details')
@@ -1832,12 +1919,15 @@ $('callUpload').onsubmit=async e=>{
  }catch{if(generation===callGeneration)note.textContent='Check Reviews before retrying.'}
  finally{btn.disabled=false}
 }
+let additionalReviews=0
 function showReviews(d){
  showCalls(d.calls)
  showCustomers(d.customer)
  const requests=d.bookings?[...d.bookings,...(d.customer?.bookings||[])]:null
  showBookings(requests,d.bookingNotices,d.moveAnswers)
- const pending=(d.moveAnswers?.length||0)+(d.calls?.rows||[]).filter(callPending).length+d.reviews.filter(r=>r.state==='Review requested').length+(requests?.length||0)+(d.customer?.rows||[]).filter(r=>!r.booking&&inboxAction(r)).length
+ const existing=(d.customer?.rows||[]).filter(r=>!r.booking&&inboxAction(r)).length
+ if(d.customer?.channels)additionalReviews=customerRows(d.customer).filter(r=>!r.booking&&inboxAction(r)&&!r.feed?.recording).length-existing
+ const pending=(d.moveAnswers?.length||0)+(d.calls?.rows||[]).filter(callPending).length+d.reviews.filter(r=>r.state==='Review requested').length+(requests?.length||0)+existing+additionalReviews
  $('badge').hidden=!pending;$('badge').textContent=pending
  $('relink').hidden=d.named;$('tools').hidden=!d.named
  const sig=JSON.stringify([d.named,d.quoteReady,d.reviews])
@@ -3076,6 +3166,9 @@ function drawTestMessages(log,messages,author){
   }
 }
 function forgetTest(){
+ additionalReviews=0
+ customerChannel=''
+ customerFilter='Action'
  resetTeam()
  clearMedia()
  showCalls(null)
@@ -3393,9 +3486,11 @@ const customerChats=(()=>{
   for(const s of d.sources){
    const row=customerNode(sources,'div','','row')
    customerNode(row,'b',s.label)
-   const status=s.at?'Latest · '+clock(s.at):s.configured===false?
-    (s.id==='phone'?'No recent recordings or provider feed':'Setup required'):'No recent events'
+   const status=s.received?'Last incoming · '+clock(s.received):s.configured===false?
+    (s.id==='phone'?'Android call log setup required':'Setup required'):
+    s.at?'Recent history only · '+clock(s.at):'No recent incoming events'
    customerNode(row,'small',status)
+   if($('channelGuide').hidden===false)customerButton(row,s.configured===false?'Set up':'Check setup',()=>openInboxChannel(s.id))
   }
   customerNode(sources,'small','Activity shows events received here. A quiet channel may need its provider connection checked.')
   $('feedCount').textContent=d.total?d.total+(d.total===1?' conversation':' conversations')+' · Latest first':
@@ -3461,7 +3556,14 @@ const customerChats=(()=>{
  $('feedNext').onclick=()=>refresh('',offset+30)
  $('feedBack').onclick=()=>{refresh('',offset);query.focus()}
  $('jumpControls').onclick=()=>$('replyControls').scrollIntoView({block:'start'})
- return {sync,search:value=>{prefill=value}}
+ function open(id){
+  location.hash='chats'
+  view()
+  channel.value=query.value=''
+  refresh(id)
+  root.scrollIntoView({block:'start'})
+ }
+ return {sync,open,search:value=>{prefill=value}}
 })()
 const views={test:'Team AI Test',reviews:'Quotation reviews',chats:'Chats',activity:'Recent activity',team:'Team & settings'}
 $('menuBack').onclick=()=>{
@@ -3495,7 +3597,10 @@ function view(){
 for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>{location.hash=b.dataset.view;view();window.scrollTo(0,0)}
 window.addEventListener('hashchange',()=>{
  if(location.hash!==moveTarget&&(moveTarget||/^#(?:review$|inventory-|sign-|quote-)/.test(location.hash)))location.reload()
- else view()
+ else{
+  view()
+  if(location.hash==='#reviews'&&data?.named&&!data.testOnly&&!data.customer?.channels)request()
+ }
 })
 let installed=false
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e})
@@ -3603,7 +3708,9 @@ async function request(path='status',body){
  const endpoint=moveTarget&&path==='status'?'move-session':path
  let r,d
  try{
-  r=await fetch('/control/'+endpoint,{method:'POST',body,headers:{'X-Vanooo':'control'},signal:AbortSignal.timeout(path==='status'?15000:6500)})
+  const headers={'X-Vanooo':'control'}
+  if(!moveTarget&&['','#reviews','#activity'].includes(location.hash))headers['X-Team-Inbox']='reviews'
+  r=await fetch('/control/'+endpoint,{method:'POST',body,headers,signal:AbortSignal.timeout(path==='status'?15000:6500)})
   if(path==='status'&&(r.status===408||r.status>=500))throw Error()
   d=await r.json()
  }catch(err){

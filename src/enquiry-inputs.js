@@ -82,7 +82,10 @@ export function* metaEvents(event,c){
    const customer=out?m.recipient?.id:m.sender?.id
    if(!digits(customer)||customer===entry.id)continue
    const attachments=list(msg.attachments).map(a=>['audio','video','image','file','share','story_mention'].includes(a?.type)?'['+a.type+']':'[Attachment]')
-   yield {channel,account:entry.id,id:msg.mid,customer,at:Number(m.timestamp),direction:out?'out':'in',
+   const profile=out?m.recipient:m.sender
+   const name=string(profile?.name)||(string(profile?.username)?'@'+string(profile.username).replace(/^@/,''):'')
+   const stamp=Number(m.timestamp)
+   yield {channel,account:entry.id,id:msg.mid,customer,name,at:stamp<1e11?seconds(stamp):stamp,direction:out?'out':'in',
     source:channel==='messenger'?'Facebook Page':'Instagram Direct',
     body:msg.is_deleted?'[Message removed]':[string(msg.text||msg.title),...attachments].filter(Boolean).join(' ')||'[Message]'}
   }

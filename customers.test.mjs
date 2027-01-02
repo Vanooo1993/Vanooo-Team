@@ -399,10 +399,10 @@ test('The signed-in Team API saves the owner switch and respects staff takeover 
  const config={APP_SECRET:randomUUID(),productionStorage:true,team:{[staff]:'Example staff'},VANOOO_DATA_ROOT:root}
  let gate=controls(config)
  const bot=pilot(config,undefined,undefined,root,gate)
- const request=async(path,token='',x={})=>{
+ const request=async(path,token='',x={},screen='')=>{
   const req=Readable.from([path==='contact-names'?x:JSON.stringify(x)])
   req.method='POST'
-  req.headers={origin:'https://pristine-blueviolet-manatee-98.hostingersite.com','x-vanooo':'control',cookie:token}
+  req.headers={origin:'https://pristine-blueviolet-manatee-98.hostingersite.com','x-vanooo':'control',cookie:token,'x-team-inbox':screen}
   let cookie='',status,body
   const res={setHeader:(n,v)=>{if(n==='Set-Cookie')cookie=v.split(';')[0]},writeHead:s=>{status=s},end:value=>{body=JSON.parse(value)}}
   await gate.handle(req,res,'/control/'+path,bot)
@@ -489,9 +489,20 @@ test('The signed-in Team API saves the owner switch and respects staff takeover 
  assert.equal(after.customer.rows[0].history.length,1)
  assert.equal(after.customer.rows[0].staffPause,true)
  assert.ok(!JSON.stringify(after).includes('Just saying hello'))
+ assert.equal(after.customer.channels,undefined)
+ assert.equal((await request('status','',{},'reviews')).status,401)
+ const reviews=(await request('status',member,{},'reviews')).body.customer.channels
+ assert.equal(reviews.rows.length,1)
+ assert.equal(reviews.rows[0].id,chats.body.rows[0].id)
+ assert.equal(reviews.rows[0].channel,'whatsapp')
+ assert.equal(reviews.rows[0].preview,'How can we help?')
+ assert.equal(reviews.rows[0].check,undefined)
+ assert.equal(reviews.sources.length,8)
+ assert.ok(!JSON.stringify(reviews).includes('configured'))
  const folder=join(root,fs.readdirSync(root).find(name=>name.startsWith('.vanooo-')))
  fs.renameSync(join(folder,'.vanooo-test-channel-enquiries'),join(folder,'missing-for-test'))
  assert.equal((await request('enquiries',admin,feed)).status,503)
+ assert.equal((await request('status',admin,{},'reviews')).body.customer.channels.unavailable,true)
  assert.equal(await webhook('messages',{messages:[manual]}),503)
 })
 

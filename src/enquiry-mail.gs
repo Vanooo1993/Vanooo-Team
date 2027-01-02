@@ -32,6 +32,15 @@ function mailAddress_(value){
  const address=(s.match(/<([^<>]+)>$/)||[])[1]||s
  return /^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(address)?address.toLowerCase():''
 }
+// A name explicitly supplied by a notice is a display hint only. Keep the
+// Gmail thread as the identity and never use a label to route a reply.
+function noticeName_(subject,from){
+ const match=subject.match(/^(?:new )?(?:private )?message from (.+?)(?: on nextdoor)?[.!]?$/i)||
+  subject.match(/^(.+?) (?:sent you a (?:new )?(?:private )?message|messaged you)(?: on nextdoor)?[.!]?$/i)||
+  from.match(/^"?([^"<>]+?) via Nextdoor"?\s*</i)
+ const label=match&&match[1].trim()
+ return label&&/^[\p{L}\p{M} .’'-]{2,70}$/u.test(label)?label:''
+}
 function mailEvent_(m,thread,isNotice,own,senders){
  const from=mailAddress_(m.getFrom())
  if(!from||m.isDraft()||m.isInTrash())return
@@ -43,7 +52,7 @@ function mailEvent_(m,thread,isNotice,own,senders){
  if(isNotice){
   if(out||!senders.includes(from))return
   // Notification mail does not establish a verified customer address.
-  return {...base,customer:'Nextdoor notification',text:text()}
+  return {...base,customer:'Nextdoor notification',name:noticeName_(subject,m.getFrom()),text:text()}
  }
  if(senders.includes(from)||/(^|[.@])nextdoor\./i.test(from))return
  const customer=out?mailAddress_(m.getTo()):from

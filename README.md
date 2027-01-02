@@ -28,6 +28,10 @@ The live job polls the Team HTTPS site for the sanitized source fingerprint and 
 
 ## Customer conversations in Chats
 
+**Reviews → Customer inbox** shows the channel on every card. It starts with **Action needed**. Select a channel to see its recent conversations, including reviewed and outgoing entries. Choose **All** in the status filter to see every channel together. **Open chat** goes to the exact thread. The same phone number can appear separately under WhatsApp, SMS, phone calls and WhatsApp calls. Existing call reviews remain in **Phone enquiries**. A referral mentioned in a WhatsApp message does not change the channel badge.
+
+**Mark reviewed** clears that incoming entry for the team without contacting the customer. A new incoming event brings the thread back to **Action needed**. WhatsApp review and booking decisions still use their original controls. Only the owner can open **Set up channels**. **Channel activity** distinguishes recent incoming messages from existing history. A source that needs setup cannot forward new enquiries until it is connected.
+
 Open **Chats → Customer conversations** to search by name, number, email address, message or channel. Choose a conversation for its history. Each entry shows the source, direction and UK time. Team app identifies an accepted WhatsApp submission, which can include an automated reply or an approved staff message. Outgoing records a provider-reported reply. Neither means delivery was confirmed.
 
 This view is read-only for named staff with normal review access. AI Test access and public tracking cannot read it. The existing WhatsApp controls, approvals, opt-outs and booking rules still apply. Capture works while replies are off, paused or taken over. It does not process a new channel with AI, send anything, place calls or reopen reply windows.
@@ -63,7 +67,7 @@ Meta deliveries use the existing signature, challenge and account checks. A sepa
 4. Save the Gmail and Nextdoor pairing codes as `TEAM_EMAIL_PAIR` and `TEAM_NEXTDOOR_PAIR` respectively. Only add the codes for the channels you want to connect. For a server-managed reader, set the matching feed secrets in Script Properties instead.
 5. Run `startCustomerMail` and authorise the reader. It exchanges the codes, reads eligible threads and creates a five-minute trigger. It does not change read status or send mail. Run `stopCustomerMail` to remove the trigger. If disconnecting only one channel, also remove the corresponding signing key from Script Properties.
 
-Nextdoor notification text may be a preview. Its Gmail thread is used as a conversation and the sender is shown as a notification. The reader cannot identify a customer from a generic sender address or see app-only messages. For those, an approved source must supply the direct event and stable customer and thread IDs via the signed input below.
+Nextdoor notification text may be a preview. Its Gmail thread is used as a conversation, with a display name when the notice explicitly supplies one. The reader cannot identify a customer from a generic sender address or see app-only messages. For those, an approved source must supply the direct event and stable customer and thread IDs via the signed input below. Install the current Gmail reader and phone reader to use the latest name and device format support. Leave existing private settings in place.
 
 ### Google Messages and call log
 
