@@ -77,6 +77,8 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 #channelGuide input[readonly]{font-family:monospace;font-size:14px}
 #channelGuide textarea{height:120px;border-radius:8px;padding:8px}
 #channelGuide small{margin:8px 0}
+#channelGuide li,#setupActions{overflow-wrap:anywhere}
+#setupActions small{flex-basis:100%}
 #feedSources .row{padding:8px 0;border-top:1px solid var(--line);gap:4px;font-size:14px}
 #feedRows button{display:block;text-align:left;width:100%;padding:14px 0;border:0;border-radius:0;border-top:1px solid var(--line);color:var(--ink)}
 #feedRows button:is(:hover,:focus-visible){background:#faf8ff}
@@ -1408,6 +1410,7 @@ function showCustomers(info){
  const owner=info.admin&&data?.canApproveStaff
  customerButton(strip,'Channel activity',()=>openInboxChannel())
  if(owner)customerButton(strip,'Set up channels',()=>openInboxChannel(customerChannel||missing[0]?.id||'whatsapp'))
+ else if(!current||!current.received)customerNode(root,'small','This sign-in can read conversations. Only the verified owner can connect channels in Chats.')
  if(info.channels?.unavailable)customerNode(root,'small','Channel history unavailable. Check the original inboxes.','held')
  else if(current?.configured===false)customerNode(root,'small',current.id==='phone'?'Android call log setup required. Recording reviews are separate.':current.label+' needs setup before new messages can arrive.')
  else if(current&&!current.received)customerNode(root,'small','No recent incoming events from this connection. Check Channel activity.')
@@ -3351,12 +3354,12 @@ const channelGuide=(()=>{
    if(n===epoch)hint.textContent='Could not confirm the change. Reopen setup to check access and the latest settings.'
   }
  }
- function showText(text,code){
+ function showText(text,code,meta=false){
   const box=customerNode(output,'div')
   const input=customerNode(box,code?'input':'textarea')
   input.readOnly=true;input.value=text;input.autocomplete='off'
-  input.setAttribute('aria-label',code?'Single-use pairing code':'Gmail reader script')
-  customerButton(box,code?'Copy code':'Copy script',async()=>{
+  input.setAttribute('aria-label',meta?'Meta verify token':code?'Single-use pairing code':'Gmail reader script')
+  customerButton(box,meta?'Copy verify token':code?'Copy code':'Copy script',async()=>{
    try{await navigator.clipboard.writeText(input.value);hint.textContent='Copied. Paste only in your private setup.'}
    catch{input.select();hint.textContent='Select and copy the text above.'}
   })
@@ -3364,13 +3367,18 @@ const channelGuide=(()=>{
  }
  function instructions(id){
   const add=text=>customerNode(steps,'li',text)
-  if(['whatsapp','whatsapp_calls','messenger','instagram'].includes(id)){
-   if(id==='messenger'||id==='instagram')add('Save the numeric '+(id==='messenger'?'Facebook Page ID':'Instagram account ID')+' for the business account below. Do not enter a username or a password.')
+  if(id==='messenger'||id==='instagram'){
+   const page=id==='messenger'
+   add('Save the numeric '+(page?'Facebook Page ID':'Instagram professional account ID')+' below. Use the business account that receives messages.')
+   add('In the same Meta app used for Vanooo WhatsApp, open Webhooks and choose '+(page?'Page':'Instagram')+'. Leave WhatsApp unchanged.')
+   add('If the existing Team /webhook is verified for this channel, keep it. For a new callback use '+location.origin+'/webhook/'+id+' and a verify token from the button below. In Meta, choose Verify and save.')
+   add(page?'Subscribe to messages and message_echoes. Connect the Vanooo Page to the app and enable message delivery for that Page too.':
+    'Subscribe to messages under Instagram in the Meta app dashboard. Connect the Vanooo professional Instagram account and allow access to messages.')
+   add('Check that Meta permits messages from customers outside the app team. Refresh status here. Channel activity shows when an incoming message arrives.')
+  }else if(id==='whatsapp'||id==='whatsapp_calls'){
    add('Use the existing Vanooo Meta app and its existing callback at '+location.origin+'/webhook. Keep the current WhatsApp subscription.')
-   add(({whatsapp:'Check incoming messages and available message echoes for manual replies. Leave automatic replies as they are.',
-    whatsapp_calls:'Check that WhatsApp calling is available for the business number and that call events are forwarded. Chats shows call status and duration.',
-    messenger:'Subscribe the business Page to incoming Messenger messages and available echoes.',
-    instagram:'Subscribe the business Instagram account to direct messages and available echoes.'})[id])
+   add(id==='whatsapp'?'Check incoming messages and available message echoes for manual replies. Leave automatic replies as they are.':
+    'Check that WhatsApp calling is available for the business number and that call events are forwarded. Chats shows call status and duration.')
   }else if(id==='email'||id==='nextdoor'){
    add('Use one private Google Apps Script project for both Gmail and Nextdoor. Copy the Gmail reader below, paste it into the project and save.')
    add('In Project Settings → Script Properties, set TEAM_MAILBOXES to the business email address and any aliases, separated by commas.')
@@ -3403,7 +3411,11 @@ const channelGuide=(()=>{
    const result=await setupRequest(action,{version:info.version,confirm:true,...params})
    if(!result)return
    clear();instructions(id);draw(result)
-   if(result.code){showText(result.code,true);hint.textContent='Use within 30 minutes. The code will be hidden here after five minutes.'}
+   if(result.code){
+    showText(result.code,true,social)
+    hint.textContent=social?'Paste this token only into Meta’s Verify token field within 10 minutes. It will be hidden here after five minutes.':
+     'Use within 30 minutes. The code will be hidden here after five minutes.'
+   }
   }
   if(!info.managed&&!info.ready){
    if(social){
@@ -3417,6 +3429,24 @@ const channelGuide=(()=>{
     },'primary')
    }else customerButton(actions,info.pending?'Replace pairing code':'Create pairing code',()=>{
     if(confirm('Create a single-use code for this channel? Only pair a Vanooo business source. Any older unused code will expire.'))return update('issue')
+   },'primary')
+  }
+  if(social&&info.ready){
+   customerNode(actions,'small',info.verified?'Callback check passed · '+clock(info.verified)+' · Check incoming messages separately.':
+    'No check recorded for the new callback. Existing shared callbacks can still receive messages.')
+   if(info.verifying)customerNode(actions,'small','Waiting for Meta verification until '+clock(info.verifying))
+   const outcome={account:'The last delivery was for a different account. Check the saved ID and the account connected in Meta.',
+    incoming:'Team received an incoming message. Check Chats with search cleared.',
+    format:'A delivery arrived without a usable recent message. Check the subscribed fields.',
+    other:'Meta reached Team with an update other than a new incoming message.'}
+   if(info.activity)customerNode(actions,'small',clock(info.activity.at)+' · '+outcome[info.activity.result])
+   else customerNode(actions,'small','No recent signed delivery recorded since this server started. Check the account and messages subscription in Meta.')
+   customerButton(actions,'Copy callback URL',async()=>{
+    await navigator.clipboard.writeText(location.origin+'/webhook/'+id)
+    hint.textContent='Copied. Paste in the Callback URL field for this channel in Meta.'
+   })
+   customerButton(actions,info.verifying?'Replace verify token':'Create verify token',()=>{
+    if(confirm('Create a single-use token for Meta to verify this callback? This replaces any unused token for this channel.'))return update('callback')
    },'primary')
   }
   if(!social)customerButton(actions,mail?'Get Gmail reader':'Download phone reader',async()=>{
@@ -3492,7 +3522,9 @@ const customerChats=(()=>{
    customerNode(row,'small',status)
    if($('channelGuide').hidden===false)customerButton(row,s.configured===false?'Set up':'Check setup',()=>openInboxChannel(s.id))
   }
-  customerNode(sources,'small','Activity shows events received here. A quiet channel may need its provider connection checked.')
+  customerNode(sources,'small',$('channelGuide').hidden?
+   'This sign-in can read conversations. For setup, the owner must open Team in a private browser or on their own device, choose Continue with WhatsApp and use their registered owner number. Open Chats → Set up channels. Keep sign-in codes private.':
+   'Activity shows events received here. A quiet channel may need its provider connection checked.')
   $('feedCount').textContent=d.total?d.total+(d.total===1?' conversation':' conversations')+' · Latest first':
    query.value.trim()?'No matching conversations.':'No recent conversations. Check Channel activity for available sources.'
   const rows=$('feedRows')
@@ -3697,6 +3729,7 @@ function openCalendarScreen(){
 // Missing or interrupted responses and temporary server failures can be retried on reads.
 const canRetryRead=r=>!r||r.ok||r.status===408||r.status>=500
 let retryStatus
+let setupLink=location.search?.match(/^\?setup=(messenger|instagram)$/)?.[1]
 async function request(path='status',body){
  if(busy){if(path!=='status')return new Promise(resolve=>setTimeout(()=>resolve(request(path,body)),120));return}
  const retrying=!!retryStatus
@@ -3777,6 +3810,11 @@ async function request(path='status',body){
  showJobTool(d.testOnly?null:d.jobRates||null,!!data&&data.actor!==d.actor)
  data=d;online=true;view()
  if(d.testOnly){$('updated').textContent=d.actor+' · Test access only';return}
+ if(setupLink&&location.hash==='#chats'&&d.named){
+  const id=setupLink
+  setupLink=''
+  openInboxChannel(id)
+ }
  if(moveTarget&&location.hash===moveTarget){openCalendarScreen();return}
  showReviews(d)
  showActivity(d)

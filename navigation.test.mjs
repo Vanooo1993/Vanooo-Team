@@ -249,13 +249,13 @@ test('AI Test previews, cancels and sends media only to the private endpoint',as
  assert.equal(released.length,4)
 })
 
-function networkFixture(page,responses,actor='Staff'){
+function networkFixture(page,responses,actor='Staff',search=''){
  const html=read(page+'.html'),nodes={},timers=new Map(),calls=[]
  const $=id=>nodes[id]??={hidden:false,textContent:'',removeAttribute(){},replaceChildren(){this.cleared=true}}
  const ctx={$,busy:false,online:true,data:{actor},moveTarget:'',guest:false,serial:0,
   showReviews(){},showActivity(){},priceSignature:'',approvingPair:false,showTestQuotes(){},
   working:false,waitingForDraft:null,clock:()=>'',toggle(){},last:0,render(){},
-  location:{hash:'',pathname:'/control/moves'},sessionStorage:{removeItem(){}},
+  location:{hash:'',pathname:'/control/moves',search},sessionStorage:{removeItem(){}},
   showJobTool(){},view(){},customerChats:{sync(){}},channelGuide:{sync(){}},halt(){},links:new Map(),removalStatus(){},checkAlerts(){},draw(){},restoreY:null,
   window:{dispatchEvent(){}},Event,CustomEvent,AbortSignal,note(){},
   setTimeout(fn){timers.set(1,fn);return 1},clearTimeout(id){timers.delete(id)},
@@ -273,6 +273,18 @@ function networkFixture(page,responses,actor='Staff'){
   :part('const canRetryRead=','function button(')+part('let retryList',"if(guest){$('back')"),ctx)
  return {ctx,$,calls,timers}
 }
+test('A channel setup link opens the requested guide only once after sign-in and cannot change settings',async()=>{
+ for(const channel of ['messenger','instagram','invalid']){
+  const {ctx,calls}=networkFixture('panel',[200,200],'Staff','?setup='+channel)
+  const opened=[]
+  ctx.location.hash='#chats'
+  ctx.openInboxChannel=id=>opened.push(id)
+  await ctx.request()
+  await ctx.request()
+  assert.deepEqual(calls,['/control/status','/control/status'])
+  assert.deepEqual(opened,channel==='invalid'?[]:[channel])
+ }
+})
 test('a network change retries status without closing the dashboard or replaying writes',async()=>{
  const {ctx,$,calls,timers}=networkFixture('panel',[0,200,0])
  $('contactLines').value='draft'

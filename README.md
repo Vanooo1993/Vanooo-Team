@@ -59,6 +59,16 @@ Existing server-managed values take precedence. The following settings are alter
 
 Meta deliveries use the existing signature, challenge and account checks. A separate Meta app needs its own authorised connection. Direct messages from different channels and customer IDs stay separate. Recording imports and call log entries have independent IDs and can both appear for the same call.
 
+### If Messenger or Instagram is missing
+
+1. Check each channel separately in **Reviews → All channels**. Choosing a specific channel includes reviewed and outgoing threads. **Channel activity** shows the latest incoming time from the last seven days. A staff browser can read conversations but cannot inspect connection settings.
+2. The verified owner can open [Messenger setup](https://pristine-blueviolet-manatee-98.hostingersite.com/control/?setup=messenger#chats) or [Instagram setup](https://pristine-blueviolet-manatee-98.hostingersite.com/control/?setup=instagram#chats) on the Team site. Use **Continue with WhatsApp** with the registered owner number. Save the correct numeric Page or Instagram professional account ID in the matching channel.
+3. Use the same Meta app as the existing WhatsApp connection. Leave any working shared `/webhook` in place. For a new **Page** or **Instagram** callback, use **Copy callback URL** and **Create verify token** in the corresponding channel. In Meta, paste the URL and token and verify within ten minutes. Each token works once on its own path. It cannot authorise delivery. Keep it private.
+4. For Messenger, enable `messages` and available echoes on the app and on the [Page subscription](https://developers.facebook.com/docs/graph-api/reference/page/subscribed_apps/). For Instagram, select `messages` under Instagram in the app dashboard and allow messages from the connected professional account. Check that the app has permission to receive messages from the public.
+5. Choose **Refresh status**. The [callback check](https://developers.facebook.com/docs/graph-api/webhooks/getting-started) confirms the URL only. The owner also sees the last signed delivery result on this server for up to one day, cleared by a restart. A different account can mean another Page shares the app. Check the saved ID before changing settings. Only **Last incoming** confirms recent receipt. Earlier messages that never reached Team are not pulled in by refreshing the page.
+
+To roll back, restore any previous social callback URLs in Meta before reverting the release. Leave WhatsApp and the private settings in place. The previous version ignores the additional callback status.
+
 ### Gmail and Nextdoor
 
 1. Select **Get Gmail reader** and **Copy script** in Team. Save [the reader](src/enquiry-mail.gs) in one private standalone Apps Script project for the customer mailbox. In Project Settings → Script Properties, set `TEAM_MAILBOXES` to the comma-separated business addresses and aliases.

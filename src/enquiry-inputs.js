@@ -17,6 +17,20 @@ const metaPhone=x=>/^\+?[1-9]\d{7,14}$/.test(string(x))?x.trim().replace(/^\+/,'
 const sourceKey=channel=>'CHAT_'+channel.toUpperCase()
 const relayKey=(c,channel)=>c[sourceKey(channel)+'_SECRET']
 const metaId=(c,channel)=>c[sourceKey(channel)+'_ID']
+export const socialChannel=object=>object==='page'?'messenger':object==='instagram'?'instagram':''
+const messages=entry=>[...list(entry?.messaging),...list(entry?.standby)]
+
+// Only classify a signed delivery. No sender, account or message data is
+// returned here, including when another Page uses the same Meta app.
+export function socialReceipt(event,c,events,now=Date.now()){
+ const channel=socialChannel(event.object)
+ if(!channel||!configured(c,channel))return
+ const matched=list(event.entry).filter(e=>e?.id===metaId(c,channel))
+ if(!matched.length)return 'account'
+ if(events.some(e=>e.direction==='in'&&Number.isSafeInteger(e.at)&&e.at>now-7*86400000&&e.at<=now+60000))return 'incoming'
+ if(!events.some(e=>e.direction==='out')&&matched.some(e=>messages(e).some(m=>m?.message||m?.postback)))return 'format'
+ return 'other'
+}
 
 export function configured(c,channel){
  if(direct.has(channel))return string(relayKey(c,channel)).length>=32
@@ -72,9 +86,9 @@ export function* metaEvents(event,c){
    if(entry?.id===account)for(const change of list(entry.changes))if(change)yield* whatsapp(change)
    continue
   }
-  const channel=event.object==='page'?'messenger':event.object==='instagram'?'instagram':''
+  const channel=socialChannel(event.object)
   if(!channel||!configured(c,channel)||entry?.id!==metaId(c,channel))continue
-  for(const m of list(entry.messaging)){
+  for(const m of messages(entry)){
    const msg=m?.message||m?.postback
    if(!msg||!identifier(msg.mid))continue
    const out=m.sender?.id===entry.id
@@ -84,7 +98,7 @@ export function* metaEvents(event,c){
    const attachments=list(msg.attachments).map(a=>['audio','video','image','file','share','story_mention'].includes(a?.type)?'['+a.type+']':'[Attachment]')
    const profile=out?m.recipient:m.sender
    const name=string(profile?.name)||(string(profile?.username)?'@'+string(profile.username).replace(/^@/,''):'')
-   const stamp=Number(m.timestamp)
+   const stamp=Number(m.timestamp??entry.time)
    yield {channel,account:entry.id,id:msg.mid,customer,name,at:stamp<1e11?seconds(stamp):stamp,direction:out?'out':'in',
     source:channel==='messenger'?'Facebook Page':'Instagram Direct',
     body:msg.is_deleted?'[Message removed]':[string(msg.text||msg.title),...attachments].filter(Boolean).join(' ')||'[Message]'}
