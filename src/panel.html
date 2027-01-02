@@ -64,6 +64,29 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 #list .row{flex-wrap:nowrap}
 #list .row>div{min-width:0}
 #list .row button{flex-shrink:0}
+#chatFeed{overflow-wrap:anywhere}
+#chatFeed .tools{display:flex;gap:8px;margin:14px 0 10px}
+#chatFeed select{max-width:47%;min-width:0}
+#chatFeed details{box-shadow:none;padding:9px 14px;margin:12px 0}
+#chatFeed summary{font-size:14px;color:var(--brand)}
+#feedSources .row{padding:8px 0;border-top:1px solid var(--line);gap:4px;font-size:14px}
+#feedRows button{display:block;text-align:left;width:100%;padding:14px 0;border:0;border-radius:0;border-top:1px solid var(--line);color:var(--ink)}
+#feedRows button:is(:hover,:focus-visible){background:#faf8ff}
+#chatFeed .badge{display:inline-block;font-size:12px;font-weight:700;color:#452180;background:#efe9ff;padding:4px 8px;border-radius:8px}
+#chatFeed .badge[data-channel=email]{color:#184c8a;background:#e6f2ff}
+#chatFeed .badge:is([data-channel=whatsapp],[data-channel=whatsapp_calls]){color:#146750;background:#e7f6ee}
+#chatFeed .badge:is([data-channel=phone],[data-channel=sms]){color:#884310;background:#fff0db}
+#feedRows .row{gap:5px}
+#feedRows b,#feedDetail h3{font-size:17px;display:block;margin:6px 0 3px}
+#feedRows small{font-weight:400;line-height:1.5}
+#feedRows .preview{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:#453b56}
+#feedPaging{margin-top:10px}
+#feedDetail p{white-space:pre-wrap;color:var(--ink);margin:5px 0 0;font-size:15px}
+#feedDetail .entry{background:#f6f5fa;margin:12px 7% 0 0;border-radius:4px 14px 14px;padding:12px}
+#feedDetail .outgoing{margin:12px 0 0 7%;background:#eee8fc;border-radius:14px 4px 14px 14px}
+#feedDetail .entry small{font-size:12px;font-weight:600}
+#feedDetail button{margin-top:12px}
+@media(max-width:460px){#chatFeed .tools{flex-direction:column}#chatFeed select{width:100%;max-width:100%}#feedRows small{font-size:13px}}
 #review .tools{margin:10px 0;display:flex;gap:10px}
 .tools input{flex:1;min-width:0}
 .tools select{max-width:46%;font-size:14px}
@@ -459,8 +482,23 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <button id="submitReview" class="primary">Request team review</button></details>
 </article>
 
-<article data-screen="chats"><div class="row"><h2 id="global"></h2><button id="all"></button></div><div id="customerControl"></div><small>Private staff tests remain separate. Global restart preserves individual pauses.</small></article>
-<article data-screen="chats"><div class="row"><h2>Conversations</h2><select id="filter" aria-label="Chat state"><option value="">All chats</option><option value="1">Paused</option><option value="0">Unpaused</option></select></div>
+<article data-screen="chats" id="chatFeed" hidden>
+<div class="row"><h2>Customer conversations</h2><button type="button" id="jumpControls">Reply controls ↓</button></div>
+<p>Messages and calls from the last seven days, including conversations handled by the team. Reply settings only affect WhatsApp automation.</p>
+<div id="feedList">
+<div class="tools">
+<input type="search" id="feedQuery" placeholder="Search people or messages" aria-label="Search customer conversations" maxlength="150" autocomplete="off">
+<select id="feedChannel" aria-label="Customer channel"><option value="">All channels</option></select>
+</div>
+<details id="feedActivity"><summary>Channel activity</summary><div id="feedSources"></div></details>
+<p id="feedCount" role="status"></p><div id="feedRows"></div>
+<div class="row" id="feedPaging" hidden><button id="feedPrev">Previous</button><small id="feedPage"></small><button id="feedNext">Next</button></div>
+</div>
+<div id="feedThread" hidden><button id="feedBack">← Conversations</button><div id="feedDetail"></div></div>
+<small id="feedNotice" role="status"></small>
+</article>
+<article data-screen="chats" id="replyControls"><div class="row"><h2 id="global"></h2><button id="all"></button></div><div id="customerControl"></div><small>Private staff tests remain separate. Global restart preserves individual pauses.</small></article>
+<article data-screen="chats"><div class="row"><h2>WhatsApp reply controls</h2><select id="filter" aria-label="Chat state"><option value="">All chats</option><option value="1">Paused</option><option value="0">Unpaused</option></select></div>
 <p>Search by name or number. If only the last four digits are saved, enter the full number and tap Find.</p>
 <div class="row"><input type="search" id="q" placeholder="Name or number" aria-label="Name or number"><button id="find">Find</button></div><p id="count"></p><details id="contactEditor" hidden><summary>Add missing chat names</summary>
 <label>One full number and name per line, starting with + and the country code.<textarea id="contactLines" rows="5" autocomplete="off"></textarea></label>
@@ -1247,7 +1285,7 @@ function showCustomers(info){
   customerNode(root,'p','Customer inbox unavailable. Check WhatsApp before taking action.')
   return
  }
- customerNode(control,'h3','Customer WhatsApp · '+(info.enabled?'On':'Off'))
+ customerNode(control,'h3','WhatsApp automatic replies · '+(info.enabled?'On':'Off'))
  customerNode(control,'p','New incoming enquiries only. A global stop or staff takeover takes priority. The owner checks both quotations. The team approves availability and verifies payment.')
  if(info.admin)customerButton(control,info.enabled?'Stop customer replies':'Enable customer replies',async()=>{
   if(!confirm(info.enabled?'Stop automated customer replies? Private tests keep their own controls.':'Allow AI replies to new incoming customer enquiries on WhatsApp? Pauses stay in place. No messages will be sent to previous chats on activation.'))return
@@ -1599,6 +1637,7 @@ function callReview(card,r,readOnly){
  }else if(!readOnly)customerNode(card,'small','Manual import. Listen using your original file. Team does not keep a copy.')
  if(r.phone||r.label)customerButton(actions,'Check Chats',()=>{
   found='';$('q').value=r.phone||r.label;$('filter').value=''
+  customerChats.search(r.phone||r.label)
   location.hash='chats';view();render();window.scrollTo(0,0)
  })
  if(r.stage==='Analysing')return
@@ -3161,7 +3200,125 @@ $('approveStaff').onclick=async()=>{
 }
 
 
-const views={test:'Team AI Test',reviews:'Quotation reviews',chats:'Reply controls',activity:'Recent activity',team:'Team & settings'}
+// Load history only on the authenticated Chats screen. A response from a
+// previous account, search or open thread must never repopulate this view.
+const customerChats=(()=>{
+ const root=$('chatFeed'),channel=$('feedChannel'),query=$('feedQuery'),detail=$('feedDetail')
+ let actor='',offset=0,selected='',limit=50,pending,timer,signature='',prefill=''
+ function reset(){
+  clearTimeout(timer)
+  timer=null
+  pending?.abort()
+  pending=null
+  signature=''
+  for(const id of ['feedRows','feedDetail','feedSources','feedCount','feedNotice','feedPage'])$(id).replaceChildren()
+  $('feedPaging').hidden=true
+  $('feedList').hidden=!!selected
+  $('feedThread').hidden=!selected
+ }
+ function refresh(id='',page=0,delay=0){
+  selected=id;offset=page;limit=50
+  reset()
+  $('feedNotice').textContent='Loading conversations…'
+  timer=setTimeout(()=>{timer=null;load()},delay)
+ }
+ const speaker=(direction,id)=>direction==='app'?'Team app':direction==='out'?'Outgoing':
+  ['phone','whatsapp_calls'].includes(id)?'Incoming call':'Customer'
+ function showThread(d){
+  const r=d.thread
+  if(!r||!d.messages){customerNode(detail,'p','This conversation is no longer available.');return}
+  customerNode(detail,'h3',r.name||r.contact)
+  if(r.name)customerNode(detail,'small',r.contact)
+  customerNode(detail,'span',d.sources.find(x=>x.id===r.channel).label,'badge').dataset.channel=r.channel
+  if(r.subject)customerNode(detail,'p',r.subject)
+  if(r.count>d.messages.length)customerButton(detail,'Show earlier messages',()=>{
+   limit+=50;pending?.abort();pending=null;load()
+  })
+  for(const m of d.messages){
+   const box=customerNode(detail,'div','',m.direction==='in'?'entry':'entry outgoing')
+   customerNode(box,'small',[speaker(m.direction,r.channel),m.source,clock(m.at)].join(' · '))
+   customerNode(box,'p',m.body).dir='auto'
+  }
+ }
+ function showList(d){
+  const labels=new Map(d.sources.map(s=>[s.id,s.label]))
+  if(channel.options.length===1)for(const s of d.sources)channel.add(new Option(s.label,s.id))
+  const sources=$('feedSources')
+  sources.replaceChildren()
+  for(const s of d.sources){
+   const row=customerNode(sources,'div','','row')
+   customerNode(row,'b',s.label)
+   const status=s.at?'Latest · '+clock(s.at):s.configured===false?
+    (s.id==='phone'?'No recent recordings or provider feed':'Setup required'):'No recent events'
+   customerNode(row,'small',status)
+  }
+  customerNode(sources,'small','Activity shows events received here. A quiet channel may need its provider connection checked.')
+  $('feedCount').textContent=d.total?d.total+(d.total===1?' conversation':' conversations')+' · Latest first':
+   query.value.trim()?'No matching conversations.':'No recent conversations. Check Channel activity for available sources.'
+  const rows=$('feedRows')
+  rows.replaceChildren()
+  for(const r of d.rows){
+   const button=customerButton(rows,'',()=>{
+    refresh(r.id,offset)
+    $('feedBack').focus()
+   })
+   const line=customerNode(button,'span','','row')
+   customerNode(line,'span',labels.get(r.channel),'badge').dataset.channel=r.channel
+   customerNode(line,'small',clock(r.at))
+   customerNode(button,'b',r.name||r.contact).dir='auto'
+   customerNode(button,'small',[r.name&&r.contact,r.source,r.subject].filter(Boolean).join(' · '))
+   customerNode(button,'small',speaker(r.direction,r.channel)+' · '+r.preview,'preview')
+  }
+  $('feedPaging').hidden=d.total<=30
+  $('feedPrev').disabled=!offset
+  $('feedNext').disabled=offset+d.rows.length>=d.total
+  $('feedPage').textContent=(offset+1)+'–'+(offset+d.rows.length)+' of '+d.total
+ }
+ async function load(){
+  if(!actor||pending||timer||document.hidden)return
+  const controller=pending=new AbortController()
+  try{
+   const res=await fetch('/control/enquiries',{method:'POST',headers:{'X-Vanooo':'control'},cache:'no-store',
+    body:JSON.stringify({channel:channel.value,query:query.value,offset,selected,limit}),
+    signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)])})
+   if(!res.ok)throw Error()
+   const d=await res.json()
+   if(controller!==pending)return
+   $('feedNotice').textContent=''
+   if(!selected&&offset&&!d.rows.length){refresh();return}
+   const next=JSON.stringify(d)
+   if(next===signature)return
+   if(selected){detail.replaceChildren();showThread(d)}
+   else showList(d)
+   signature=next
+  }catch{
+   if(controller!==pending)return
+   reset()
+   $('feedNotice').textContent='Unable to load conversations. Check the original channels while Team retries.'
+  }finally{if(pending===controller)pending=null}
+ }
+ function sync(current){
+  root.hidden=!current
+  if(current!==actor){
+   actor=current;offset=0;selected='';limit=50;channel.value=query.value=''
+   $('feedActivity').open=false
+   reset()
+  }
+  if(!current)return
+  if(prefill){
+   query.value=prefill;prefill='';channel.value=''
+   refresh()
+  }else load()
+ }
+ query.oninput=()=>refresh('',0,220)
+ channel.onchange=()=>refresh()
+ $('feedPrev').onclick=()=>refresh('',Math.max(0,offset-30))
+ $('feedNext').onclick=()=>refresh('',offset+30)
+ $('feedBack').onclick=()=>{refresh('',offset);query.focus()}
+ $('jumpControls').onclick=()=>$('replyControls').scrollIntoView({block:'start'})
+ return {sync,search:value=>{prefill=value}}
+})()
+const views={test:'Team AI Test',reviews:'Quotation reviews',chats:'Chats',activity:'Recent activity',team:'Team & settings'}
 $('menuBack').onclick=()=>{
  const target=sessionStorage.getItem('teamReturn')||''
  if(/^\/control\/moves(?:#(?:driver|upcoming|moves|customers|payments|booking-review|inventory-[a-f0-9-]{36,48}))?$/.test(target))location.assign(target)
@@ -3172,6 +3329,7 @@ function view(){
  const key=data?.testOnly?'test':Object.hasOwn(views,location.hash.slice(1))?location.hash.slice(1):'reviews'
  $('title').textContent=data?views[key]:moveTarget?'Vanooo Team':'Team sign-in'
  for(const el of document.querySelectorAll('[data-screen]'))el.hidden=el.dataset.screen!==key
+ customerChats.sync(key==='chats'&&online&&data?.named&&!data.testOnly?data.actor:'')
  for(const b of document.querySelectorAll('[data-view]')){
  b.hidden=!!data?.testOnly&&b.dataset.view!=='test'
  if(b.dataset.view===key)b.setAttribute('aria-current','page')
@@ -3217,6 +3375,7 @@ $('query').oninput=$('stage').onchange=()=>{if(data){reviewSig='';showReviews(da
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/control/sw.js',{scope:'/control/'}).catch(()=>{})
 function offline(reason){
  showJobTool(null,true)
+ customerChats.sync('')
  online=false;$('offline').hidden=false;$('dashboard').hidden=$('tabs').hidden=$('login').hidden=true
  $('offline').textContent=reason+' Retrying automatically. Check the latest status before repeating an action.'
  $('updated').textContent='Disconnected';$('alert').textContent=''

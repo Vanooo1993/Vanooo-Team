@@ -6,6 +6,8 @@ import {serviceStatus,confirmationReceipt} from './team-status.js'
 import {verifiedTemplate} from './call-intake.js'
 import {callDesk,callReceiver,callBytes} from './call-desk.js'
 import {customers} from './customers.js'
+import {enquiries} from './enquiries.js'
+import {waMessage} from './enquiry-inputs.js'
 import {requests} from './requests.js'
 import {memory} from './memory.js'
 import {approvals} from './approvals.js'
@@ -193,13 +195,38 @@ export function controls(c,root=tmpdir()){
  if(persistent&&c.APP_SECRET){
   copies=snapshots(db,dir)
   const excluded=n=>n===phone||n==='__PRIVATE_BUSINESS_NUMBER__'||!!role(n)||isTester(n)||Object.hasOwn(c.team||{},n)
+  const customerStore=memory(dir,c,'customer-inbox'),callStore=memory(dir,c,'call-enquiries')
+  const directory=()=>{
+   const names=new Map(db.prepare("SELECT k,name FROM directory WHERE name<>''").all().map(r=>[r.k,r.name]))
+   return n=>names.get(scope(n))
+  }
+  const history=memory(dir,c,'channel-enquiries')
+  const store={
+   load(){
+    if(!statSync(join(dir,'switches.sqlite')).isFile())throw Error('Private storage unavailable')
+    const saved=history.load()
+    if(!saved.rows&&get("SELECT 1 FROM shared_cfg WHERE k='chat-history' AND changed>?",Date.now()-7*86400000))
+     throw Error('Enquiry history unavailable')
+    return saved
+   },
+   save(value){
+    history.save(value)
+    run("INSERT OR REPLACE INTO shared_cfg(k,enabled,changed) VALUES('chat-history',1,?)",Date.now())
+   }
+  }
+  inbox.enquiries=enquiries({c,tx,excluded,directory,customerStore,callStore,store})
+  function recordOutbound(to,mid,body){
+   // Once accepted by WhatsApp, a history write failure must never cause a resend.
+   try{inbox.enquiries.capture([waMessage(to,mid,Date.now(),body,'app')])}
+   catch{console.error('Enquiry history unavailable')}
+  }
   const blocked=n=>!!get('SELECT paused FROM gates WHERE k=?',scope(n))?.paused||inbox.customers.hasConversation(n)
   const callActive=(n,at)=>{
    const mode=inbox.customers.mode(),all=status().all
    const chat=get('SELECT * FROM gates WHERE k=?',scope(n))
    return !!(mode.enabled&&at>=mode.changed&&all&&!all.paused&&at>=all.changed&&(!chat||!chat.paused&&at>=chat.changed))
   }
-  inbox.calls=callDesk({c,reviewOnly:true,store:memory(dir,c,'call-enquiries'),tx,excluded,blocked,
+  inbox.calls=callDesk({c,reviewOnly:true,store:callStore,tx,excluded,blocked,recordOutbound,
    logReply:(...a)=>inbox.customers.logCallReply(...a),
    conversation:n=>inbox.customers.callRoute(n),allowSend:(n,at)=>callActive(n,at),
    stopped:n=>!!get('SELECT paused FROM gates WHERE k=?',scope(n))?.paused||inbox.customers.contactStopped(n),
@@ -207,7 +234,7 @@ export function controls(c,root=tmpdir()){
    smsActive:(n,at)=>inbox.recorder.status().ready&&callActive(n,at),own:inbox.own})
   inbox.iphone=iphoneInbox(memory(dir,c,'iphone-queue',365*86400000),id=>memory(dir,c,'iphone-'+id,2*86400000),inbox.calls,()=>inbox.recorder.status().ready)
   inbox.recorder=callReceiver(c,inbox.calls,memory(dir,c,'recording-input'),tx)
-  inbox.customers=customers({db,c:{...c,callDesk:inbox.calls,callActive:(n,at)=>inbox.recorder.status().ready&&callActive(n,at),market:queue.compare},store:memory(dir,c,'customer-inbox'),tx,scope,permit,change,claim,own:inbox.own,
+  inbox.customers=customers({db,c:{...c,callDesk:inbox.calls,callActive:(n,at)=>inbox.recorder.status().ready&&callActive(n,at),market:queue.compare},store:customerStore,recordOutbound,tx,scope,permit,change,claim,own:inbox.own,
    sync,writer,access:review.access,...inbox.bookingTools,
    excluded})
  }
@@ -308,6 +335,10 @@ export function controls(c,root=tmpdir()){
   return send(200,{testOnly:true,named:true,actor:member.name})
  }
  if(s.approved!==1)return send(403,{})
+ if(path==='/control/enquiries'){
+  if(!inbox.enquiries)return send(503,{})
+  return inbox.enquiries.handle(req,()=>review.access(key),send)
+ }
  if(path==='/control/staff-approve'){
   if(!canApproveStaff(key))return send(403,{})
   let body=''
