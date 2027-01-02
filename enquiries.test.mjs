@@ -44,12 +44,17 @@ function fixture(t){
   const body=JSON.stringify(e)
   return post('/webhook',body,{'x-hub-signature-256':'sha256='+sign(secret,body)})
  }
+ const challenge=(path,token,mode='subscribe')=>new Promise(resolve=>{
+  let status
+  const req={method:'GET',url:path+'?'+new URLSearchParams({'hub.mode':mode,'hub.verify_token':token,'hub.challenge':'12345'}),headers:{}}
+  app.emit('request',req,{writeHead:n=>{status=n},end:body=>resolve({status,body})})
+ })
  const relay=(channel,input,{path='/enquiries/'+channel,key=c['CHAT_'+channel.toUpperCase()+'_SECRET'],stamp=String(Date.now())}={})=>{
   const body=JSON.stringify(input)
   return post('/enquiries/'+channel,body,{'x-team-time':stamp,'x-team-signature':sign(key,stamp+'\n'+path+'\n'+body)})
  }
  const detail=r=>desk.browse({selected:r.id}).messages
- return {desk,now,meta,relay,post,options,gate,c,root,detail,advance:n=>{now+=n}}
+ return {desk,now,meta,relay,post,challenge,options,gate,c,root,detail,advance:n=>{now+=n}}
 }
 
 test('Verified WhatsApp, calls, social messages and four signed feeds appear with no AI service or reply credentials',async t=>{
@@ -401,6 +406,73 @@ test('Saved Page and Instagram IDs restrict verified events and existing server 
  assert.equal((await manage('email','stop',{version:status.version,confirm:true})).status,409)
 })
 
+test('Owner callback verification is scoped, single-use and independent of WhatsApp and reader pairing',async t=>{
+ const f=fixture(t),{manage,advance,create,redeem}=settings(f)
+ f.c.VERIFY_TOKEN=randomUUID()
+ const path='/webhook/messenger'
+ const change=async(action,fields={})=>manage('messenger',action,{version:(await manage('messenger','status')).result.version,confirm:true,...fields})
+ assert.equal((await change('callback')).status,409)
+ assert.equal((await change('set',{id:'9111'})).status,200)
+ assert.equal((await manage('messenger','callback',{},()=>false)).status,403)
+ const first=(await change('callback')).result.code
+ advance(610000)
+ assert.equal((await f.challenge(path,first)).status,403)
+ const second=(await change('callback')).result.code
+ const {code,verifying}=(await change('callback')).result
+ assert.ok(verifying>f.now)
+ assert.equal((await f.challenge(path,second)).status,403)
+ assert.equal((await f.challenge(path,code,'test')).status,403)
+ assert.equal((await f.challenge('/webhook/instagram',code)).status,403)
+ assert.equal((await f.challenge('/webhook',code)).status,403)
+ assert.equal((await f.challenge(path,f.c.VERIFY_TOKEN)).status,403)
+ assert.equal(redeem('email',code).status,403)
+ f.gate.inbox.chatSetup=create()
+ assert.deepEqual(await f.challenge(path,code),{status:200,body:'12345'})
+ assert.equal((await f.challenge(path,code)).status,403)
+ const check=(await manage('messenger','status')).result
+ assert.ok(check.verified&&!check.verifying&&!JSON.stringify(check).includes(code))
+ assert.deepEqual(await f.challenge('/webhook',f.c.VERIFY_TOKEN),{status:200,body:'12345'})
+ assert.equal(f.desk.browse({}).total,0)
+ const revoked=(await change('callback')).result.code
+ assert.equal((await change('stop')).status,200)
+ assert.equal((await f.challenge(path,revoked)).status,403)
+})
+
+test('Signed social callbacks capture exact long numeric IDs and standby deliveries once, with private diagnostics',async t=>{
+ const f=fixture(t),{manage,c}=settings(f)
+ const id='17800000000000001',sender='17800000000000003'
+ const check=async channel=>(await manage(channel,'status')).result
+ const send=(path,body,key=f.c.APP_SECRET)=>f.post('/webhook/'+path,body,{'x-hub-signature-256':'sha256='+sign(key,body)})
+ for(const [channel,object,field] of [['messenger','page','standby'],['instagram','instagram','messaging']]){
+  const opposite=channel==='instagram'?'messenger':'instagram'
+  c['CHAT_'+channel.toUpperCase()+'_ID']=id
+  const body=JSON.stringify({object,entry:[{id,time:f.now,[field]:[{sender:{id:sender},recipient:{id},message:{mid:'m1',text:'Example message'}}]}]})
+   .replaceAll('"'+id+'"',id).replaceAll('"'+sender+'"',sender)
+  assert.equal(await send(opposite,body),403)
+  assert.equal(await send(channel,body,'wrong'),403)
+  assert.equal((await check(channel)).activity,undefined)
+  assert.equal(await send(channel,body.replaceAll(id,'17800000000000002')),200)
+  assert.equal((await check(channel)).activity.result,'account')
+  assert.equal(await send(channel,body.replace('m1','')),200)
+  assert.equal((await check(channel)).activity.result,'format')
+  assert.equal(f.desk.browse({channel}).total,0)
+  assert.equal(await send(channel,body),200)
+  assert.equal(await send(channel,body.replace('standby','messaging')),200)
+  const row=f.desk.reviews().rows.find(r=>r.channel===channel)
+  assert.ok(row.check)
+  assert.equal(row.count,1)
+  assert.equal(row.contact,sender)
+  const status=await check(channel)
+  assert.equal(status.activity.result,'incoming')
+  for(const value of [id,sender,'Example message'])assert.ok(!JSON.stringify(status).includes(value))
+  assert.equal((await manage(channel,'status',{},()=>false)).status,403)
+  const code=(await manage(channel,'callback',{version:status.version,confirm:true})).result.code
+  assert.equal((await f.challenge('/webhook/'+channel,code)).status,200)
+  assert.equal((await manage(channel,'stop',{version:(await check(channel)).version,confirm:true})).status,409)
+ }
+ assert.equal(f.desk.browse({}).total,2)
+})
+
 test('Owner reader downloads are standalone and customer-only Gmail setup exchanges one-time codes before scheduling',async t=>{
  const f=fixture(t),{manage,issue,redeem,setup}=settings(f)
  const body=(await manage('phone','reader')).result.script
@@ -438,7 +510,8 @@ test('The setup guide opens for the owner, displays a code only upon request and
    const x=JSON.parse(opts.body)
    assert.equal(url,'/control/chat-setup')
    requests.push(x)
-   return {ok:true,json:async()=>x.action==='issue'?{pending:1,code:'mock'}:{version:'v1'}}
+   return {ok:true,json:async()=>x.action==='issue'?{pending:1,code:'mock'}:x.channel==='messenger'?
+    {version:'v2',ready:true,code:x.action==='callback'?'mock-meta':undefined,activity:{at:10,result:'account'}}:{version:'v1'}}
   }}
  const part=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)))
  vm.runInNewContext(part('function customerNode(','function loadCard(')+part('const channelGuide=','const customerChats=')+';this.guide=channelGuide',ctx)
@@ -454,6 +527,14 @@ test('The setup guide opens for the owner, displays a code only upon request and
  await button.onclick()
  assert.deepEqual(requests[1],{channel:'email',action:'issue',version:'v1',confirm:true})
  assert.equal($('setupOutput').children[0].children[0].value,'mock')
+ $('setupSource').value='messenger'
+ await $('setupSource').onchange()
+ assert.equal($('setupOutput').children.length,0)
+ assert.ok($('setupActions').children.some(el=>el.textContent?.includes('different account')))
+ assert.ok($('setupSteps').children.some(el=>el.textContent?.includes('/webhook/messenger')))
+ await $('setupActions').children.find(el=>el.textContent==='Create verify token').onclick()
+ assert.deepEqual(requests.at(-1),{channel:'messenger',action:'callback',version:'v2',confirm:true})
+ assert.equal($('setupOutput').children[0].children[0].value,'mock-meta')
  ctx.guide.sync('')
  assert.equal(guide.hidden,true)
  assert.equal($('setupOutput').children.length,0)
