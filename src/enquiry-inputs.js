@@ -110,11 +110,11 @@ function relayEvent(channel,c,x){
 
 // One signed feed per channel. Neither the channel nor its source label can
 // be overridden by a sender. Retried deliveries keep their provider IDs.
-export async function receiveEnquiry(req,path,c,inbox,now=Date.now()){
+export async function receiveEnquiry(req,path,c,inbox,now=Date.now(),config=()=>c){
  const channel=path.slice('/enquiries/'.length)
  if(!direct.has(channel))return 404
  if(req.method!=='POST')return 405
- if(!inbox||!configured(c,channel))return 503
+ if(!inbox||!configured(config(),channel))return 503
  const stamp=req.headers['x-team-time'],mac=req.headers['x-team-signature']
  if(!/^\d{13}$/.test(stamp)||Math.abs(now-Number(stamp))>300000||!/^[0-9a-f]{64}$/.test(mac))return 403
  const chunks=[]
@@ -124,6 +124,9 @@ export async function receiveEnquiry(req,path,c,inbox,now=Date.now()){
   chunks.push(chunk)
  }
  const bytes=Buffer.concat(chunks)
+ // Disconnection while a request is streaming must take effect immediately.
+ c=config()
+ if(!configured(c,channel))return 503
  const expected=createHmac('sha256',relayKey(c,channel)).update(stamp+'\n'+path+'\n').update(bytes).digest()
  if(!timingSafeEqual(expected,Buffer.from(mac,'hex')))return 403
  let input

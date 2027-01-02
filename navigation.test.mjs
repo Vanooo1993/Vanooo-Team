@@ -256,7 +256,7 @@ function networkFixture(page,responses,actor='Staff'){
   showReviews(){},showActivity(){},priceSignature:'',approvingPair:false,showTestQuotes(){},
   working:false,waitingForDraft:null,clock:()=>'',toggle(){},last:0,render(){},
   location:{hash:'',pathname:'/control/moves'},sessionStorage:{removeItem(){}},
-  showJobTool(){},view(){},customerChats:{sync(){}},halt(){},links:new Map(),removalStatus(){},checkAlerts(){},draw(){},restoreY:null,
+  showJobTool(){},view(){},customerChats:{sync(){}},channelGuide:{sync(){}},halt(){},links:new Map(),removalStatus(){},checkAlerts(){},draw(){},restoreY:null,
   window:{dispatchEvent(){}},Event,CustomEvent,AbortSignal,note(){},
   setTimeout(fn){timers.set(1,fn);return 1},clearTimeout(id){timers.delete(id)},
   async fetch(url,options){

@@ -1,12 +1,28 @@
 // Standalone private Apps Script for the dedicated Vanooo business mailbox.
-// Only threads selected by the two customer filters are eligible.
+// Only labelled threads are eligible unless the owner explicitly opts
+// into the whole customer-only mailbox in the project properties.
 const chatEndpoint='https://pristine-blueviolet-manatee-98.hostingersite.com/enquiries/'
 const chatWeek=7*86400000
 function startCustomerMail(){
+ const prefs=PropertiesService.getScriptProperties()
+ for(const channel of ['email','nextdoor']){
+  const name='TEAM_'+channel.toUpperCase()+'_PAIR',code=prefs.getProperty(name)
+  if(!code)continue
+  if(!/^[a-f0-9]{64}$/.test(code))throw Error('Check the code copied from Team.')
+  const response=UrlFetchApp.fetch(chatEndpoint.replace('/enquiries/','/control/chat-pair'),{
+   method:'post',headers:{'X-Team-Channel':channel,'X-Team-Pair':code},payload:'',followRedirects:false,muteHttpExceptions:true
+  })
+  if(response.getResponseCode()!==200)throw Error('Pairing unavailable. Check the channel and get a new code in Team.')
+  const key=JSON.parse(response.getContentText()).key
+  if(!/^[a-f0-9]{64}$/.test(key))throw Error('Check the Team connection.')
+  prefs.setProperty('CHAT_'+channel.toUpperCase()+'_SECRET',key)
+  prefs.deleteProperty(name)
+ }
+ if(!prefs.getProperty('CHAT_EMAIL_SECRET')&&!prefs.getProperty('CHAT_NEXTDOOR_SECRET'))throw Error('Pair this project in Team Chats first.')
+ readCustomerMail()
  if(!ScriptApp.getProjectTriggers().some(t=>t.getHandlerFunction()==='readCustomerMail')){
   ScriptApp.newTrigger('readCustomerMail').timeBased().everyMinutes(5).create()
  }
- readCustomerMail()
 }
 function stopCustomerMail(){
  for(const t of ScriptApp.getProjectTriggers())if(t.getHandlerFunction()==='readCustomerMail')ScriptApp.deleteTrigger(t)
@@ -29,7 +45,7 @@ function mailEvent_(m,thread,isNotice,own,senders){
   // Notification mail does not establish a verified customer address.
   return {...base,customer:'Nextdoor notification',text:text()}
  }
- if(senders.includes(from))return
+ if(senders.includes(from)||/(^|[.@])nextdoor\./i.test(from))return
  const customer=out?mailAddress_(m.getTo()):from
  if(!customer||own.includes(customer)||out&&m.getTo().includes(','))return
  const name=out?'':m.getFrom().replace(/<[^<>]+>$/,'').trim().replace(/^"|"$/g,'')
@@ -51,6 +67,7 @@ function readCustomerMail(){
   const addresses=key=>(prefs.getProperty(key)||'').split(',').map(mailAddress_).filter(Boolean)
   const own=addresses('TEAM_MAILBOXES'),senders=addresses('TEAM_NEXTDOOR_SENDERS')
   if(!own.length)throw Error('Set the business mailbox addresses.')
+  const dedicated=prefs.getProperty('TEAM_CUSTOMER_INBOX')==='yes'
   const cache=CacheService.getScriptCache()
   const start=Date.now()-chatWeek+60000
   let failed=false
@@ -60,13 +77,14 @@ function readCustomerMail(){
    if(!key)continue
    if(key.length<32||notice&&!senders.length){failed=true;continue}
    const label=notice?'Vanooo-Nextdoor':'Vanooo-Customers'
-   if(!GmailApp.getUserLabelByName(label)){failed=true;continue}
-   const search='label:'+label+(notice?'':' -label:Vanooo-Nextdoor')+' after:'+Math.floor(start/1000)+' -in:trash -in:spam'
+   if(!dedicated&&!GmailApp.getUserLabelByName(label)){failed=true;continue}
+   const filter=dedicated?'':('label:'+label+(notice?'':' -label:Vanooo-Nextdoor')+' ')
+   const search=filter+'after:'+Math.floor(start/1000)+' -in:trash -in:spam'
    for(let page=0;;page+=50){
     const threads=GmailApp.search(search,page,50)
     for(const thread of threads)for(const m of thread.getMessages()){
      const marker=channel+'-'+m.getId()
-     if(m.getDate().getTime()<=start||cache.get(marker))continue
+     if(m.getDate().getTime()<=start||cache.get(marker)||m.isDraft())continue
      try{
       const event=mailEvent_(m,thread.getId(),notice,own,senders)
       if(event)postMailEvent_(channel,key,event)

@@ -69,6 +69,14 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 #chatFeed select{max-width:47%;min-width:0}
 #chatFeed details{box-shadow:none;padding:9px 14px;margin:12px 0}
 #chatFeed summary{font-size:14px;color:var(--brand)}
+#channelGuide{background:#faf8ff}
+#channelGuide select,#channelGuide input,#channelGuide textarea{display:block;width:100%;max-width:none;margin:10px 0;font-size:16px}
+#channelGuide ol{padding-left:22px;font-size:15px}
+#channelGuide li{padding:4px 0}
+#channelGuide .row{justify-content:flex-start}
+#channelGuide input[readonly]{font-family:monospace;font-size:14px}
+#channelGuide textarea{height:120px;border-radius:8px;padding:8px}
+#channelGuide small{margin:8px 0}
 #feedSources .row{padding:8px 0;border-top:1px solid var(--line);gap:4px;font-size:14px}
 #feedRows button{display:block;text-align:left;width:100%;padding:14px 0;border:0;border-radius:0;border-top:1px solid var(--line);color:var(--ink)}
 #feedRows button:is(:hover,:focus-visible){background:#faf8ff}
@@ -491,6 +499,25 @@ details p:last-child{margin-bottom:0}input{min-width:0}
 <select id="feedChannel" aria-label="Customer channel"><option value="">All channels</option></select>
 </div>
 <details id="feedActivity"><summary>Channel activity</summary><div id="feedSources"></div></details>
+<details id="channelGuide" hidden><summary>Set up channels</summary>
+<label for="setupSource">Choose a channel</label>
+<select id="setupSource">
+<option value="whatsapp">1 · WhatsApp</option>
+<option value="whatsapp_calls">2 · WhatsApp Calls</option>
+<option value="messenger">3 · Facebook Messenger</option>
+<option value="instagram">4 · Instagram</option>
+<option value="email">5 · Gmail</option>
+<option value="nextdoor">6 · Nextdoor</option>
+<option value="sms">7 · SMS</option>
+<option value="phone">8 · Phone Calls</option>
+</select>
+<strong id="setupState" role="status"></strong>
+<ol id="setupSteps"></ol>
+<div id="setupActions" class="row"></div>
+<div id="setupOutput"></div>
+<small id="setupHint" role="status"></small>
+<small>Check Channel activity after the next real enquiry. A saved setting or paired reader alone does not confirm delivery. Keep all codes private.</small>
+</details>
 <p id="feedCount" role="status"></p><div id="feedRows"></div>
 <div class="row" id="feedPaging" hidden><button id="feedPrev">Previous</button><small id="feedPage"></small><button id="feedNext">Next</button></div>
 </div>
@@ -3200,6 +3227,124 @@ $('approveStaff').onclick=async()=>{
 }
 
 
+const channelGuide=(()=>{
+ const guide=$('channelGuide'),source=$('setupSource'),state=$('setupState'),steps=$('setupSteps')
+ const actions=$('setupActions'),output=$('setupOutput'),hint=$('setupHint')
+ let actor='',epoch=0,timeout
+ function clear(){
+  epoch++
+  clearTimeout(timeout)
+  state.textContent=hint.textContent=''
+  for(const el of [actions,steps,output])el.replaceChildren()
+ }
+ function sync(current){
+  if(current!==actor){
+   clear()
+   guide.open=false
+   source.value='whatsapp'
+   actor=current
+  }
+  guide.hidden=!actor
+ }
+ async function setupRequest(action,options={}){
+  const n=epoch
+  try{
+   const res=await fetch('/control/chat-setup',{method:'POST',headers:{'X-Vanooo':'control'},
+    body:JSON.stringify({channel:source.value,action,...options}),cache:'no-store',signal:AbortSignal.timeout(12000)})
+   if(!res.ok)throw Error()
+   const result=await res.json()
+   if(actor&&n===epoch&&guide.open)return result
+  }catch{
+   if(n===epoch)hint.textContent='Could not confirm the change. Reopen setup to check access and the latest settings.'
+  }
+ }
+ function showText(text,code){
+  const box=customerNode(output,'div')
+  const input=customerNode(box,code?'input':'textarea')
+  input.readOnly=true;input.value=text;input.autocomplete='off'
+  input.setAttribute('aria-label',code?'Single-use pairing code':'Gmail reader script')
+  customerButton(box,code?'Copy code':'Copy script',async()=>{
+   try{await navigator.clipboard.writeText(input.value);hint.textContent='Copied. Paste only in your private setup.'}
+   catch{input.select();hint.textContent='Select and copy the text above.'}
+  })
+  if(code)timeout=setTimeout(()=>{box.remove();hint.textContent='Code hidden. Request a new one if needed.'},300000)
+ }
+ function instructions(id){
+  const add=text=>customerNode(steps,'li',text)
+  if(['whatsapp','whatsapp_calls','messenger','instagram'].includes(id)){
+   if(id==='messenger'||id==='instagram')add('Save the numeric '+(id==='messenger'?'Facebook Page ID':'Instagram account ID')+' for the business account below. Do not enter a username or a password.')
+   add('Use the existing Vanooo Meta app and its existing callback at '+location.origin+'/webhook. Keep the current WhatsApp subscription.')
+   add(({whatsapp:'Check incoming messages and available message echoes for manual replies. Leave automatic replies as they are.',
+    whatsapp_calls:'Check that WhatsApp calling is available for the business number and that call events are forwarded. Chats shows call status and duration.',
+    messenger:'Subscribe the business Page to incoming Messenger messages and available echoes.',
+    instagram:'Subscribe the business Instagram account to direct messages and available echoes.'})[id])
+  }else if(id==='email'||id==='nextdoor'){
+   add('Use one private Google Apps Script project for both Gmail and Nextdoor. Copy the Gmail reader below, paste it into the project and save.')
+   add('In Project Settings → Script Properties, set TEAM_MAILBOXES to the business email address and any aliases, separated by commas.')
+   add('Only for a customer-only mailbox, set TEAM_CUSTOMER_INBOX to yes. This shares up to seven days of mail with staff. For mixed mailboxes, use customer-only Gmail filters labelled Vanooo-Customers and Vanooo-Nextdoor instead.')
+   if(id==='nextdoor')add('Enable email alerts for customer messages in Nextdoor. Set TEAM_NEXTDOOR_SENDERS to the verified notification sender addresses, separated by commas. App-only content and text missing from alerts will not appear.')
+   add('Create a pairing code below. Save it in Script Properties as '+(id==='email'?'TEAM_EMAIL_PAIR':'TEAM_NEXTDOOR_PAIR')+'.')
+   add('Run startCustomerMail in the project and approve access. It checks mail every five minutes. Use stopCustomerMail to stop both readers.')
+  }else{
+   if(id==='phone')add('Existing Groundwire and iPhone call reviews already appear. Use these additional steps for the Android call log, including missed calls.')
+   add('Use only a dedicated Vanooo Android phone. This imports up to seven days of '+(id==='sms'?'incoming and sent SMS. RCS and MMS are excluded.':'call records. No calls are made.'))
+   add('On that phone, use Termux with Node 24, Termux:API and the corresponding '+(id==='sms'?'SMS':'call log')+' read permission. Download the phone reader below and copy it into the Termux home folder as team-phone.mjs.')
+   add('Create a code and run node team-phone.mjs --pair '+id+' in Termux. Confirm the device and paste the code when asked.')
+   add('After pairing the channels you want, run node team-phone.mjs once and keep it running. Restart the reader after pairing another channel.')
+  }
+ }
+ async function render(){
+  clear()
+  if(!actor||!guide.open)return
+  const id=source.value
+  instructions(id)
+  if(id==='whatsapp'||id==='whatsapp_calls'){state.textContent='Uses the existing WhatsApp connection';return}
+  const info=await setupRequest('status')
+  if(info)draw(info)
+ }
+ function draw(info){
+  const id=source.value,social=id==='messenger'||id==='instagram',mail=id==='email'||id==='nextdoor'
+  state.textContent=info.managed?(info.ready?'Configured on server':'Check server settings'):info.ready?
+   (social?'Account ID saved':'Reader paired'):info.pending?'Waiting for pairing · expires '+clock(info.pending):'Setup required'
+  async function update(action,params={}){
+   const result=await setupRequest(action,{version:info.version,confirm:true,...params})
+   if(!result)return
+   clear();instructions(id);draw(result)
+   if(result.code){showText(result.code,true);hint.textContent='Use within 30 minutes. The code will be hidden here after five minutes.'}
+  }
+  if(!info.managed&&!info.ready){
+   if(social){
+    const input=customerNode(actions,'input')
+    input.inputMode='numeric';input.maxLength=32;input.autocomplete='off'
+    input.placeholder=id==='messenger'?'Facebook Page ID':'Instagram account ID'
+    input.setAttribute('aria-label',input.placeholder)
+    customerButton(actions,'Save account ID',()=>{
+     if(!/^[1-9]\d{0,31}$/.test(input.value.trim())){hint.textContent='Enter only digits from the business account ID.';return}
+     if(confirm('Accept signed messages for this business account?'))return update('set',{id:input.value.trim()})
+    },'primary')
+   }else customerButton(actions,info.pending?'Replace pairing code':'Create pairing code',()=>{
+    if(confirm('Create a single-use code for this channel? Only pair a Vanooo business source. Any older unused code will expire.'))return update('issue')
+   },'primary')
+  }
+  if(!social)customerButton(actions,mail?'Get Gmail reader':'Download phone reader',async()=>{
+   const result=await setupRequest('reader')
+   if(!result)return
+   if(mail)showText(result.script,false)
+   else{
+    const link=document.createElement('a')
+    link.href=URL.createObjectURL(new Blob([result.script],{type:'text/plain'}))
+    link.download='team-phone.mjs';link.click()
+    setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+   }
+  })
+  if(!info.managed&&(info.ready||info.pending))customerButton(actions,info.ready?'Disconnect':'Cancel pairing',()=>{
+   if(confirm('Stop accepting new events from this connection? Existing chat history will keep its normal expiry.'))return update('stop')
+  })
+  customerButton(actions,'Refresh status',render)
+ }
+ guide.ontoggle=source.onchange=render
+ return {sync}
+})()
 // Load history only on the authenticated Chats screen. A response from a
 // previous account, search or open thread must never repopulate this view.
 const customerChats=(()=>{
@@ -3330,6 +3475,7 @@ function view(){
  $('title').textContent=data?views[key]:moveTarget?'Vanooo Team':'Team sign-in'
  for(const el of document.querySelectorAll('[data-screen]'))el.hidden=el.dataset.screen!==key
  customerChats.sync(key==='chats'&&online&&data?.named&&!data.testOnly?data.actor:'')
+ channelGuide.sync(key==='chats'&&online&&data?.canApproveStaff&&data.services&&!data.testOnly?data.actor:'')
  for(const b of document.querySelectorAll('[data-view]')){
  b.hidden=!!data?.testOnly&&b.dataset.view!=='test'
  if(b.dataset.view===key)b.setAttribute('aria-current','page')
@@ -3376,6 +3522,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('/control/sw.js
 function offline(reason){
  showJobTool(null,true)
  customerChats.sync('')
+ channelGuide.sync('')
  online=false;$('offline').hidden=false;$('dashboard').hidden=$('tabs').hidden=$('login').hidden=true
  $('offline').textContent=reason+' Retrying automatically. Check the latest status before repeating an action.'
  $('updated').textContent='Disconnected';$('alert').textContent=''
@@ -3384,7 +3531,7 @@ function offline(reason){
 window.addEventListener('offline',()=>request())
 window.addEventListener('online',()=>request())
 window.addEventListener('pageshow',e=>{if(e.persisted)request()})
-window.addEventListener('pagehide',()=>{$('dashboard').hidden=true})
+window.addEventListener('pagehide',()=>{channelGuide.sync('');customerChats.sync('');$('dashboard').hidden=true})
 view()
 
 function toggle(b,g){

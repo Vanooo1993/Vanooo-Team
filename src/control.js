@@ -7,6 +7,7 @@ import {verifiedTemplate} from './call-intake.js'
 import {callDesk,callReceiver,callBytes} from './call-desk.js'
 import {customers} from './customers.js'
 import {enquiries} from './enquiries.js'
+import {chatSetup} from './chat-setup.js'
 import {waMessage} from './enquiry-inputs.js'
 import {requests} from './requests.js'
 import {memory} from './memory.js'
@@ -214,7 +215,20 @@ export function controls(c,root=tmpdir()){
     run("INSERT OR REPLACE INTO shared_cfg(k,enabled,changed) VALUES('chat-history',1,?)",Date.now())
    }
   }
-  inbox.enquiries=enquiries({c,tx,excluded,directory,customerStore,callStore,store})
+  const settings=memory(dir,c,'chat-source-settings',Number.MAX_SAFE_INTEGER)
+  inbox.chatSetup=chatSetup({c,tx,store:{
+   load(){
+    if(!statSync(join(dir,'switches.sqlite')).isFile())throw Error('Private storage unavailable')
+    const saved=settings.load()
+    if(!saved.entries&&get("SELECT 1 FROM shared_cfg WHERE k='chat-sources'"))throw Error('Missing settings')
+    return saved
+   },
+   save(value){
+    settings.save(value)
+    run("INSERT OR REPLACE INTO shared_cfg(k,enabled,changed) VALUES('chat-sources',1,?)",Date.now())
+   }
+  }})
+  inbox.enquiries=enquiries({c,config:inbox.chatSetup.config,tx,excluded,directory,customerStore,callStore,store})
   function recordOutbound(to,mid,body){
    // Once accepted by WhatsApp, a history write failure must never cause a resend.
    try{inbox.enquiries.capture([waMessage(to,mid,Date.now(),body,'app')])}
@@ -262,6 +276,7 @@ export function controls(c,root=tmpdir()){
   if(!tok)return send(401,{})
   return chatTest(req,path,hash(tok),send,bot,res)
  }
+ if(path==='/control/chat-pair')return inbox.chatSetup?inbox.chatSetup.pair(req,send):send(503,{})
  if(path.startsWith('/control/iphone/')&&inbox.iphone)return inbox.iphone.receive(req,send,path)
  if(path.startsWith('/control/incoming-recording')&&inbox.recorder)return inbox.recorder.receive(req,(status,data)=>{
   send(status,data)
@@ -335,6 +350,10 @@ export function controls(c,root=tmpdir()){
   return send(200,{testOnly:true,named:true,actor:member.name})
  }
  if(s.approved!==1)return send(403,{})
+ if(path==='/control/chat-setup'){
+  if(!inbox.chatSetup)return send(503,{})
+  return inbox.chatSetup.handle(req,()=>canApproveStaff(key)&&review.access(key)?.admin,send)
+ }
  if(path==='/control/enquiries'){
   if(!inbox.enquiries)return send(503,{})
   return inbox.enquiries.handle(req,()=>review.access(key),send)

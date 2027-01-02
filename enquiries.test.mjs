@@ -11,7 +11,8 @@ import {channels,waMessage} from './src/enquiry-inputs.js'
 import {memory} from './src/memory.js'
 import {probe} from './src/receiver.js'
 import {account,phone} from './src/control.js'
-import {phoneBridge,phoneEvents} from './team-phone.mjs'
+import {phoneBridge,phoneEvents,pairDevice} from './src/phone-reader.js'
+import {chatSetup} from './src/chat-setup.js'
 
 const sender='447700900110',staff='447700900111',business='__PRIVATE_BUSINESS_NUMBER__'
 const digest=s=>createHash('sha256').update(s).digest('hex')
@@ -274,4 +275,133 @@ test('Chat view renders source and text safely, ignores stale responses, clears 
  assert.equal($('feedDetail').children.length,0)
  assert.equal($('chatFeed').hidden,true)
  assert.ok(requests.every(r=>r.opts.cache==='no-store'))
+})
+
+function settings(f){
+ let now=f.now
+ const c={APP_SECRET:randomUUID()}
+ const store=memory(f.root,c,'chat-source-settings',Number.MAX_SAFE_INTEGER)
+ const create=()=>chatSetup({c,tx:fn=>fn(),store,clock:()=>now})
+ const setup=create()
+ const send=(status,result)=>({status,result})
+ const manage=(channel,action,extra={},owner=()=>true)=>setup.handle(Readable.from([JSON.stringify({action,channel,...extra})]),owner,send)
+ const issue=async channel=>{
+  const {version}= (await manage(channel,'status')).result
+  return (await manage(channel,'issue',{version,confirm:true})).result.code
+ }
+ const redeem=(channel,code,headers={})=>setup.pair({method:'POST',headers:{'x-team-channel':channel,'x-team-pair':code,...headers}},send)
+ f.gate.inbox.chatSetup=setup
+ return {setup,c,manage,redeem,issue,create,advance:n=>{now+=n}}
+}
+
+test('Only a verified owner can pair readers, once, for the correct channel and within the activation window',async t=>{
+ const f=fixture(t)
+ const {setup,manage,issue,redeem,create,advance}=settings(f)
+ assert.equal((await manage('sms','status',{},()=>false)).status,403)
+ let calls=0
+ assert.equal((await manage('sms','issue',{version:'',confirm:true},()=>++calls===1)).status,403)
+ assert.equal((await manage('sms','issue',{version:''})).status,400)
+ assert.equal((await manage('whatsapp','stop',{version:'',confirm:true})).status,400)
+ const expired=await issue('sms')
+ advance(31*60000)
+ assert.equal(redeem('sms',expired).status,403)
+ const first=await issue('sms'),code=await issue('sms')
+ assert.equal(redeem('sms',first).status,403)
+ assert.equal(redeem('phone',code).status,403)
+ assert.equal(redeem('sms',code,{origin:'https://example.invalid'}).status,403)
+ const key=await pairDevice('sms',code,async(url,req)=>{
+  assert.equal(new URL(url).pathname,'/control/chat-pair')
+  const {status,result}=redeem(req.headers['x-team-channel'],req.headers['x-team-pair'])
+  return {status,json:()=>result}
+ })
+ assert.equal(create().config().CHAT_SMS_SECRET,key)
+ assert.equal(redeem('sms',code).status,403)
+ const status=await manage('sms','status')
+ assert.ok(status.result.ready)
+ assert.ok(!JSON.stringify(status).includes(key)&&!JSON.stringify(status).includes(code))
+ for(const file of readdirSync(f.root))assert.ok(!readFileSync(join(f.root,file)).includes(key))
+ const event={at:f.now,id:'one',customer:'+'+sender,direction:'in',text:'Example'}
+ assert.equal(await f.relay('sms',event,{key}),204)
+ assert.equal((await manage('sms','stop',{version:'',confirm:true})).status,409)
+ assert.equal((await manage('sms','stop',{version:status.result.version,confirm:true})).status,200)
+ assert.equal(await f.relay('sms',{...event,id:'second'},{key}),503)
+ assert.equal(setup.config().CHAT_SMS_SECRET,undefined)
+ assert.equal(f.desk.browse({}).total,1)
+})
+
+test('Saved Page and Instagram IDs restrict verified events and existing server configuration wins',async t=>{
+ const f=fixture(t),{manage,c}=settings(f)
+ for(const [channel,object] of [['instagram','instagram'],['messenger','page']]){
+  const version=(await manage(channel,'status')).result.version
+  const set=id=>manage(channel,'set',{version,id,confirm:true})
+  assert.equal((await set('bad value')).status,409)
+  assert.equal((await set('998877')).status,200)
+  const send=id=>f.meta({object,entry:[{id,messaging:[{sender:{id:'100'},recipient:{id},timestamp:f.now,message:{mid:'incoming',text:'Check'}}]}]})
+  await send('998876')
+  assert.equal(f.desk.browse({channel}).total,0)
+  await send('998877')
+  assert.equal(f.desk.browse({channel}).total,1)
+ }
+ c.CHAT_EMAIL_SECRET=randomUUID()
+ const status=(await manage('email','status')).result
+ assert.ok(status.managed)
+ assert.equal((await manage('email','stop',{version:status.version,confirm:true})).status,409)
+})
+
+test('Owner reader downloads are standalone and customer-only Gmail setup exchanges one-time codes before scheduling',async t=>{
+ const f=fixture(t),{manage,issue,redeem,setup}=settings(f)
+ const body=(await manage('phone','reader')).result.script
+ assert.ok(body.includes('function number(input)')&&!body.includes('./commands.js')&&!body.includes('__PRIVATE_'))
+ const phone=await import('data:text/javascript;base64,'+Buffer.from(body).toString('base64'))
+ assert.equal(phone.phoneEvents('sms',[{type:'inbox',number:'07700900110',received:f.now,body:'Hi'}],f.now)[0].customer,'+'+sender)
+ const props={TEAM_CUSTOMER_INBOX:'yes',TEAM_MAILBOXES:'test@example.invalid',TEAM_NEXTDOOR_SENDERS:'notify@nextdoor.invalid',
+  TEAM_EMAIL_PAIR:await issue('email'),TEAM_NEXTDOOR_PAIR:await issue('nextdoor')}
+ let checked=0,scheduled=false
+ const ctx={LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})},CacheService:{getScriptCache:()=>new Map()},
+  GmailApp:{search:q=>{assert.ok(q.startsWith('after:'));checked++;return []}},
+  PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k],setProperty:(k,v)=>{props[k]=v},deleteProperty:k=>delete props[k]})},
+  ScriptApp:{getProjectTriggers:()=>[],newTrigger:()=>({timeBased:()=>({everyMinutes:()=>({create:()=>{scheduled=true}})})})},
+  UrlFetchApp:{fetch:(url,{headers})=>{
+   assert.equal(new URL(url).pathname,'/control/chat-pair')
+   const x=redeem(headers['X-Team-Channel'],headers['X-Team-Pair'])
+   return {getResponseCode:()=>x.status,getContentText:()=>JSON.stringify(x.result)}
+  }}}
+ vm.runInNewContext((await manage('email','reader')).result.script,ctx)
+ ctx.startCustomerMail()
+ assert.equal(checked,2)
+ assert.ok(scheduled)
+ assert.ok(!props.TEAM_EMAIL_PAIR&&!props.TEAM_NEXTDOOR_PAIR)
+ assert.equal(setup.config().CHAT_EMAIL_SECRET,props.CHAT_EMAIL_SECRET)
+ assert.equal(setup.config().CHAT_NEXTDOOR_SECRET,props.CHAT_NEXTDOOR_SECRET)
+})
+
+test('The setup guide opens for the owner, displays a code only upon request and hides it on logout',async()=>{
+ const html=readFileSync(new URL('./src/panel.html',import.meta.url),'utf8')
+ const nodes={},requests=[]
+ const createElement=tag=>({tag,children:[],value:'',append(x){this.children.push(x)},replaceChildren(){this.children=[]},setAttribute(){}})
+ const $=id=>nodes[id]??=createElement(id)
+ const ctx={$,document:{createElement},window:{addEventListener(){}},location:{origin:'https://example.invalid'},
+  setTimeout:()=>1,clearTimeout(){},clock:()=>'',AbortSignal,confirm:()=>true,fetch:async(url,opts)=>{
+   const x=JSON.parse(opts.body)
+   assert.equal(url,'/control/chat-setup')
+   requests.push(x)
+   return {ok:true,json:async()=>x.action==='issue'?{pending:1,code:'mock'}:{version:'v1'}}
+  }}
+ const part=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)))
+ vm.runInNewContext(part('function customerNode(','function loadCard(')+part('const channelGuide=','const customerChats=')+';this.guide=channelGuide',ctx)
+ ctx.guide.sync('owner')
+ const guide=$('channelGuide')
+ guide.open=true
+ await guide.ontoggle()
+ assert.equal(requests.length,0)
+ $('setupSource').value='email'
+ await $('setupSource').onchange()
+ assert.equal(requests[0].action,'status')
+ const button=$('setupActions').children.find(el=>el.textContent==='Create pairing code')
+ await button.onclick()
+ assert.deepEqual(requests[1],{channel:'email',action:'issue',version:'v1',confirm:true})
+ assert.equal($('setupOutput').children[0].children[0].value,'mock')
+ ctx.guide.sync('')
+ assert.equal(guide.hidden,true)
+ assert.equal($('setupOutput').children.length,0)
 })

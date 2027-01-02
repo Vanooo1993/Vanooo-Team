@@ -50,7 +50,7 @@ function* retained(customers,calls){
  }
 }
 
-export function enquiries({c,store,tx,excluded,customerStore,callStore,directory,clock=Date.now}){
+export function enquiries({c,config=()=>c,store,tx,excluded,customerStore,callStore,directory,clock=Date.now}){
  function read(){
   const state=store.load()
   if(!state.rows&&Object.keys(state).length===0)return []
@@ -114,8 +114,9 @@ export function enquiries({c,store,tx,excluded,customerStore,callStore,directory
    if(id===selected)messages=history.slice(-limit).map(({at,direction,body,source})=>({at,direction,body,source}))
   }
   results.sort((a,b)=>b.at-a.at||a.id.localeCompare(b.id))
+  const options=admin?config():null
   const sources=Object.entries(channels).map(([id,label])=>({id,label,at:latest[id],
-   configured:admin?configured(c,id):undefined}))
+   configured:admin?configured(options,id):undefined}))
   if(selected)return {sources,thread:results.find(r=>r.id===selected),messages}
   return {sources,total:results.length,rows:results.slice(offset,offset+30)}
  }

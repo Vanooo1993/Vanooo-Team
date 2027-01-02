@@ -4,7 +4,11 @@ import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {createHash,createHmac} from 'node:crypto'
 import {pathToFileURL} from 'node:url'
-import {number} from './src/commands.js'
+import {number} from './commands.js'
+import {homedir} from 'node:os'
+import {join} from 'node:path'
+import {readFileSync,writeFileSync,renameSync,lstatSync} from 'node:fs'
+import {createInterface} from 'node:readline/promises'
 
 const endpoint='https://pristine-blueviolet-manatee-98.hostingersite.com'
 const run=promisify(execFile)
@@ -94,8 +98,40 @@ export function phoneBridge(env,read=readPage,post=fetch,clock=Date.now){
  return sync
 }
 
-if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
- const sync=phoneBridge(process.env)
+export async function pairDevice(channel,code,post=fetch){
+ if(!['sms','phone'].includes(channel)||!/^[a-f0-9]{64}$/.test(code))throw Error('Check the pairing code')
+ const res=await post(endpoint+'/control/chat-pair',{method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
+  headers:{'x-team-channel':channel,'x-team-pair':code}})
+ if(res.status!==200)throw Error('Pairing unavailable')
+ const {key}=await res.json()
+ if(!/^[a-f0-9]{64}$/.test(key))throw Error('Invalid pairing')
+ return key
+}
+async function main(){
+ const file=join(homedir(),'.vanooo-phone-settings')
+ let saved={}
+ try{
+  const info=lstatSync(file)
+  if(!info.isFile()||info.mode&0o077||info.uid!==process.getuid())throw Error('Private storage required')
+  saved=JSON.parse(readFileSync(file,'utf8'))
+ }catch(e){if(e.code!=='ENOENT')throw e}
+ if(process.argv[2]==='--pair'){
+  const channel=process.argv[3]
+  if(!['sms','phone'].includes(channel)||!process.stdin.isTTY)throw Error('Use an interactive terminal')
+  const prompt=createInterface({input:process.stdin,output:process.stdout})
+  let code
+  try{
+   if(await prompt.question('This imports up to seven days of business records. Type dedicated to confirm this is a business-only phone: ')!=='dedicated')return
+   code=(await prompt.question('Paste the single-use Team code: ')).trim()
+  }finally{prompt.close()}
+  const key=await pairDevice(channel,code)
+  const next=file+'.'+process.pid
+  writeFileSync(next,JSON.stringify({...saved,TEAM_BUSINESS_DEVICE:'dedicated',['CHAT_'+channel.toUpperCase()+'_SECRET']:key}),{mode:0o600,flag:'wx'})
+  renameSync(next,file)
+  console.log('Paired. Start or restart the reader to sync.')
+  return
+ }
+ const sync=phoneBridge({...saved,...process.env})
  do{
   if(!await sync()){
    console.error('Phone sync incomplete. Check device access and Team setup.')
@@ -104,4 +140,8 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   if(process.argv.includes('--once'))break
   await new Promise(resolve=>setTimeout(resolve,60000))
  }while(true)
+}
+
+if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
+ main().catch(()=>{console.error('Phone reader unavailable. Check the setup instructions in Team Chats.');process.exitCode=1})
 }

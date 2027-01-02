@@ -416,6 +416,10 @@ test('The signed-in Team API saves the owner switch and respects staff takeover 
  }
  const admin=await pair(owner)
  const member=await pair(staff)
+ const channelSetup={action:'status',channel:'sms'}
+ assert.equal((await request('chat-setup','',channelSetup)).status,401)
+ assert.equal((await request('chat-setup',member,channelSetup)).status,403)
+ assert.equal((await request('chat-setup',admin,channelSetup)).status,200)
  assert.equal((await request('customer')).status,401)
  const on={action:'mode',on:true,confirm:true,version:0}
  assert.equal((await request('customer',member,on)).status,403)

@@ -36,7 +36,11 @@ This view is read-only for named staff with normal review access. AI Test access
 
 ### Connecting sources after approval
 
-Keep keys and configuration in private settings, outside Git and CI. Use only dedicated business sources. Each of the four optional feeds uses a separate random secret of at least 32 characters, set on both Team and the corresponding reader. Leave unused feeds unset. The readers below are separate from the Team server and never start on deployment. Enabling a reader can import up to seven days of existing activity.
+Sign in as the verified owner and open **Chats → Set up channels**. Choose a channel for instructions. Use **Refresh status** after setup, then look in **Channel activity** after the next real enquiry. Changing connections never changes AI settings. The readers are separate from Team and never start on deployment. Starting a reader can share up to seven days of existing activity with named staff.
+
+For Messenger and Instagram, enter the numeric business account IDs directly in Team. For Gmail, Nextdoor, SMS and the phone log, select **Create pairing code** in each channel. Paste the code into its private reader within 30 minutes. Each code works once, for one channel. The reader exchanges it for a separate private signing key. Never send a code or key to anyone or put it in Git or CI. **Disconnect** stops ingestion for that reader and allows pairing again. Removing the reader or stopping it on its device also stops future imports.
+
+Existing server-managed values take precedence. The following settings are alternatives for private server configuration. Leave them unset when using in-app pairing.
 
 | Channel | What must reach Team |
 | --- | --- |
@@ -53,17 +57,21 @@ Meta deliveries use the existing signature, challenge and account checks. A sepa
 
 ### Gmail and Nextdoor
 
-1. In the business mailbox, apply automatic Gmail filters for all customer mail using the label `Vanooo-Customers` and for customer Nextdoor notices using `Vanooo-Nextdoor`. Keep private, staff and account mail out of these threads.
-2. Use [enquiry-mail.gs](src/enquiry-mail.gs) in a **private standalone** Apps Script project. In Script Properties, set `TEAM_MAILBOXES` to the comma-separated business addresses and aliases. Set `TEAM_NEXTDOOR_SENDERS` to the exact verified notification sender addresses for the account. Set the matching feed secrets in Script Properties. Do not put keys in the code.
-3. After the owner approves activation, run `startCustomerMail` once to authorise the reader and its five-minute trigger. It reads labelled threads, including single-recipient business replies, without changing read status or sending mail. Run `stopCustomerMail` to remove the trigger.
+1. Select **Get Gmail reader** and **Copy script** in Team. Save [the reader](src/enquiry-mail.gs) in one private standalone Apps Script project for the customer mailbox. In Project Settings → Script Properties, set `TEAM_MAILBOXES` to the comma-separated business addresses and aliases.
+2. For a customer-only mailbox, set `TEAM_CUSTOMER_INBOX` to `yes`. This includes received and sent mail, even archived mail. For mixed mailboxes leave this unset. Apply customer-only Gmail filters with the labels `Vanooo-Customers` and `Vanooo-Nextdoor`. Keep personal, staff and account mail out of the selected threads.
+3. Turn on customer message email notifications in Nextdoor. Set `TEAM_NEXTDOOR_SENDERS` to the exact verified notification sender addresses, separated by commas.
+4. Save the Gmail and Nextdoor pairing codes as `TEAM_EMAIL_PAIR` and `TEAM_NEXTDOOR_PAIR` respectively. Only add the codes for the channels you want to connect. For a server-managed reader, set the matching feed secrets in Script Properties instead.
+5. Run `startCustomerMail` and authorise the reader. It exchanges the codes, reads eligible threads and creates a five-minute trigger. It does not change read status or send mail. Run `stopCustomerMail` to remove the trigger. If disconnecting only one channel, also remove the corresponding signing key from Script Properties.
 
 Nextdoor notification text may be a preview. Its Gmail thread is used as a conversation and the sender is shown as a notification. The reader cannot identify a customer from a generic sender address or see app-only messages. For those, an approved source must supply the direct event and stable customer and thread IDs via the signed input below.
 
 ### Google Messages and call log
 
-The optional [handset reader](team-phone.mjs) is for a dedicated Android business phone only. It reads the device SMS inbox and sent folder, plus the device call log if enabled. It cannot access RCS-only chats, MMS content, other devices, calls absent from the log or messaging apps' private history. It does not read recordings or contacts. Do not use it on a shared personal device or mixed personal SIMs.
+The optional [handset reader](src/phone-reader.js) is for a dedicated Android business phone only. It reads the device SMS inbox and sent folder, plus the device call log if enabled. It cannot access RCS-only chats, MMS content, other devices, calls absent from the log or messaging apps' private history. It does not import recordings or contact names. Do not use it on a shared personal device or mixed personal SIMs.
 
-On the authorised phone use Node 24 in Termux with Termux:API and the corresponding SMS or call log read access. Copy `team-phone.mjs` and `src/commands.js` with the same relative paths. Supply `TEAM_BUSINESS_DEVICE=dedicated` and only the enabled feed secrets in a private process environment. After approval run `node team-phone.mjs` as a persistent process. It polls once per minute while running. Stop the process to disconnect. Android permissions and background restrictions can interrupt collection. A restart rereads recent logs with stable IDs. If the phone cannot supply these logs, use an authorised provider feed.
+1. On the business phone use Node 24 in Termux with Termux:API and the corresponding SMS or call log read access. Use **Download phone reader** in Team. Copy the standalone download into the Termux home directory as `team-phone.mjs`.
+2. Run `node team-phone.mjs --pair sms`, confirm the phone is dedicated to Vanooo and paste the SMS pairing code when prompted. Repeat with `node team-phone.mjs --pair phone` for the call log. The reader stores its credentials in a private file in the Termux home directory. For a server-managed installation use `TEAM_BUSINESS_DEVICE=dedicated` and the enabled feed secrets in a private process environment instead.
+3. Run `node team-phone.mjs` as a persistent process. It polls once per minute while running. Restart the process after changing the configuration. Android permissions and background restrictions can interrupt collection. A restart rereads recent logs with stable IDs. If the phone cannot supply these logs, use an authorised provider feed.
 
 ### Signed input for an authorised business reader
 
@@ -71,7 +79,7 @@ Send one UTF-8 JSON event per HTTPS POST to `/enquiries/email`, `/enquiries/next
 
 Include a stable provider `id`, original epoch milliseconds `at`, `customer`, and `direction` of `in` or `out`. Supply `text` for messages. Use `status` and optional `duration` in seconds for phone calls. Optional fields are `thread`, `name` and `subject`. Use international numbers with a leading plus, or null for a withheld phone caller. Use the same customer and thread for both directions. HTTP 204 acknowledges processing, including duplicates and excluded numbers. Retry temporary failures with the same event ID and a fresh signature. Never log request or response bodies.
 
-For rollback, stop the readers, remove the new subscriptions and optional feed settings, and revert the code through the existing release process. Keep the existing WhatsApp subscription and private data intact. Earlier releases ignore the new encrypted history file and its presence marker in the existing settings table. There is no schema migration.
+For rollback, stop the readers, remove the new subscriptions and optional feed settings, and revert the code through the existing release process. Keep the existing WhatsApp subscription and private data intact. Earlier releases ignore the encrypted history and source settings files and their presence markers in the existing settings table. There is no schema migration.
 
 ## Incoming customer WhatsApp
 

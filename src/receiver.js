@@ -18,7 +18,10 @@ export function probe(c,health=()=> 'unchecked',gate=controls(c)){
   return end(200,c.TEAM_SOURCE_ID)
  }
  if(pathname==='/control'||pathname.startsWith('/control/'))return await gate.handle(req,res,pathname,bot)
- if(pathname.startsWith('/enquiries/'))return end(await receiveEnquiry(req,pathname,c,gate.inbox?.enquiries))
+ if(pathname.startsWith('/enquiries/')){
+  try{return end(await receiveEnquiry(req,pathname,c,gate.inbox?.enquiries,Date.now(),gate.inbox?.chatSetup?.config))}
+  catch{return end(503)}
+ }
  if(req.method==='GET'&&['/','/health'].includes(pathname))return end(200,'Vanooo Team.')
  if(req.method==='GET'&&pathname==='/test-result')return end(200,JSON.stringify({commandVersion:11,teamTest:gate.testStatus?.(),access:c.access,replyFailover:!!c.refreshReply,editor:c.editorProbe,control:gate.status().all.paused?'stopped':gate.status().chat.paused?'held':'eligible',configured:!!c.APP_SECRET,sample,live,privateTest:bot.ready,token:health(),...knowledgeStatus(),...bot.details(),diagnostic:bot.status().replace(/^read$/, 'delivered')}))
  if(pathname!=='/webhook')return end(404)
@@ -37,7 +40,10 @@ export function probe(c,health=()=> 'unchecked',gate=controls(c)){
  // Persist verified customer events before applying any reply switches or AI
  // triage. Return a retryable response if private storage cannot accept them.
  if(gate.inbox?.enquiries){
-  try{gate.inbox.enquiries.capture(metaEvents(event,c))}catch{return end(503)}
+  try{
+   const options=event.object==='page'||event.object==='instagram'?gate.inbox.chatSetup?.config()||c:c
+   gate.inbox.enquiries.capture(metaEvents(event,options))
+  }catch{return end(503)}
  }else if(c.productionStorage)return end(503)
  if(event.object==='page'||event.object==='instagram')return end(200,'OK')
  bot.receive(event)
