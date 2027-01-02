@@ -416,6 +416,10 @@ test('The signed-in Team API saves the owner switch and respects staff takeover 
  }
  const admin=await pair(owner)
  const member=await pair(staff)
+ const channelSetup={action:'status',channel:'sms'}
+ assert.equal((await request('chat-setup','',channelSetup)).status,401)
+ assert.equal((await request('chat-setup',member,channelSetup)).status,403)
+ assert.equal((await request('chat-setup',admin,channelSetup)).status,200)
  assert.equal((await request('customer')).status,401)
  const on={action:'mode',on:true,confirm:true,version:0}
  assert.equal((await request('customer',member,on)).status,403)
@@ -457,6 +461,38 @@ test('The signed-in Team API saves the owner switch and respects staff takeover 
  assert.ok(answered.staffPause&&!answered.active)
  assert.equal((await request('customer',admin,{...on,on:false,version:status.body.customer.version})).status,200)
  assert.equal((await request('status',admin)).body.customer.enabled,false)
+ // A manual-only exchange must still be captured when both reply switches
+ // are off and the team has taken over the conversation.
+ gate.change('all',true,'test pause',0)
+ const app=probe(config,()=>'',gate)
+ async function webhook(field,value){
+  const body=Buffer.from(JSON.stringify({object:'whatsapp_business_account',entry:[{id:account,
+   changes:[{field,value:{metadata:{phone_number_id:phone},...value}}]}]}))
+  const req=Object.assign(Readable.from([body]),{url:'/webhook',method:'POST',
+   headers:{'x-hub-signature-256':'sha256='+createHmac('sha256',config.APP_SECRET).update(body).digest('hex')}})
+  return new Promise(resolve=>app.emit('request',req,{writeHead:n=>resolve(n),end(){}}))
+ }
+ const manual={...m,id:'manual-only',timestamp:Date.now()/1000,text:{body:'Just saying hello'}}
+ assert.equal(await webhook('messages',{messages:[manual,manual]}),200)
+ assert.equal(await webhook('smb_message_echoes',{message_echoes:[{...outbound,id:'answered-manually',timestamp:(Date.now()+50)/1000}]}),200)
+ gate=controls(config)
+ const feed={channel:'whatsapp',query:'saying hello',offset:0,limit:50}
+ assert.equal((await request('enquiries','',feed)).status,401)
+ const chats=await request('enquiries',member,feed)
+ assert.equal(chats.status,200)
+ assert.equal(chats.body.total,1)
+ const detail=await request('enquiries',member,{...feed,selected:chats.body.rows[0].id})
+ assert.deepEqual(detail.body.messages.map(m=>m.body),['Could you move my sofa?','Just saying hello','How can we help?'])
+ const after=(await request('status',admin)).body
+ assert.equal(after.all.paused,1)
+ assert.equal(after.customer.enabled,false)
+ assert.equal(after.customer.rows[0].history.length,1)
+ assert.equal(after.customer.rows[0].staffPause,true)
+ assert.ok(!JSON.stringify(after).includes('Just saying hello'))
+ const folder=join(root,fs.readdirSync(root).find(name=>name.startsWith('.vanooo-')))
+ fs.renameSync(join(folder,'.vanooo-test-channel-enquiries'),join(folder,'missing-for-test'))
+ assert.equal((await request('enquiries',admin,feed)).status,503)
+ assert.equal(await webhook('messages',{messages:[manual]}),503)
 })
 
 import {serviceStatus,confirmationReceipt} from './src/team-status.js'

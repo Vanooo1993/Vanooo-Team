@@ -26,6 +26,61 @@ A ready, owner-authored pull request from a branch starting with codex/ship- in 
 
 The live job polls the Team HTTPS site for the sanitized source fingerprint and checks the sign-in boundary, public tracking isolation and web app manifest. The running server returns only that fingerprint when the Team gate, protected snapshots and staff template are ready. Neither a production login nor a business transaction is used. Live failure is reported after merge and does not restore data or automatically revert a release. Inspect the workflow and Hostinger before choosing a code rollback.
 
+## Customer conversations in Chats
+
+Open **Chats → Customer conversations** to search by name, number, email address, message or channel. Choose a conversation for its history. Each entry shows the source, direction and UK time. Team app identifies an accepted WhatsApp submission, which can include an automated reply or an approved staff message. Outgoing records a provider-reported reply. Neither means delivery was confirmed.
+
+This view is read-only for named staff with normal review access. AI Test access and public tracking cannot read it. The existing WhatsApp controls, approvals, opt-outs and booking rules still apply. Capture works while replies are off, paused or taken over. It does not process a new channel with AI, send anything, place calls or reopen reply windows.
+
+**Channel activity** shows the latest received event within seven days. A configured input does not prove that the provider is forwarding events. Only received events and still-retained customer histories can be shown. Older WhatsApp contacts remain in the reply controls. Attachments appear as descriptions. Use the source for original files, redacted details and anything outside the retained window.
+
+### Connecting sources after approval
+
+Sign in as the verified owner and open **Chats → Set up channels**. Choose a channel for instructions. Use **Refresh status** after setup, then look in **Channel activity** after the next real enquiry. Changing connections never changes AI settings. The readers are separate from Team and never start on deployment. Starting a reader can share up to seven days of existing activity with named staff.
+
+For Messenger and Instagram, enter the numeric business account IDs directly in Team. For Gmail, Nextdoor, SMS and the phone log, select **Create pairing code** in each channel. Paste the code into its private reader within 30 minutes. Each code works once, for one channel. The reader exchanges it for a separate private signing key. Never send a code or key to anyone or put it in Git or CI. **Disconnect** stops ingestion for that reader and allows pairing again. Removing the reader or stopping it on its device also stops future imports.
+
+Existing server-managed values take precedence. The following settings are alternatives for private server configuration. Leave them unset when using in-app pairing.
+
+| Channel | What must reach Team |
+| --- | --- |
+| WhatsApp | Use the existing signed Meta `/webhook` for the configured business account and line. Subscribe to incoming messages and available message echoes for manual replies. |
+| WhatsApp Calls | Forward call events to the same webhook. Chat keeps call status and available duration. It never answers or records a call. |
+| Facebook Messenger | Set `CHAT_MESSENGER_ID` to the approved Facebook Page ID. Subscribe the Page to direct messages and available echoes on the same Meta app. |
+| Instagram | Set `CHAT_INSTAGRAM_ID` to the approved Instagram account ID. Forward direct messages and available echoes through the same Meta app. |
+| Email | Use `CHAT_EMAIL_SECRET` with the Gmail reader below. |
+| Nextdoor | Use `CHAT_NEXTDOOR_SECRET` with Nextdoor email notifications or an authorised direct feed. |
+| SMS | Use `CHAT_SMS_SECRET` with the business handset reader below. |
+| Phone Calls | Retained Groundwire, iPhone and imported call reviews already appear. Use `CHAT_PHONE_SECRET` for the optional Android call log, including missed calls. |
+
+Meta deliveries use the existing signature, challenge and account checks. A separate Meta app needs its own authorised connection. Direct messages from different channels and customer IDs stay separate. Recording imports and call log entries have independent IDs and can both appear for the same call.
+
+### Gmail and Nextdoor
+
+1. Select **Get Gmail reader** and **Copy script** in Team. Save [the reader](src/enquiry-mail.gs) in one private standalone Apps Script project for the customer mailbox. In Project Settings → Script Properties, set `TEAM_MAILBOXES` to the comma-separated business addresses and aliases.
+2. For a customer-only mailbox, set `TEAM_CUSTOMER_INBOX` to `yes`. This includes received and sent mail, even archived mail. For mixed mailboxes leave this unset. Apply customer-only Gmail filters with the labels `Vanooo-Customers` and `Vanooo-Nextdoor`. Keep personal, staff and account mail out of the selected threads.
+3. Turn on customer message email notifications in Nextdoor. Set `TEAM_NEXTDOOR_SENDERS` to the exact verified notification sender addresses, separated by commas.
+4. Save the Gmail and Nextdoor pairing codes as `TEAM_EMAIL_PAIR` and `TEAM_NEXTDOOR_PAIR` respectively. Only add the codes for the channels you want to connect. For a server-managed reader, set the matching feed secrets in Script Properties instead.
+5. Run `startCustomerMail` and authorise the reader. It exchanges the codes, reads eligible threads and creates a five-minute trigger. It does not change read status or send mail. Run `stopCustomerMail` to remove the trigger. If disconnecting only one channel, also remove the corresponding signing key from Script Properties.
+
+Nextdoor notification text may be a preview. Its Gmail thread is used as a conversation and the sender is shown as a notification. The reader cannot identify a customer from a generic sender address or see app-only messages. For those, an approved source must supply the direct event and stable customer and thread IDs via the signed input below.
+
+### Google Messages and call log
+
+The optional [handset reader](src/phone-reader.js) is for a dedicated Android business phone only. It reads the device SMS inbox and sent folder, plus the device call log if enabled. It cannot access RCS-only chats, MMS content, other devices, calls absent from the log or messaging apps' private history. It does not import recordings or contact names. Do not use it on a shared personal device or mixed personal SIMs.
+
+1. On the business phone use Node 24 in Termux with Termux:API and the corresponding SMS or call log read access. Use **Download phone reader** in Team. Copy the standalone download into the Termux home directory as `team-phone.mjs`.
+2. Run `node team-phone.mjs --pair sms`, confirm the phone is dedicated to Vanooo and paste the SMS pairing code when prompted. Repeat with `node team-phone.mjs --pair phone` for the call log. The reader stores its credentials in a private file in the Termux home directory. For a server-managed installation use `TEAM_BUSINESS_DEVICE=dedicated` and the enabled feed secrets in a private process environment instead.
+3. Run `node team-phone.mjs` as a persistent process. It polls once per minute while running. Restart the process after changing the configuration. Android permissions and background restrictions can interrupt collection. A restart rereads recent logs with stable IDs. If the phone cannot supply these logs, use an authorised provider feed.
+
+### Signed input for an authorised business reader
+
+Send one UTF-8 JSON event per HTTPS POST to `/enquiries/email`, `/enquiries/nextdoor`, `/enquiries/sms` or `/enquiries/phone`. The matching channel secret signs the string formed by joining the current epoch milliseconds, exact path and unchanged request body with a newline between each. Supply the timestamp in `X-Team-Time` and the lowercase hex HMAC-SHA256 in `X-Team-Signature`. The timestamp must be within five minutes. Set `CHAT_<CHANNEL>_SOURCE` privately to identify a replacement source.
+
+Include a stable provider `id`, original epoch milliseconds `at`, `customer`, and `direction` of `in` or `out`. Supply `text` for messages. Use `status` and optional `duration` in seconds for phone calls. Optional fields are `thread`, `name` and `subject`. Use international numbers with a leading plus, or null for a withheld phone caller. Use the same customer and thread for both directions. HTTP 204 acknowledges processing, including duplicates and excluded numbers. Retry temporary failures with the same event ID and a fresh signature. Never log request or response bodies.
+
+For rollback, stop the readers, remove the new subscriptions and optional feed settings, and revert the code through the existing release process. Keep the existing WhatsApp subscription and private data intact. Earlier releases ignore the encrypted history and source settings files and their presence markers in the existing settings table. There is no schema migration.
+
 ## Incoming customer WhatsApp
 
 The owner can enable or stop incoming customer replies in Chats. The initial state is off. Enabling does not contact old conversations or override individual pauses. The global stop also applies. Take over a conversation from Reviews before handling it manually. Release to AI affects the next incoming message. Keep an opt-out paused.

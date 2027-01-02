@@ -14,7 +14,7 @@ const types=['audio/mp4','audio/mpeg','audio/wav','audio/webm','audio/ogg']
 
 // The contact is supplied by the call source. A transcript cannot set a
 // recipient or open a WhatsApp service window. No call is a payment receipt.
-export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,reviewOnly=false,conversation=()=>null,logReply=()=>{},allowSend=()=>false,stopped=()=>false,speech=transcribe,extract=reviewOnly?briefCall:extractCall,smsActive=()=>false,allow=()=>false,own=()=>{},template=verifiedTemplate,transport=post}){
+export function callDesk({c,store,tx,excluded,blocked,recordOutbound,clock=Date.now,reviewOnly=false,conversation=()=>null,logReply=()=>{},allowSend=()=>false,stopped=()=>false,speech=transcribe,extract=reviewOnly?briefCall:extractCall,smsActive=()=>false,allow=()=>false,own=()=>{},template=verifiedTemplate,transport=post}){
  const read=()=> (store.load().rows||[]).filter(r=>clock()-r.at<7*day)
  const change=fn=>tx(()=>{
   const rows=read(),value=fn(rows)
@@ -110,6 +110,7 @@ export function callDesk({c,store,tx,excluded,blocked,clock=Date.now,reviewOnly=
    if(mid)own(mid)
   }catch(e){failed=/^http-4\d\d-code-/.test(e.message)}
   remember(id,type,mid,failed)
+  if(mid)recordOutbound?.(to,mid,payload.text?.body||'[WhatsApp invitation]')
   return mid
  }
  async function approveSend(id,input,current){

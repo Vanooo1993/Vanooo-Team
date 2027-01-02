@@ -37,3 +37,5 @@
 !/src/iphone.gs
 
 !/calendar-link.test.mjs
+!/enquiries.test.mjs
+!/src/enquiry-mail.gs
