@@ -1,6 +1,7 @@
 import {readFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import vm from 'node:vm'
 const html=readFileSync(new URL('./src/panel.html',import.meta.url),'utf8')
 const source=html.slice(html.indexOf('function inboxRank('),html.indexOf("let lastActivity=''"))
 const {inboxVisible:visible,inboxOrder:order,inboxAction:act}=Function(source+';return {inboxVisible,inboxOrder,inboxAction}')()
@@ -38,4 +39,48 @@ test('Reviews starts with actionable work and keeps answered conversations acces
  const r={hold:true,handled:'Team replied',state:'Needs team'}
  for(const filter of ['Action','Open','Unassigned','Follow-ups'])assert.equal(visible(r,filter),false)
  assert.ok(visible(r,'All')&&!act(r))
+})
+
+test('Reviews shows each channel on the correct customer, links the exact chat and keeps automation on WhatsApp only',async()=>{
+ const nodes={},opened=[]
+ const createElement=tag=>({tag,children:[],value:'',dataset:{},options:[],add(o){this.options.push(o)},
+  append(n){this.children.push(n)},replaceChildren(){this.children=[]},setAttribute(){}})
+ const $=id=>nodes[id]??=createElement(id)
+ const ctx={$,document:{createElement},clock:()=>'',data:{canApproveStaff:true},Option:class{},campaignHint:()=>'',customerChats:{open:id=>opened.push(id)}}
+ const part=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)))
+ vm.runInNewContext(source+part('let customerSignature=','async function customerApi(')+part('function customerNode(','function loadCard(')+
+  part('function openInboxChannel(','const invoicePending='),ctx)
+ const labels={whatsapp:'WhatsApp',email:'Email',sms:'SMS',nextdoor:'Nextdoor',messenger:'Facebook Messenger',instagram:'Instagram',phone:'Phone Calls',whatsapp_calls:'WhatsApp Calls'}
+ const sources=Object.entries(labels).map(([id,label])=>({id,label,configured:true,received:100}))
+ const channels={sources,rows:sources.map(({id})=>({id,channel:id,contact:'+447700900123',name:id+' customer',preview:'Hello',
+  direction:'in',at:100,source:'Provider',check:id==='whatsapp'?undefined:'check'}))}
+ const info={enabled:false,admin:true,rows:[{id:'managed',at:100,phone:'447700900123',history:[],hold:true,state:'Needs team'}],channels}
+ ctx.showCustomers(info)
+ const cards=()=>$('customerInbox').children.filter(n=>n.tag==='section')
+ const flatten=n=>[n,...n.children.flatMap(flatten)]
+ assert.equal(cards().length,8)
+ for(const card of cards()){
+  const id=card.dataset.channel,elements=flatten(card)
+  assert.equal(elements.find(n=>n.className==='badge').textContent,labels[id])
+  assert.ok(elements.find(n=>n.tag==='h3').textContent.includes(id+' customer'))
+  assert.equal(elements.some(n=>n.textContent==='Release to AI'),id==='whatsapp')
+  assert.equal(elements.some(n=>n.textContent==='Mark reviewed'),id!=='whatsapp')
+  await elements.find(n=>n.textContent==='Open chat').onclick()
+  assert.equal(opened.at(-1),id)
+ }
+ const filter=flatten($('customerInbox')).filter(n=>n.tag==='select')[1]
+ assert.equal(filter.options.length,9)
+ filter.value='sms';filter.onchange()
+ assert.deepEqual(cards().map(c=>c.dataset.channel),['sms'])
+})
+
+test('A new manual message reopens the inbox view without changing an older WhatsApp review',()=>{
+ const rows=Function(source+';return customerRows')()
+ const customer={phone:'447700900123',closed:true,handled:'Team replied'}
+ const feed={channel:'whatsapp',check:'new',contact:'+'+customer.phone}
+ const [r]=rows({rows:[customer],channels:{rows:[feed]}})
+ assert.ok(visible(r,'Action')&&visible(r,'Open'))
+ assert.ok(!visible(customer,'Action'))
+ assert.equal(customer.feed,undefined)
+ assert.equal(visible(rows({channels:{rows:[{...feed,check:undefined,reviewed:true}]}})[0],'Action'),false)
 })

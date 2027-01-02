@@ -505,6 +505,12 @@ export function controls(c,root=tmpdir()){
  let customer
  if(inbox.customers&&viewer){
   try{customer=inbox.customers.list(viewer)}catch{customer={unavailable:true}}
+  // The screen requests compact conversation summaries explicitly. Keep
+  // them out of ordinary status, test-only sessions and public responses.
+  if(viewer.name&&req.headers['x-team-inbox']==='reviews'){
+   try{customer.channels=inbox.enquiries.reviews(viewer.admin)}
+   catch{customer.channels={unavailable:true}}
+  }
  }
  if(viewer?.name)fillPhones(chats,customer)
  let calls

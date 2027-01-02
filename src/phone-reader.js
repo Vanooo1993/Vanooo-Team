@@ -15,23 +15,29 @@ const run=promisify(execFile)
 const week=7*86400000
 const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex')
 function time(value){
- if(Number.isSafeInteger(value))return value
+ if(Number.isSafeInteger(value))return value<1e11?value*1000:value
  if(typeof value!=='string')return NaN
+ if(/^\d{10}$/.test(value))return Number(value)*1000
  if(/^\d{13}$/.test(value))return Number(value)
  // Device logs without an offset use the handset's own local time zone.
  return Date.parse(value.replace(/^(\d{4}-\d\d-\d\d) /,'$1T'))
 }
 const types={incoming:'Incoming',outgoing:'Outgoing',missed:'Missed',rejected:'Declined',voicemail:'Voicemail',blocked:'Blocked'}
+const smsTypes={1:'inbox',2:'sent',received:'inbox'}
+const callTypes={1:'incoming',2:'outgoing',3:'missed',4:'voicemail',5:'rejected',6:'blocked'}
+const eventTime=(r,sms)=>time(sms?r.received??r.date:r.date)
 export function phoneEvents(channel,rows,now){
  const sms=channel==='sms',events=[],seen=new Map()
  for(const r of rows){
-  const type=String(r.type).toLowerCase()
+  const field=String(r.type).trim().toLowerCase().replace(/_type$/,'')
+  const type=(sms?smsTypes:callTypes)[field]||field
   if(sms?!['inbox','sent'].includes(type):!Object.hasOwn(types,type))continue
-  const at=time(sms?r.received:r.date)
+  const at=eventTime(r,sms)
   if(!Number.isFinite(at))throw Error('Check device timestamps')
   if(at<=now-week+60000||at>now+60000)continue
-  const raw=String(sms?r.number:r.phone_number).trim()
-  const customer=number(raw)||(/^0[12389]\d{9}$/.test(raw)?'44'+raw.slice(1):'')
+  const raw=String(sms?r.number??r.address:r.phone_number??r.number??'').trim()
+  const local=raw.replace(/[ ()-]/g,'')
+  const customer=number(raw)||(/^0[12389]\d{9}$/.test(local)?'44'+local.slice(1):'')
   if(!customer&&(sms||!['','-1','-2','-3','unknown','private','withheld','null'].includes(raw.toLowerCase())))continue
   const direction=['sent','outgoing'].includes(type)?'out':'in'
   const base={at,direction,customer:customer?'+'+customer:null}
@@ -55,7 +61,7 @@ export function phoneEvents(channel,rows,now){
 async function readPage(channel,offset){
  const name=channel==='sms'?'termux-sms-list':'termux-call-log'
  const args=['-l','100','-o',String(offset)]
- if(channel==='sms')args.push('-t','all')
+ if(channel==='sms')args.push('-n','-t','all')
  const {stdout}=await run(name,args,{timeout:30000,maxBuffer:4000000})
  return JSON.parse(stdout)
 }
@@ -80,7 +86,7 @@ export function phoneBridge(env,read=readPage,post=fetch,clock=Date.now){
      if(previous===marker)throw Error()
      previous=marker
      rows.push(...page)
-     if(page.length<100||time(channel==='sms'?page.at(-1).received:page.at(-1).date)<=now-week)break
+     if(page.length<100||eventTime(page.at(-1),channel==='sms')<=now-week)break
     }
     for(const event of phoneEvents(channel,rows,now)){
      if(sent.has(event.id))continue

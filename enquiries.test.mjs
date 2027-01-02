@@ -73,6 +73,10 @@ test('Verified WhatsApp, calls, social messages and four signed feeds appear wit
  }
  const result=desk.browse({},true)
  assert.equal(result.total,8)
+ const reviews=desk.reviews(true)
+ assert.deepEqual(reviews.rows.map(r=>r.id),result.rows.map(r=>r.id))
+ assert.ok(reviews.sources.every(r=>r.received))
+ assert.equal(reviews.rows.filter(r=>r.check).length,5)
  assert.deepEqual(result.rows.map(r=>r.channel).sort(),Object.keys(channels).sort())
  assert.ok(result.sources.every(s=>s.configured&&s.at))
  const row=channel=>result.rows.find(r=>r.channel===channel)
@@ -137,6 +141,10 @@ test('Retained WhatsApp and phone enquiries appear once without exposing review-
  assert.ok(full.some(r=>r.messages.some(m=>m.source==='Groundwire'&&m.body.includes('Three crates'))))
  assert.deepEqual(full.find(r=>r.thread.channel==='whatsapp').messages.map(m=>m.body),['Hello','Approved follow-up','Automatic reply'])
  assert.doesNotMatch(JSON.stringify(full),/do-not-show|Phone follow-up|echo|out1/)
+ const summary=desk.reviews(false)
+ assert.ok(summary.rows.find(r=>r.channel==='phone').pending)
+ assert.ok(summary.rows.every(r=>!r.check))
+ assert.doesNotMatch(JSON.stringify(summary),/do-not-show|Phone follow-up|echo|out1/)
 })
 
 test('Threads, private fields, unknown callers, pagination, delayed events and retention',async t=>{
@@ -204,6 +212,9 @@ test('Gmail uses customer labels and separates Nextdoor notices, filters private
   }}
  }
  vm.runInNewContext(readFileSync(new URL('./src/enquiry-mail.gs',import.meta.url),'utf8'),ctx)
+ assert.equal(ctx.noticeName_('New message from Example Neighbour',''),'Example Neighbour')
+ assert.equal(ctx.noticeName_('Question','Sample via Nextdoor <notify@nextdoor.invalid>'),'Sample')
+ assert.equal(ctx.noticeName_('New activity in your neighbourhood','Nextdoor'),'')
  ctx.readCustomerMail()
  ctx.readCustomerMail()
  assert.equal(events.length,3)
@@ -239,6 +250,48 @@ test('Android bridge reads only SMS and call logs on an opted-in device, retries
  assert.equal(f.desk.browse({channel:'phone'}).total,2)
  assert.equal(f.desk.browse({channel:'sms'}).rows[0].count,2)
  assert.equal(phoneEvents('sms',[text,{...text,received:f.now-8*86400000}],f.now).length,1)
+ const android=phoneEvents('sms',[{address:'07700 900110',date:Math.floor(f.now/1000),type:1,body:'Hi'}],f.now)
+ assert.equal(android[0].customer,'+'+sender)
+ assert.equal(android[0].direction,'in')
+ const missed=phoneEvents('phone',[{number:'+44 7700 900110',date:f.now,type:3}],f.now)
+ assert.equal(missed[0].status,'Missed')
+ assert.equal(missed[0].customer,'+'+sender)
+})
+
+test('Review acknowledgements are private, scoped to the current event and leave the conversation open to new messages',async t=>{
+ const f=fixture(t)
+ const post=(id,at)=>f.relay('sms',{customer:'+'+sender,direction:'in',at,id,text:'Quote please'})
+ const ack=(r,access=()=>({name:'Member'}))=>f.desk.handle(Readable.from([JSON.stringify({
+  action:'reviewed',confirm:true,id:r.id,check:r.check
+ })]),access,status=>status)
+ await post('a',f.now)
+ const initial=f.desk.reviews().rows[0]
+ assert.equal(await ack(initial,()=>null),403)
+ await post('b',f.now+1)
+ assert.equal(await ack(initial),409)
+ const changed=f.desk.reviews().rows[0]
+ assert.equal(await ack(changed),200)
+ assert.equal(await ack(changed),409)
+ await post('b',f.now+1)
+ const reviewed=enquiries(f.options).reviews().rows[0]
+ assert.equal(reviewed.reviewed,true)
+ assert.equal(reviewed.check,undefined)
+ assert.equal(f.detail(reviewed).length,2)
+ await post('c',f.now+2)
+ assert.ok(f.desk.reviews().rows[0].check)
+ assert.equal(f.desk.browse({}).rows[0].check,undefined)
+})
+
+test('Reviews keeps distinct people, profile names and exact thread keys beyond the first Chats page',async t=>{
+ const f=fixture(t)
+ f.desk.capture(Array.from({length:37},(_,i)=>waMessage(String(447700900500+i),'w'+i,f.now,'Hi','in')))
+ const id=f.c.CHAT_INSTAGRAM_ID
+ const msg={sender:{id:'8888',username:'example'},recipient:{id},timestamp:Math.floor(f.now/1000),message:{mid:'one',text:'Hello'}}
+ assert.equal(await f.meta({object:'instagram',entry:[{id,messaging:[msg]}]}),200)
+ const summary=f.desk.reviews()
+ assert.equal(summary.rows.length,38)
+ assert.equal(summary.rows.find(r=>r.channel==='instagram').name,'@example')
+ assert.equal(f.detail(summary.rows.at(-1)).length,1)
 })
 
 test('Chat view renders source and text safely, ignores stale responses, clears on sign-out and keeps controls separate',async()=>{
